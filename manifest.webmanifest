@@ -1,0 +1,19 @@
+{
+  "name": "SCONT · BASM — Controle SILOMS",
+  "short_name": "SCONT BASM",
+  "description": "Controle automatizado de subprocessos SILOMS da Subseção de Contratos da BASM",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#EDF1F7",
+  "theme_color": "#0A2E5C",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

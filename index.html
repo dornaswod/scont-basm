@@ -1,0 +1,3230 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="SCONT BASM" />
+  <meta name="theme-color" content="#EDF1F7" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>SCONT · BASM, Controle SILOMS</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <style>
+    :root {
+      --bg-base: #EDF1F7;
+      --glass-card: rgba(255, 255, 255, 0.74);
+      --glass-strong: rgba(255, 255, 255, 0.88);
+      --glass-chrome: rgba(237, 241, 247, 0.86);
+      --glass-border: rgba(255, 255, 255, 0.85);
+      --glass-shadow: 0 8px 24px rgba(10, 35, 70, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+
+      --hairline: rgba(11, 42, 82, 0.08);
+      --hairline-strong: rgba(11, 42, 82, 0.15);
+
+      --accent: #0A2E5C;
+      --accent-rgb: 10, 46, 92;
+      --accent-soft: rgba(10, 46, 92, 0.08);
+      --accent-text: #0A2E5C;
+      --ambient-1: rgba(10, 46, 92, 0.08);
+      --ambient-2: rgba(138, 90, 0, 0.05);
+      --ambient-3: rgba(10, 46, 92, 0.06);
+
+      --red: #B83227;
+      --red-soft: rgba(184, 50, 39, 0.09);
+      --amber: #A66308;
+      --amber-soft: rgba(166, 99, 8, 0.10);
+      --green: #1B7A50;
+      --green-soft: rgba(27, 122, 80, 0.10);
+      --slate: #56687E;
+
+      --text-title: #0B1F3A;
+      --text-card: #132842;
+      --text-body: #334863;
+      --text-meta: #5A6D84;
+      --text-subtle: #7C8EA3;
+
+      --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      --radius-card: 20px;
+      --radius-md: 13px;
+      --radius-sm: 9px;
+      --radius-pill: 999px;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      max-width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overflow-x: hidden;
+      overscroll-behavior: none;
+      background-color: var(--bg-base);
+      font-family: var(--font-sans);
+      color: var(--text-card);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      line-height: 1.42;
+    }
+
+    button, input, select, textarea { font-family: inherit; }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background-color: var(--bg-base);
+      background-image:
+        radial-gradient(64% 48% at 10% 4%, var(--ambient-1) 0%, rgba(10, 46, 92, 0) 70%),
+        radial-gradient(48% 40% at 92% 6%, var(--ambient-2) 0%, rgba(138, 90, 0, 0) 68%),
+        radial-gradient(72% 52% at 50% 96%, var(--ambient-3) 0%, rgba(10, 46, 92, 0) 74%);
+    }
+
+    .app-shell {
+      height: 100dvh;
+      width: 100%;
+      max-width: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .app-shell > *, .view-inner > *, .kpi-grid > *, .analytics-grid > * { min-width: 0; }
+
+    .glass-card {
+      background: var(--glass-card);
+      backdrop-filter: blur(22px) saturate(160%);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow);
+      border-radius: var(--radius-card);
+      min-width: 0;
+    }
+
+    /* Tela de Login Liquid Glass */
+    .auth-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: transparent;
+    }
+
+    .auth-card {
+      width: 100%;
+      max-width: 390px;
+      padding: 26px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .auth-badge {
+      display: inline-flex;
+      align-self: flex-start;
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+    }
+
+    .auth-error {
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
+      background: var(--red-soft);
+      color: var(--red);
+      font-size: 12.5px;
+      display: none;
+    }
+
+    /* Cabeçalho */
+    .top-header {
+      flex-shrink: 0;
+      z-index: 30;
+      background: var(--glass-chrome);
+      backdrop-filter: blur(24px) saturate(170%);
+      -webkit-backdrop-filter: blur(24px) saturate(170%);
+      border-bottom: 0.5px solid var(--hairline);
+    }
+
+    .top-header-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    @media (min-width: 768px) {
+      .top-header-inner { padding: 13px 28px 11px; }
+    }
+
+    .brand-wrap { min-width: 0; flex: 1; }
+
+    .brand-title {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text-title);
+      line-height: 1.15;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--text-meta);
+      margin-top: 2px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .scope-dot-indicator {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+      display: inline-block;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .icon-pill-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--glass-strong);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 2px 8px rgba(10, 35, 70, 0.06);
+      color: var(--text-body);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .icon-pill-btn.spinning svg { animation: spin 0.9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .profile-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 10px 4px 4px;
+      border-radius: var(--radius-pill);
+      background: var(--glass-strong);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 2px 8px rgba(10, 35, 70, 0.06);
+      color: var(--text-title);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+
+    .profile-pill-btn:hover { background: #FFFFFF; }
+    .profile-pill-btn:active { transform: scale(0.98); }
+
+    .avatar-circle {
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      flex-shrink: 0;
+      overflow: hidden;
+      box-shadow: 0 2px 6px rgba(10, 35, 70, 0.14);
+    }
+
+    .avatar-circle img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    /* Conteúdo */
+    .app-content {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .scroll-view {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+    }
+
+    .view-inner {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 12px 16px 28px;
+    }
+
+    @media (min-width: 768px) {
+      .view-inner { padding: 16px 28px 34px; }
+    }
+
+    .intraer-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+      font-size: 11.5px;
+      color: var(--text-meta);
+      font-variant-numeric: tabular-nums;
+      flex-wrap: wrap;
+    }
+
+    .section-block { margin-bottom: 14px; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    @media (min-width: 768px) {
+      .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    }
+
+    .kpi-card {
+      padding: 13px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      transition: background 0.15s ease;
+    }
+
+    .kpi-card.clickable { cursor: pointer; }
+    .kpi-card.clickable:hover { background: rgba(255, 255, 255, 0.88); }
+    .kpi-label { font-size: 12px; font-weight: 500; color: var(--text-meta); }
+
+    .kpi-value {
+      font-size: 27px;
+      font-weight: 300;
+      letter-spacing: -0.03em;
+      color: var(--text-title);
+      line-height: 1.15;
+      margin: 2px 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi-sub { font-size: 11.5px; color: var(--text-meta); font-variant-numeric: tabular-nums; }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 14px 16px 10px;
+    }
+
+    .card-heading {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--text-title);
+    }
+
+    .text-action-btn {
+      border: none;
+      background: transparent;
+      color: var(--accent-text);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 0;
+      flex-shrink: 0;
+    }
+
+    .text-action-btn:hover { opacity: 0.72; }
+
+    .overload-banner {
+      padding: 13px 15px;
+      margin-bottom: 14px;
+      background: rgba(255, 246, 245, 0.86);
+      border: 1px solid rgba(184, 50, 39, 0.22);
+      border-radius: var(--radius-card);
+      box-shadow: 0 4px 18px rgba(184, 50, 39, 0.05);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    @media (min-width: 680px) {
+      .overload-banner { flex-direction: row; align-items: center; justify-content: space-between; }
+    }
+
+    .overload-title { font-size: 13.5px; font-weight: 600; color: var(--red); margin-bottom: 2px; }
+    .overload-desc { font-size: 12.5px; color: var(--text-body); line-height: 1.4; }
+    .overload-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    .overload-btn {
+      border: 1px solid rgba(184, 50, 39, 0.24);
+      background: #FFFFFF;
+      color: var(--red);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .ios-list { display: flex; flex-direction: column; }
+
+    .ios-row {
+      padding: 11px 16px;
+      border-top: 1px solid var(--hairline);
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .ios-row:hover { background: rgba(255, 255, 255, 0.56); }
+    .ios-row:last-child { border-bottom-left-radius: var(--radius-card); border-bottom-right-radius: var(--radius-card); }
+
+    .row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 3px;
+    }
+
+    .status-dot-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-body);
+    }
+
+    .dot-8 { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
+    .dot-dashed { width: 8px; height: 8px; border-radius: 50%; border: 1.5px dashed #8B99AE; background: transparent; flex-shrink: 0; display: inline-block; }
+
+    .row-title {
+      font-size: 14.5px;
+      font-weight: 500;
+      line-height: 1.34;
+      color: var(--text-card);
+      margin-bottom: 2px;
+      word-break: break-word;
+    }
+
+    .row-meta { font-size: 12px; font-weight: 400; color: var(--text-meta); font-variant-numeric: tabular-nums; }
+
+    /* Analytics */
+    .analytics-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+
+    @media (min-width: 880px) {
+      .analytics-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: stretch; }
+    }
+
+    .donut-wrap {
+      padding: 4px 16px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    @media (min-width: 520px) {
+      .donut-wrap { flex-direction: row; align-items: center; gap: 18px; }
+    }
+
+    .donut-svg-box { width: 152px; height: 152px; flex-shrink: 0; }
+    .donut-legend { flex: 1; width: 100%; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+    .donut-legend-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+    }
+
+    .donut-legend-row:hover { background: rgba(11, 42, 82, 0.055); }
+    .donut-legend-left { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-card); min-width: 0; }
+    .donut-legend-right { font-size: 12.5px; font-weight: 500; color: var(--text-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    .lollipop-wrap { padding: 4px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+    .lollipop-legend-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 11.5px; color: var(--text-meta); padding-bottom: 4px; }
+
+    .lollipop-row {
+      display: grid;
+      grid-template-columns: minmax(0, 126px) minmax(0, 1fr);
+      align-items: center;
+      gap: 10px;
+      padding: 7px 8px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+    }
+
+    .lollipop-row:hover { background: rgba(11, 42, 82, 0.055); }
+    .lollipop-label-col { min-width: 0; }
+    .lollipop-name { font-size: 13px; font-weight: 500; color: var(--text-card); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .lollipop-tag { font-size: 10.5px; color: var(--text-subtle); }
+
+    .effort-note {
+      margin: 0 16px 12px;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: var(--accent-soft);
+      border: 0.5px solid var(--hairline);
+      font-size: 12px;
+      color: var(--text-body);
+      line-height: 1.45;
+    }
+
+    .member-row { padding: 12px 16px; border-top: 1px solid var(--hairline); cursor: pointer; }
+    .member-row:hover { background: rgba(255, 255, 255, 0.55); }
+    .member-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+    .member-identity { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; color: var(--text-card); }
+    .leave-tag { font-size: 11px; font-weight: 500; color: var(--amber); background: var(--amber-soft); padding: 1px 7px; border-radius: var(--radius-pill); }
+    .member-stats { font-size: 12px; color: var(--text-meta); font-variant-numeric: tabular-nums; }
+    .bar-track { width: 100%; height: 5px; border-radius: var(--radius-pill); background: rgba(11, 42, 82, 0.08); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: var(--radius-pill); transition: width 0.3s var(--ease); }
+
+    .empty-state {
+      padding: 22px 16px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      color: var(--text-meta);
+      font-size: 13px;
+    }
+
+    .empty-cta-btn {
+      border: 1px solid var(--hairline-strong);
+      background: rgba(255, 255, 255, 0.92);
+      color: var(--accent-text);
+      padding: 7px 14px;
+      border-radius: var(--radius-pill);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    /* Chips */
+    .chips-scroller {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-x: contain;
+      padding: 2px 0 4px;
+      scrollbar-width: none;
+    }
+
+    .chips-scroller::-webkit-scrollbar { display: none; }
+
+    .filter-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: var(--radius-pill);
+      background: var(--glass-card);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+      color: var(--text-body);
+      font-size: 12.5px;
+      white-space: nowrap;
+      cursor: pointer;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    .filter-chip.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+      font-weight: 500;
+    }
+
+    /* Kanban */
+    .kanban-shell {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .kanban-top-bar {
+      flex-shrink: 0;
+      padding: 10px 16px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    @media (min-width: 768px) {
+      .kanban-top-bar { padding: 12px 28px 10px; }
+    }
+
+    .segmented-control {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      padding: 3px;
+      background: rgba(11, 42, 82, 0.075);
+      border-radius: 11px;
+    }
+
+    .segmented-thumb {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 3px;
+      width: calc((100% - 6px) / 3);
+      background: rgba(255, 255, 255, 0.96);
+      border-radius: 8.5px;
+      box-shadow: 0 1px 4px rgba(11, 42, 82, 0.10);
+      transition: transform 0.24s var(--ease);
+      pointer-events: none;
+    }
+
+    .segmented-btn {
+      position: relative;
+      z-index: 2;
+      border: none;
+      background: transparent;
+      padding: 7px 4px;
+      font-size: 12.5px;
+      color: var(--text-meta);
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .segmented-btn.active { color: var(--text-title); font-weight: 600; }
+
+    .search-field-wrap { position: relative; width: 100%; }
+    .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-subtle); pointer-events: none; }
+
+    .search-input {
+      width: 100%;
+      padding: 9px 12px 9px 34px;
+      border-radius: var(--radius-md);
+      background: var(--glass-card);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--glass-border);
+      color: var(--text-card);
+      font-size: 13.5px;
+      outline: none;
+    }
+
+    .search-input::placeholder { color: var(--text-subtle); }
+
+    .active-filter-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 12px;
+      border-radius: var(--radius-md);
+      background: var(--accent-soft);
+      border: 0.5px solid rgba(var(--accent-rgb), 0.16);
+      font-size: 12.5px;
+      color: var(--accent-text);
+    }
+
+    .active-filter-clear {
+      border: none;
+      background: rgba(255, 255, 255, 0.90);
+      color: var(--accent-text);
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .kanban-track {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      display: flex;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scroll-snap-type: x mandatory;
+      scroll-snap-stop: always;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+    }
+
+    .kanban-track::-webkit-scrollbar { display: none; }
+
+    .kanban-col {
+      flex: 0 0 100%;
+      width: 100%;
+      height: 100%;
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      padding: 4px 16px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    @media (min-width: 980px) {
+      .kanban-track {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+        overflow-x: hidden;
+        scroll-snap-type: none;
+        padding: 4px 28px 0;
+      }
+      .kanban-col { flex: auto; width: auto; padding: 4px 2px 24px; }
+    }
+
+    .desktop-col-title { display: none; }
+    @media (min-width: 980px) {
+      .desktop-col-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 2px 4px 4px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-meta);
+        flex-shrink: 0;
+      }
+    }
+
+    .k-card {
+      padding: 13px 15px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .k-card:hover { background: rgba(255, 255, 255, 0.88); }
+    .k-card.is-snoozed { opacity: 0.72; }
+    .k-row-1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+    .k-type { color: var(--text-meta); font-weight: 500; }
+    .k-status { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .k-meta-tags { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11.5px; color: var(--text-meta); }
+
+    .subtle-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-size: 11px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .subtle-tag.cju { background: var(--red-soft); color: var(--red); }
+    .subtle-tag.ref { background: var(--green-soft); color: var(--green); }
+    .subtle-tag.stage { background: var(--amber-soft); color: var(--amber); }
+
+    .k-note-preview {
+      font-size: 12px;
+      color: var(--text-body);
+      background: rgba(11, 42, 82, 0.04);
+      border-radius: var(--radius-sm);
+      padding: 5px 8px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .k-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 8px;
+      margin-top: 2px;
+      border-top: 1px solid var(--hairline);
+      font-size: 12px;
+      color: var(--text-meta);
+    }
+
+    .assignee-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-body); }
+    .assignee-chip.unassigned { color: var(--text-subtle); font-weight: 400; }
+
+    /* Tab Bar */
+    .tab-bar {
+      flex-shrink: 0;
+      z-index: 40;
+      background: var(--glass-chrome);
+      backdrop-filter: blur(28px) saturate(185%);
+      -webkit-backdrop-filter: blur(28px) saturate(185%);
+      border-top: 0.5px solid rgba(11, 42, 82, 0.09);
+      padding-top: 6px;
+      padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    }
+
+    .tab-bar-inner { max-width: 520px; margin: 0 auto; display: grid; grid-template-columns: repeat(3, 1fr); }
+
+    .tab-btn {
+      border: none;
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      padding: 4px 0;
+      color: var(--text-subtle);
+      font-size: 10.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .tab-btn.active { color: var(--accent); }
+
+    /* Bottom Sheets */
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(11, 31, 58, 0.30);
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .sheet-backdrop.open { opacity: 1; pointer-events: auto; }
+
+    .sheet-panel {
+      width: 100%;
+      max-width: 620px;
+      max-height: 92dvh;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      background: rgba(244, 247, 251, 0.97);
+      backdrop-filter: blur(32px) saturate(185%);
+      -webkit-backdrop-filter: blur(32px) saturate(185%);
+      border-top: 1px solid rgba(255, 255, 255, 0.95);
+      border-radius: 24px 24px 0 0;
+      padding: 10px 18px calc(24px + env(safe-area-inset-bottom, 0px));
+      box-shadow: 0 -10px 36px rgba(11, 31, 58, 0.14);
+      transform: translateY(100%);
+      transition: transform 0.28s var(--ease);
+    }
+
+    .sheet-backdrop.open .sheet-panel { transform: translateY(0); }
+    .sheet-handle { width: 36px; height: 4px; border-radius: var(--radius-pill); background: rgba(11, 42, 82, 0.16); margin: 0 auto 14px; }
+    .sheet-body { display: flex; flex-direction: column; gap: 12px; width: 100%; overflow-x: hidden; }
+
+    .sheet-card {
+      width: 100%;
+      padding: 13px 14px;
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.84);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 2px 10px rgba(10, 35, 70, 0.04);
+      min-width: 0;
+    }
+
+    .sheet-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+    .close-circle {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 1px solid var(--hairline);
+      background: rgba(255, 255, 255, 0.90);
+      color: var(--text-meta);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .sheet-title { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; color: var(--text-title); line-height: 1.3; word-break: break-word; }
+    .sheet-section-label { font-size: 12px; font-weight: 600; color: var(--text-meta); margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .helper-text { font-size: 12px; color: var(--text-meta); line-height: 1.42; margin-bottom: 8px; }
+
+    /* Linha do tempo SILOMS & Tramitação Interna */
+    .timeline-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      margin-top: 6px;
+      max-height: 320px;
+      overflow-y: auto;
+      padding-left: 12px;
+      border-left: 1.5px solid var(--hairline-strong);
+    }
+
+    .timeline-item {
+      position: relative;
+      padding: 0 0 12px 12px;
+    }
+
+    .timeline-item:last-child { padding-bottom: 2px; }
+
+    .timeline-dot {
+      position: absolute;
+      left: -17px;
+      top: 4px;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.25);
+    }
+
+    .timeline-dot.muted { background: var(--slate); box-shadow: none; }
+    .timeline-head { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--text-meta); flex-wrap: wrap; }
+    .timeline-route { font-size: 11.5px; font-weight: 600; color: var(--accent-text); margin: 2px 0; }
+    .timeline-text { font-size: 12.8px; color: var(--text-card); line-height: 1.44; word-break: break-word; }
+
+    .scope-segmented {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding: 3px;
+      background: rgba(11, 42, 82, 0.075);
+      border-radius: 11px;
+      width: 100%;
+    }
+
+    .scope-thumb {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 3px;
+      width: calc((100% - 6px) / 2);
+      background: rgba(255, 255, 255, 0.96);
+      border-radius: 8.5px;
+      box-shadow: 0 1px 4px rgba(11, 42, 82, 0.10);
+      transition: transform 0.22s var(--ease);
+      pointer-events: none;
+    }
+
+    .scope-btn {
+      position: relative;
+      z-index: 2;
+      border: none;
+      background: transparent;
+      padding: 7px 8px;
+      font-size: 12.5px;
+      color: var(--text-meta);
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .scope-btn.active { color: var(--text-title); font-weight: 600; }
+
+    .theme-dots-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 2px; }
+
+    .theme-dot-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.9);
+      box-shadow: 0 2px 8px rgba(10, 35, 70, 0.14);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+    }
+
+    .theme-dot-btn.selected { transform: scale(1.12); box-shadow: 0 0 0 2px var(--accent), 0 3px 10px rgba(10, 35, 70, 0.20); }
+    .role-label { font-size: 10.5px; font-weight: 500; color: var(--accent-text); background: var(--accent-soft); padding: 1px 7px; border-radius: var(--radius-pill); }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      background: rgba(255, 255, 255, 0.84);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+
+    .meta-cell { padding: 9px 11px; border-bottom: 1px solid var(--hairline); border-right: 1px solid var(--hairline); min-width: 0; }
+    .meta-cell:nth-child(2n) { border-right: none; }
+    .meta-cell:nth-last-child(-n+2) { border-bottom: none; }
+    .meta-label { font-size: 11px; color: var(--text-subtle); margin-bottom: 2px; display: flex; align-items: center; justify-content: space-between; }
+    .mini-copy-link { border: none; background: transparent; color: var(--accent-text); font-size: 11px; font-weight: 500; cursor: pointer; text-decoration: none; }
+    .meta-val { font-size: 13px; font-weight: 500; color: var(--text-card); font-variant-numeric: tabular-nums; word-break: break-word; }
+
+    .field-label { display: block; font-size: 11.5px; font-weight: 500; color: var(--text-meta); margin-bottom: 4px; }
+    .inline-row, .note-input-row { display: flex; gap: 8px; width: 100%; align-items: center; }
+    .stacked-fields { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; width: 100%; }
+
+    .text-input, .select-input {
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      flex: 1;
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--hairline-strong);
+      background: rgba(255, 255, 255, 0.96);
+      color: var(--text-card);
+      font-size: 13px;
+      outline: none;
+    }
+
+    input[type="date"].text-input { display: block; width: 100%; min-height: 38px; }
+
+    .btn-sm {
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--hairline-strong);
+      background: #FFFFFF;
+      color: var(--accent-text);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .btn-sm.primary { background: var(--accent); border-color: var(--accent); color: #FFFFFF; }
+
+    .assign-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 10px; }
+
+    .assign-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--hairline-strong);
+      background: rgba(255, 255, 255, 0.92);
+      color: var(--text-card);
+      font-size: 12.5px;
+      cursor: pointer;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .assign-chip.selected { background: var(--accent); border-color: var(--accent); color: #FFFFFF; font-weight: 500; }
+
+    .note-item { padding: 8px 10px; border-radius: var(--radius-sm); background: rgba(11, 42, 82, 0.04); margin-bottom: 8px; }
+    .note-head { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--text-meta); margin-bottom: 3px; }
+    .note-body { font-size: 13px; color: var(--text-card); line-height: 1.42; word-break: break-word; }
+
+    .charge-textarea {
+      width: 100%;
+      min-height: 132px;
+      border: 1px solid var(--hairline-strong);
+      border-radius: var(--radius-sm);
+      background: rgba(255, 255, 255, 0.96);
+      padding: 9px 10px;
+      color: var(--text-card);
+      font-size: 13px;
+      line-height: 1.46;
+      resize: vertical;
+      outline: none;
+      margin-bottom: 8px;
+    }
+
+    .closing-switch { display: inline-flex; padding: 2px; border-radius: var(--radius-pill); background: rgba(11, 42, 82, 0.075); }
+    .closing-btn { border: none; background: transparent; padding: 3px 9px; border-radius: var(--radius-pill); font-size: 11.5px; font-weight: 500; color: var(--text-meta); cursor: pointer; }
+    .closing-btn.active { background: #FFFFFF; color: var(--accent-text); box-shadow: 0 1px 2px rgba(11, 42, 82, 0.08); }
+
+    .sheet-btn {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--hairline-strong);
+      background: rgba(255, 255, 255, 0.94);
+      color: var(--text-card);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: center;
+      text-decoration: none;
+      display: inline-block;
+    }
+
+    .sheet-btn.primary { background: var(--accent); border-color: var(--accent); color: #FFFFFF; }
+    .sheet-btn.danger { color: var(--red); border-color: rgba(184, 50, 39, 0.25); }
+    .actions-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+
+    .slider-block { padding: 11px 13px; border-radius: var(--radius-md); background: rgba(255, 255, 255, 0.84); border: 1px solid var(--glass-border); }
+    .slider-head { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-card); margin-bottom: 6px; }
+    .slider-input { width: 100%; accent-color: var(--accent); }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%) translateY(16px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 200;
+      padding: 9px 16px;
+      border-radius: var(--radius-pill);
+      background: rgba(11, 31, 58, 0.94);
+      backdrop-filter: blur(16px);
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 500;
+      transition: opacity 0.2s ease, transform 0.22s var(--ease);
+      white-space: nowrap;
+    }
+
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+
+  <!-- Tela de Login Supabase Auth -->
+  <div id="auth-screen" class="auth-screen" style="display:none;">
+    <form class="glass-card auth-card" onsubmit="handleLogin(event)">
+      <span class="auth-badge">BASE AÉREA DE SANTA MARIA</span>
+      <div>
+        <h1 class="brand-title" style="font-size:22px;">SCONT · BASM</h1>
+        <p class="helper-text" style="margin:4px 0 0;">Controle automatizado de subprocessos SILOMS.</p>
+      </div>
+      <div id="auth-error" class="auth-error"></div>
+      <div>
+        <label class="field-label" for="login-email">E-mail institucional</label>
+        <input id="login-email" type="email" class="text-input" required autocomplete="username" placeholder="nome@fab.mil.br" />
+      </div>
+      <div>
+        <label class="field-label" for="login-pass">Senha</label>
+        <input id="login-pass" type="password" class="text-input" required autocomplete="current-password" placeholder="Sua senha" />
+      </div>
+      <button id="login-btn" type="submit" class="sheet-btn primary">Entrar no painel</button>
+    </form>
+  </div>
+
+  <!-- Shell Principal -->
+  <div id="app-shell" class="app-shell" style="display:none;">
+    <header class="top-header">
+      <div class="top-header-inner">
+        <div class="brand-wrap">
+          <h1 class="brand-title">SCONT · BASM</h1>
+          <div id="brand-sub" class="brand-sub">Controle SILOMS · Toda a seção</div>
+        </div>
+        <div class="header-actions">
+          <button type="button" id="refresh-btn" class="icon-pill-btn" onclick="refreshAllData()" aria-label="Atualizar dados">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          </button>
+          <button type="button" id="profile-pill-btn" class="profile-pill-btn" onclick="openProfileMenu()" aria-label="Abrir perfil e personalização"></button>
+        </div>
+      </div>
+    </header>
+
+    <main id="app-content" class="app-content"></main>
+
+    <nav class="tab-bar" aria-label="Navegação principal">
+      <div class="tab-bar-inner">
+        <button type="button" class="tab-btn active" data-tab="overview" onclick="switchTab('overview')">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Visão Geral</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="movements" onclick="switchTab('movements')">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span>Movimentações</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="kanban" onclick="switchTab('kanban')">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="14" rx="1"/></svg>
+          <span>Quadro</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Gavetas -->
+  <div id="profile-backdrop" class="sheet-backdrop" onclick="closeSheet('profile', event)">
+    <div class="sheet-panel" onclick="event.stopPropagation()">
+      <div class="sheet-handle"></div>
+      <div id="profile-sheet-body" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <div id="detail-backdrop" class="sheet-backdrop" onclick="closeSheet('detail', event)">
+    <div class="sheet-panel" onclick="event.stopPropagation()">
+      <div class="sheet-handle"></div>
+      <div id="detail-body" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <div id="redist-backdrop" class="sheet-backdrop" onclick="closeSheet('redist', event)">
+    <div class="sheet-panel" onclick="event.stopPropagation()">
+      <div class="sheet-handle"></div>
+      <div id="redist-body" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <div id="team-backdrop" class="sheet-backdrop" onclick="closeSheet('team', event)">
+    <div class="sheet-panel" onclick="event.stopPropagation()">
+      <div class="sheet-handle"></div>
+      <div id="team-body" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    /* ==========================================================================
+       CONFIGURAÇÃO SUPABASE + CONSTANTES DE DOMÍNIO
+       ========================================================================== */
+    const CFG = window.SCONT_CONFIG || {};
+    const sb = (CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && !CFG.SUPABASE_ANON_KEY.includes('COLE_AQUI'))
+      ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY)
+      : null;
+
+    const THEME_PRESETS = [
+      { id: 'basm',     name: 'Azul BASM',             hex: '#0A2E5C', rgb: '10, 46, 92',   a1: 'rgba(10, 46, 92, 0.085)',  a2: 'rgba(138, 90, 0, 0.05)',  a3: 'rgba(10, 46, 92, 0.06)' },
+      { id: 'bordeaux', name: 'Bordô',                 hex: '#7A1C3C', rgb: '122, 28, 60',  a1: 'rgba(122, 28, 60, 0.085)', a2: 'rgba(138, 90, 0, 0.05)',  a3: 'rgba(122, 28, 60, 0.055)' },
+      { id: 'forest',   name: 'Verde Floresta',        hex: '#14532D', rgb: '20, 83, 45',   a1: 'rgba(20, 83, 45, 0.085)',  a2: 'rgba(138, 90, 0, 0.045)', a3: 'rgba(20, 83, 45, 0.055)' },
+      { id: 'graphite', name: 'Grafite',               hex: '#1E293B', rgb: '30, 41, 59',   a1: 'rgba(30, 41, 59, 0.085)',  a2: 'rgba(90, 109, 132, 0.05)', a3: 'rgba(30, 41, 59, 0.055)' },
+      { id: 'teal',     name: 'Azul Petróleo',         hex: '#0F4C5C', rgb: '15, 76, 92',   a1: 'rgba(15, 76, 92, 0.085)',  a2: 'rgba(138, 90, 0, 0.045)', a3: 'rgba(15, 76, 92, 0.055)' },
+      { id: 'gold',     name: 'Dourado Institucional', hex: '#8A5A00', rgb: '138, 90, 0',   a1: 'rgba(138, 90, 0, 0.09)',   a2: 'rgba(10, 46, 92, 0.045)', a3: 'rgba(138, 90, 0, 0.055)' }
+    ];
+
+    const TYPE_META = {
+      'Termo Aditivo':     { weight: 3, sla: 2, color: '#0A2E5C' },
+      'Prazo Legal / CJU': { weight: 3, sla: 2, color: '#B83227' },
+      'Credenciamento':    { weight: 2, sla: 3, color: '#1E64B7' },
+      'Apostilamento':     { weight: 2, sla: 4, color: '#8A5A00' },
+      'Fase Externa':      { weight: 1, sla: 5, color: '#14532D' },
+      'Rotina':            { weight: 1, sla: 5, color: '#56687E' }
+    };
+    const TYPE_LIST = Object.keys(TYPE_META);
+
+    const CJU_STATUS_LABELS = {
+      nao_necessita: 'Não necessita (Parecer Referencial)',
+      aguardando_envio: 'Aguardando envio à CJU',
+      enviado_cju: 'Enviado à CJU (Autuado no SILOMS)',
+      retornou_cju: 'Retornou da CJU'
+    };
+
+    const INTERNAL_STAGES = [
+      'Em instrução',
+      'Conferência técnica',
+      'Revisão Gestor',
+      'Aguardando ajuste',
+      'Pronto para despacho'
+    ];
+
+    const FIXED_HOLIDAYS_MM_DD = new Set([
+      '01-01', '04-21', '05-01', '05-17', '09-07', '09-20',
+      '10-12', '11-02', '11-15', '11-20', '12-08', '12-25'
+    ]);
+
+    const state = {
+      session: null,
+      userProfile: null,
+      settings: {
+        sla_basm_dias: 5,
+        sla_externo_dias: 15,
+        limite_processos: 3,
+        limite_pontos: 8,
+        ultima_varredura_ok_em: null,
+        ultima_varredura_status: 'aguardando'
+      },
+      holidays: new Set(),
+      team: [],
+      processes: [],
+      movements: [],
+      dispatchLogs: [],
+      handoffsByProc: {}
+    };
+
+    const ui = {
+      tab: 'overview',
+      scope: localStorage.getItem('scont_scope') === 'mine' ? 'mine' : 'all',
+      showEmpenhos: localStorage.getItem('scont_show_emp') === '1',
+      movFilter: 'todas',
+      movSearch: '',
+      kanbanCol: 0,
+      kanbanMember: 'all',
+      kanbanType: 'all',
+      kanbanSector: 'all',
+      kanbanSearch: '',
+      detailDoc: null,
+      detailHistoryExpanded: false,
+      detailShowHandoffForm: false,
+      redistMemberId: null,
+      chargeClosing: 'Atenciosamente',
+      showPauseForm: false
+    };
+
+    let isProgrammaticScroll = false;
+    let progTimer = null;
+    let scrollRaf = null;
+    let touchTimer = null;
+
+    /* ==========================================================================
+       UTILITÁRIOS SEGUROS E DATAS ÚTEIS
+       ========================================================================== */
+    function esc(s) {
+      return String(s ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+    }
+
+    function parseISO(iso) {
+      const [y, m, d] = (iso || toISO(new Date())).slice(0, 10).split('-').map(Number);
+      return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0);
+    }
+
+    function toISO(dateObj) {
+      return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+    }
+
+    function addDaysISO(days) {
+      const d = new Date();
+      d.setDate(d.getDate() + days);
+      return toISO(d);
+    }
+
+    function isBusinessDay(dateObj) {
+      const dow = dateObj.getDay();
+      if (dow === 0 || dow === 6) return false;
+      const iso = toISO(dateObj);
+      if (state.holidays.has(iso)) return false;
+      if (FIXED_HOLIDAYS_MM_DD.has(iso.slice(5))) return false;
+      return true;
+    }
+
+    function addBusinessDays(isoDate, n) {
+      const d = parseISO(isoDate);
+      let added = 0;
+      while (added < n) {
+        d.setDate(d.getDate() + 1);
+        if (isBusinessDay(d)) added += 1;
+      }
+      return toISO(d);
+    }
+
+    function businessDaysBetween(startIso, endDate = new Date()) {
+      if (!startIso) return 0;
+      const s = parseISO(startIso);
+      const e = parseISO(toISO(endDate));
+      if (e <= s) return 0;
+      let count = 0;
+      const cur = new Date(s);
+      while (cur < e) {
+        cur.setDate(cur.getDate() + 1);
+        if (isBusinessDay(cur)) count += 1;
+      }
+      return count;
+    }
+
+    function fmtDateBR(iso) {
+      if (!iso) return '-';
+      const s = String(iso).slice(0, 10);
+      if (!s.includes('-')) return s;
+      const [y, m, d] = s.split('-');
+      return `${d}/${m}/${y}`;
+    }
+
+    function fmtShortDateBR(iso) {
+      if (!iso) return '-';
+      const s = String(iso).slice(0, 10);
+      if (!s.includes('-')) return s;
+      const [, m, d] = s.split('-');
+      return `${d}/${m}`;
+    }
+
+    function fmtDateTimeBR(iso) {
+      if (!iso) return '-';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return String(iso);
+      return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function formatDaysInt(n) {
+      const v = Math.max(0, Math.round(Number(n) || 0));
+      if (v <= 0) return 'hoje';
+      return v === 1 ? '1 dia útil' : `${v} dias úteis`;
+    }
+
+    function isEmpenho(p) {
+      return String(p?.fluxo || '').toLowerCase().includes('empenho');
+    }
+
+    function computeInitials(name) {
+      const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) return 'SC';
+      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+
+    /* ==========================================================================
+       AUTENTICAÇÃO E CARGA DO SUPABASE
+       ========================================================================== */
+    async function initApp() {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
+
+      if (!sb) {
+        showAuthScreen('Configure SUPABASE_ANON_KEY no arquivo config.js antes de publicar.');
+        return;
+      }
+
+      const { data: { session } } = await sb.auth.getSession();
+      if (session) {
+        state.session = session;
+        await enterApp();
+      } else {
+        showAuthScreen();
+      }
+
+      sb.auth.onAuthStateChange(async (_event, session) => {
+        state.session = session;
+        if (session) {
+          await enterApp();
+        } else {
+          showAuthScreen();
+        }
+      });
+    }
+
+    function showAuthScreen(errMsg) {
+      document.getElementById('app-shell').style.display = 'none';
+      document.getElementById('auth-screen').style.display = 'flex';
+      const errEl = document.getElementById('auth-error');
+      if (errMsg) {
+        errEl.textContent = errMsg;
+        errEl.style.display = 'block';
+      } else {
+        errEl.style.display = 'none';
+      }
+    }
+
+    async function handleLogin(ev) {
+      ev.preventDefault();
+      if (!sb) return;
+      const btn = document.getElementById('login-btn');
+      const errEl = document.getElementById('auth-error');
+      errEl.style.display = 'none';
+      btn.disabled = true;
+      btn.textContent = 'Entrando...';
+
+      const email = document.getElementById('login-email').value.trim();
+      const password = document.getElementById('login-pass').value;
+
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      btn.disabled = false;
+      btn.textContent = 'Entrar no painel';
+      if (error) {
+        errEl.textContent = 'Credenciais inválidas ou usuário não cadastrado.';
+        errEl.style.display = 'block';
+      }
+    }
+
+    async function handleLogout() {
+      if (!sb) return;
+      closeSheet('profile');
+      await sb.auth.signOut();
+      showToast('Sessão encerrada');
+    }
+
+    async function enterApp() {
+      document.getElementById('auth-screen').style.display = 'none';
+      document.getElementById('app-shell').style.display = 'flex';
+      await refreshAllData(true);
+    }
+
+    async function refreshAllData(silent = false) {
+      if (!sb) return;
+      const btn = document.getElementById('refresh-btn');
+      if (btn) btn.classList.add('spinning');
+
+      try {
+        const [
+          { data: settingsData },
+          { data: holidaysData },
+          { data: profilesData },
+          { data: processesData, error: procErr },
+          { data: movementsData },
+          { data: logsData }
+        ] = await Promise.all([
+          sb.from('settings').select('*').eq('id', 1).maybeSingle(),
+          sb.from('holidays').select('data'),
+          sb.from('profiles').select('*').eq('ativo', true).order('posto_grad'),
+          sb.from('processes').select('*').neq('coluna_kanban', 'arquivado').order('dias_uteis_parado', { ascending: false }),
+          sb.from('movements').select('*').order('detectado_em', { ascending: false }).limit(80),
+          sb.from('dispatch_logs').select('militar_id, dias_uteis').limit(400)
+        ]);
+
+        if (procErr) throw procErr;
+
+        if (settingsData) {
+          state.settings = { ...state.settings, ...settingsData };
+        }
+        state.holidays = new Set((holidaysData || []).map(h => h.data));
+        state.dispatchLogs = logsData || [];
+
+        const logsByMember = {};
+        state.dispatchLogs.forEach(l => {
+          if (!l.militar_id) return;
+          logsByMember[l.militar_id] = logsByMember[l.militar_id] || [];
+          logsByMember[l.militar_id].push(Number(l.dias_uteis) || 0);
+        });
+
+        state.team = (profilesData || []).map(m => {
+          const displayName = `${m.posto_grad || ''} ${m.nome_guerra || m.nome_completo || 'Militar'}`.trim();
+          return {
+            id: m.id,
+            name: displayName,
+            shortName: displayName,
+            initials: computeInitials(m.nome_guerra || displayName),
+            role: m.role || 'efetivo',
+            color: m.cor_avatar || '#0A2E5C',
+            themeId: m.tema_id || localStorage.getItem(`scont_theme_${m.id}`) || 'basm',
+            photo: m.foto_url || localStorage.getItem(`scont_photo_${m.id}`) || null,
+            onLeave: Boolean(m.em_ferias),
+            completedDays: logsByMember[m.id] || []
+          };
+        });
+
+        const uid = state.session?.user?.id;
+        state.userProfile = state.team.find(m => m.id === uid) || {
+          id: uid || 'anon',
+          name: state.session?.user?.email?.split('@')[0] || 'Usuário',
+          shortName: state.session?.user?.email?.split('@')[0] || 'Usuário',
+          initials: 'SC',
+          role: 'efetivo',
+          color: '#0A2E5C',
+          themeId: localStorage.getItem('scont_theme_fallback') || 'basm',
+          photo: null,
+          onLeave: false,
+          completedDays: []
+        };
+
+        state.processes = (processesData || []).map(mapProcessRow);
+        state.movements = (movementsData || []).map(mapMovementRow);
+
+        renderAll();
+        if (ui.detailDoc) {
+          await loadHandoffsForProcess(ui.detailDoc);
+          renderDetailSheet();
+        }
+        if (!silent) showToast('Dados atualizados');
+      } catch (err) {
+        console.error(err);
+        showToast('Erro ao carregar dados do Supabase');
+      } finally {
+        if (btn) btn.classList.remove('spinning');
+      }
+    }
+
+    function mapColFromDB(col) {
+      if (col === 'na_scont') return 'scont';
+      if (col === 'na_basm') return 'basm';
+      if (col === 'externos') return 'externo';
+      return 'arquivado';
+    }
+
+    function mapProcessRow(r) {
+      const col = mapColFromDB(r.coluna_kanban);
+      return {
+        id: r.id,
+        doc: r.nr_documento,
+        pag: r.pag || '',
+        fluxo: r.fluxo || 'SCONT',
+        tipo: TYPE_META[r.categoria] ? r.categoria : 'Rotina',
+        nome: r.nome_objeto || `Subprocesso ${r.nr_documento}`,
+        coluna: col,
+        ugAtual: r.ug_atual || 'BASM',
+        setorAtual: r.setor_atual || 'SCONT',
+        diasParado: Number(r.dias_uteis_parado ?? 0),
+        diasTotal: Number(r.dias_uteis_total ?? r.dias_uteis_parado ?? 0),
+        assigneeId: r.responsavel_id || null,
+        etapaInterna: r.etapa_interna || '',
+        ultimoFeito: r.ultimo_feito || '',
+        proximoPasso: r.proximo_passo || '',
+        atribuidoEm: r.atribuido_em || null,
+        sigad: r.sigad || '',
+        dataCriacao: r.data_criacao || r.data_ultima_movimentacao,
+        dataUltimaMovISO: (r.data_ultima_movimentacao || '').slice(0, 10),
+        cjuStatus: r.cju_status || 'nao_necessita',
+        cjuEnviadoEm: r.cju_enviado_em || '',
+        cjuExpectedDate: r.cju_previsao_retorno || '',
+        despachoAutor: r.ultimo_despacho_autor || 'SILOMS',
+        despachoData: fmtDateTimeBR(r.ultimo_despacho_data || r.data_ultima_movimentacao),
+        despachoTexto: r.ultimo_despacho_texto || 'Sem despacho registrado.',
+        historicoSiloms: Array.isArray(r.historico_siloms) ? r.historico_siloms : [],
+        silomsDetailUrl: r.siloms_detail_url || '',
+        pauseUntil: r.snooze_ate || null,
+        pauseReason: r.snooze_motivo || '',
+        notes: Array.isArray(r.observacoes) ? r.observacoes : []
+      };
+    }
+
+    function mapMovementRow(m) {
+      const evMap = {
+        entrada_scont:      { label: 'Entrou na SCONT',    cat: 'scont',   cor: '#1E64B7' },
+        retorno_scont:      { label: 'Retornou à SCONT',   cat: 'retorno', cor: '#1E64B7' },
+        saida_scont:        { label: 'Despachado SCONT',   cat: 'scont',   cor: '#1B7A50' },
+        tramitacao_interna: { label: 'Tramitação interna', cat: 'scont',   cor: '#8A5A00' },
+        mudanca_setor:      { label: 'Mudança de setor',   cat: 'scont',   cor: '#56687E' },
+        envio_cju:          { label: 'Enviado à CJU',      cat: 'alerta',  cor: '#B83227' },
+        retorno_cju:        { label: 'Retornou da CJU',    cat: 'retorno', cor: '#1B7A50' },
+        alerta_sla:         { label: 'Alerta de inércia',  cat: 'alerta',  cor: '#B83227' },
+        arquivamento:       { label: 'Autuado / Arquivado',cat: 'scont',   cor: '#56687E' },
+        novo_despacho:      { label: 'Novo despacho',      cat: 'scont',   cor: '#1B7A50' }
+      };
+      const meta = evMap[m.tipo_evento] || { label: m.tipo_evento || 'Movimentação', cat: 'scont', cor: '#56687E' };
+      return {
+        id: m.id,
+        doc: m.nr_documento,
+        tipoEvento: m.tipo_evento,
+        hora: fmtDateTimeBR(m.detectado_em),
+        evento: meta.label,
+        categoria: meta.cat,
+        cor: meta.cor,
+        detalhe: m.resumo || m.despacho_texto || ''
+      };
+    }
+
+    async function loadHandoffsForProcess(doc) {
+      const p = state.processes.find(x => x.doc === doc);
+      if (!p || !sb) return;
+      const { data } = await sb
+        .from('internal_handoffs')
+        .select('*')
+        .eq('process_id', p.id)
+        .order('criado_em', { ascending: false })
+        .limit(20);
+      state.handoffsByProc[p.id] = data || [];
+    }
+
+    /* ==========================================================================
+       PERFIL, TEMA E ESCOPO
+       ========================================================================== */
+    function getMember(id) {
+      return state.team.find(m => m.id === id) || null;
+    }
+
+    function getActiveProfile() {
+      return state.userProfile;
+    }
+
+    function isGestor() {
+      return getActiveProfile()?.role === 'gestor';
+    }
+
+    function applyTheme() {
+      const profile = getActiveProfile();
+      const preset = THEME_PRESETS.find(t => t.id === (profile?.themeId || 'basm')) || THEME_PRESETS[0];
+      const root = document.documentElement;
+      root.style.setProperty('--accent', preset.hex);
+      root.style.setProperty('--accent-rgb', preset.rgb);
+      root.style.setProperty('--accent-soft', `rgba(${preset.rgb}, 0.085)`);
+      root.style.setProperty('--accent-text', preset.hex);
+      root.style.setProperty('--ambient-1', preset.a1);
+      root.style.setProperty('--ambient-2', preset.a2);
+      root.style.setProperty('--ambient-3', preset.a3);
+    }
+
+    function renderAvatar(member, size = 28) {
+      if (!member) return '';
+      const fs = Math.max(9, Math.round(size * 0.37));
+      if (member.photo) {
+        return `<span class="avatar-circle" style="width:${size}px;height:${size}px;background:${member.color};"><img src="${esc(member.photo)}" alt="${esc(member.name)}" /></span>`;
+      }
+      return `<span class="avatar-circle" style="width:${size}px;height:${size}px;font-size:${fs}px;background:${member.color};">${esc(member.initials)}</span>`;
+    }
+
+    function getBaseProcesses() {
+      return ui.showEmpenhos
+        ? state.processes
+        : state.processes.filter(p => !isEmpenho(p));
+    }
+
+    function getScopedProcesses() {
+      const list = getBaseProcesses();
+      if (ui.scope === 'mine' && getActiveProfile()) {
+        return list.filter(p => p.assigneeId === getActiveProfile().id);
+      }
+      return list;
+    }
+
+    function getScopedMovements() {
+      const docs = new Set(getScopedProcesses().map(p => p.doc));
+      return state.movements.filter(m => m.tipoEvento !== 'alerta_sla' && docs.has(m.doc));
+    }
+
+    function setScope(scope) {
+      ui.scope = scope;
+      localStorage.setItem('scont_scope', scope);
+      if (scope === 'mine') ui.kanbanMember = 'all';
+      renderAll();
+      if (document.getElementById('profile-backdrop').classList.contains('open')) renderProfileMenu();
+    }
+
+    function toggleEmpenhos() {
+      ui.showEmpenhos = !ui.showEmpenhos;
+      localStorage.setItem('scont_show_emp', ui.showEmpenhos ? '1' : '0');
+      renderAll();
+      if (ui.tab === 'kanban') requestAnimationFrame(() => jumpToColumn(ui.kanbanCol, false));
+    }
+
+    function renderHeader() {
+      const profile = getActiveProfile();
+      if (!profile) return;
+      const subEl = document.getElementById('brand-sub');
+      if (subEl) {
+        const empTxt = ui.showEmpenhos ? ' · +Empenhos' : ' · Demandas';
+        subEl.innerHTML = ui.scope === 'mine'
+          ? `<span class="scope-dot-indicator"></span><span>Minhas tarefas${empTxt}</span>`
+          : `<span>Toda a seção${empTxt}</span>`;
+      }
+
+      const btn = document.getElementById('profile-pill-btn');
+      if (btn) {
+        btn.innerHTML = `
+          ${renderAvatar(profile, 26)}
+          <span>${esc(profile.shortName)}</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-meta);"><polyline points="6 9 12 15 18 9"/></svg>
+        `;
+      }
+    }
+
+    function openProfileMenu() {
+      renderProfileMenu();
+      document.getElementById('profile-backdrop').classList.add('open');
+    }
+
+    async function selectProfileTheme(themeId) {
+      const profile = getActiveProfile();
+      if (!profile) return;
+      profile.themeId = themeId;
+      localStorage.setItem(`scont_theme_${profile.id}`, themeId);
+      applyTheme();
+      renderProfileMenu();
+      renderAll();
+      if (sb && state.team.some(m => m.id === profile.id)) {
+        await sb.from('profiles').update({ tema_id: themeId }).eq('id', profile.id);
+      }
+      showToast('Cor do tema atualizada');
+    }
+
+    function handlePhotoUpload(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (ev) {
+        const img = new Image();
+        img.onload = async function () {
+          const size = 160;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          const minSide = Math.min(img.width, img.height);
+          ctx.drawImage(img, (img.width - minSide) / 2, (img.height - minSide) / 2, minSide, minSide, 0, 0, size, size);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+          const profile = getActiveProfile();
+          if (profile) {
+            profile.photo = dataUrl;
+            localStorage.setItem(`scont_photo_${profile.id}`, dataUrl);
+            if (sb && state.team.some(m => m.id === profile.id)) {
+              await sb.from('profiles').update({ foto_url: dataUrl }).eq('id', profile.id);
+            }
+            renderProfileMenu();
+            renderAll();
+            showToast('Foto atualizada');
+          }
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function removeProfilePhoto() {
+      const profile = getActiveProfile();
+      if (!profile) return;
+      profile.photo = null;
+      localStorage.removeItem(`scont_photo_${profile.id}`);
+      if (sb && state.team.some(m => m.id === profile.id)) {
+        await sb.from('profiles').update({ foto_url: null }).eq('id', profile.id);
+      }
+      renderProfileMenu();
+      renderAll();
+      showToast('Foto removida');
+    }
+
+    async function changeOwnPassword() {
+      if (!sb) return;
+      const p1 = document.getElementById('own-new-pass')?.value || '';
+      const p2 = document.getElementById('own-new-pass-confirm')?.value || '';
+      const btn = document.getElementById('btn-change-pass');
+      if (p1.length < 6) {
+        showToast('A senha deve ter no mínimo 6 caracteres');
+        return;
+      }
+      if (p1 !== p2) {
+        showToast('As senhas não conferem');
+        return;
+      }
+      if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
+      try {
+        const { error } = await sb.auth.updateUser({ password: p1 });
+        if (error) {
+          showToast(error.message || 'Erro ao alterar senha');
+          return;
+        }
+        document.getElementById('own-new-pass').value = '';
+        document.getElementById('own-new-pass-confirm').value = '';
+        showToast('Senha alterada com sucesso');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Salvar nova senha'; }
+      }
+    }
+
+    function renderProfileMenu() {
+      const profile = getActiveProfile();
+      if (!profile) return;
+      const currentTheme = profile.themeId || 'basm';
+      const base = getBaseProcesses();
+      const mineCount = base.filter(p => p.assigneeId === profile.id).length;
+      const thumbShift = ui.scope === 'all' ? '0%' : '100%';
+
+      document.getElementById('profile-sheet-body').innerHTML = `
+        <div class="sheet-top">
+          <h2 class="sheet-title">Perfil e Personalização</h2>
+          <button type="button" class="close-circle" onclick="closeSheet('profile')" aria-label="Fechar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <div class="sheet-card">
+          <div style="display:flex;align-items:center;gap:14px;">
+            ${renderAvatar(profile, 54)}
+            <div style="flex:1;min-width:0;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+                <strong style="font-size:15px;color:var(--text-title);">${esc(profile.name)}</strong>
+                <span class="role-label">${profile.role === 'gestor' ? 'Gestor' : 'Efetivo'}</span>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <label class="btn-sm primary" style="cursor:pointer;">
+                  Alterar foto
+                  <input type="file" accept="image/*" style="display:none;" onchange="handlePhotoUpload(this)" />
+                </label>
+                ${profile.photo ? `<button type="button" class="btn-sm" onclick="removeProfilePhoto()">Remover</button>` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sheet-card">
+          <div class="sheet-section-label">
+            <span>Cor do tema</span>
+            <span class="row-meta">${THEME_PRESETS.find(t => t.id === currentTheme)?.name || 'Azul BASM'}</span>
+          </div>
+          <div class="theme-dots-row">
+            ${THEME_PRESETS.map(t => `
+              <button type="button" class="theme-dot-btn ${currentTheme === t.id ? 'selected' : ''}" style="background:${t.hex};" onclick="selectProfileTheme('${t.id}')" title="${t.name}">
+                ${currentTheme === t.id ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>` : ''}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="sheet-card">
+          <div class="sheet-section-label">Escopo de visualização</div>
+          <div class="scope-segmented" role="tablist">
+            <div class="scope-thumb" style="transform:translateX(${thumbShift});"></div>
+            <button type="button" class="scope-btn ${ui.scope === 'all' ? 'active' : ''}" onclick="setScope('all')">Toda a seção (${base.length})</button>
+            <button type="button" class="scope-btn ${ui.scope === 'mine' ? 'active' : ''}" onclick="setScope('mine')">Minhas tarefas (${mineCount})</button>
+          </div>
+        </div>
+
+        <div class="sheet-card">
+          <div class="sheet-section-label">Alterar minha senha</div>
+          <div class="stacked-fields" style="margin-top:0;">
+            <input id="own-new-pass" type="password" class="text-input" placeholder="Nova senha (mín. 6 caracteres)" autocomplete="new-password" />
+            <input id="own-new-pass-confirm" type="password" class="text-input" placeholder="Confirmar nova senha" autocomplete="new-password" />
+            <button id="btn-change-pass" type="button" class="sheet-btn" onclick="changeOwnPassword()">Salvar nova senha</button>
+          </div>
+        </div>
+
+        ${isGestor() ? `
+          <button type="button" class="sheet-btn primary" onclick="closeSheet('profile'); openTeamSheet();">Gerenciar equipe e limites</button>
+        ` : ''}
+
+        <button type="button" class="sheet-btn danger" onclick="handleLogout()">Sair da conta</button>
+      `;
+    }
+
+    /* ==========================================================================
+       STATUS, CARGA DA EQUIPE E COBRANÇA
+       ========================================================================== */
+    function isSnoozed(p) {
+      if (!p.pauseUntil) return false;
+      return p.pauseUntil >= toISO(new Date());
+    }
+
+    function getProcessStatus(p) {
+      if (isSnoozed(p)) {
+        return { key: 'snoozed', label: `Pausado até ${fmtShortDateBR(p.pauseUntil)}`, color: '#56687E' };
+      }
+      const sla = p.coluna === 'scont'
+        ? (TYPE_META[p.tipo]?.sla || 5)
+        : (p.coluna === 'basm' ? Number(state.settings.sla_basm_dias || 5) : Number(state.settings.sla_externo_dias || 15));
+      if (p.diasParado >= sla) return { key: 'overdue', label: 'Atrasado', color: '#B83227' };
+      if (p.diasParado >= Math.max(1, Math.ceil(sla * 0.7))) return { key: 'attention', label: 'Atenção', color: '#A66308' };
+      return { key: 'ontrack', label: 'No prazo', color: '#1B7A50' };
+    }
+
+    function getMemberAvgInt(member) {
+      if (!member.completedDays || !member.completedDays.length) return null;
+      const sum = member.completedDays.reduce((a, b) => a + b, 0);
+      return Math.round(sum / member.completedDays.length);
+    }
+
+    function getMemberStats(member) {
+      const assignedAll = getBaseProcesses().filter(p => p.assigneeId === member.id);
+      const count = assignedAll.length;
+      const points = assignedAll.reduce((acc, p) => acc + (TYPE_META[p.tipo]?.weight || 1), 0);
+      const overloaded = count > Number(state.settings.limite_processos || 3) || points > Number(state.settings.limite_pontos || 8);
+      const leaveConflict = member.onLeave && count > 0;
+      return { assignedAll, count, points, overloaded, leaveConflict, avgDays: getMemberAvgInt(member) };
+    }
+
+    function getGreeting() {
+      const h = new Date().getHours();
+      if (h < 12) return 'Bom dia!';
+      if (h < 18) return 'Boa tarde!';
+      return 'Boa noite!';
+    }
+
+    function detectArticle(nome) {
+      const clean = (nome || '').trim().replace(/^[\dºª.\-\s]+/, '');
+      const firstWord = (clean.split(/\s+/)[0] || '').toLowerCase();
+      const feminine = new Set([
+        'prorrogação', 'habilitação', 'repactuação', 'minuta', 'remessa',
+        'portaria', 'análise', 'autorização', 'padronização', 'renovação',
+        'alteração', 'rescisão', 'diligência', 'contratação', 'prestação',
+        'designação', 'notificação', 'verificação', 'revisão', 'instrução',
+        'garantia', 'locação', 'aquisição', 'manutenção', 'solicitação', 'lista'
+      ]);
+      if (feminine.has(firstWord) || /(ção|são|agem|dade|a)$/.test(firstWord)) return 'a';
+      return 'o';
+    }
+
+    function buildChargeMessage(p) {
+      const greeting = getGreeting();
+      const art = detectArticle(p.nome);
+      const dias = Math.max(1, Math.round(p.diasParado));
+      const diaLabel = dias === 1 ? 'dia útil' : 'dias úteis';
+      const titleClean = (p.nome || '').split(' — ')[0];
+      return `${greeting}\n\nSolicito a gentileza de informar o andamento da providência pendente para avanço do subprocesso nº ${p.doc} no SILOMS sobre ${art} ${titleClean}, atualmente há ${dias} ${diaLabel} sem movimentação.\n\n${ui.chargeClosing},\n1º Ten Int Dornas\nChefe da Subseção de Contratos\nBase Aérea de Santa Maria`;
+    }
+
+    /* ==========================================================================
+       NAVEGAÇÃO E RENDERIZAÇÃO
+       ========================================================================== */
+    function switchTab(tab, opts = {}) {
+      ui.tab = tab;
+      if (opts.clearFilters) {
+        ui.kanbanMember = 'all';
+        ui.kanbanType = 'all';
+        ui.kanbanSector = 'all';
+        ui.kanbanSearch = '';
+      }
+      if (typeof opts.col === 'number') ui.kanbanCol = opts.col;
+      if (opts.member !== undefined) ui.kanbanMember = opts.member;
+      if (opts.type !== undefined) ui.kanbanType = opts.type;
+      if (opts.sector !== undefined) ui.kanbanSector = opts.sector;
+
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      renderAll();
+      if (tab === 'kanban') {
+        requestAnimationFrame(() => {
+          bindKanbanSync();
+          jumpToColumn(ui.kanbanCol, false);
+        });
+      }
+    }
+
+    function renderAll() {
+      applyTheme();
+      renderHeader();
+      const container = document.getElementById('app-content');
+      if (ui.tab === 'overview') {
+        container.innerHTML = `<div class="scroll-view"><div class="view-inner">${renderOverview()}</div></div>`;
+      } else if (ui.tab === 'movements') {
+        container.innerHTML = `<div class="scroll-view"><div class="view-inner">${renderMovements()}</div></div>`;
+      } else {
+        container.innerHTML = renderKanban();
+        requestAnimationFrame(() => {
+          bindKanbanSync();
+          updateSegmentedUI(ui.kanbanCol);
+        });
+      }
+    }
+
+    /* ==========================================================================
+       ABA 1: VISÃO GERAL
+       ========================================================================== */
+    function buildDonutSVG(items, total) {
+      const r = 54;
+      const circ = 2 * Math.PI * r;
+      let offset = 0;
+      const slices = items.filter(i => i.count > 0).map(item => {
+        const len = (item.count / Math.max(total, 1)) * circ;
+        const dash = `${Math.max(len - 2, 1)} ${circ}`;
+        const seg = `<circle cx="76" cy="76" r="${r}" fill="none" stroke="${item.color}" stroke-width="18" stroke-dasharray="${dash}" stroke-dashoffset="${-offset}" transform="rotate(-90 76 76)" style="cursor:pointer;" onclick="switchTab('kanban',{clearFilters:true,col:0,type:'${item.tipo}'})" />`;
+        offset += len;
+        return seg;
+      }).join('');
+
+      return `
+        <svg viewBox="0 0 152 152" width="152" height="152">
+          <circle cx="76" cy="76" r="${r}" fill="none" stroke="rgba(11,42,82,0.06)" stroke-width="18" />
+          ${slices}
+          <text x="76" y="72" text-anchor="middle" font-size="26" font-weight="300" fill="#0B1F3A">${total}</text>
+          <text x="76" y="90" text-anchor="middle" font-size="11" fill="#5A6D84">em curso</text>
+        </svg>
+      `;
+    }
+
+    function renderOverview() {
+      const scoped = getScopedProcesses();
+      const scopedMovs = getScopedMovements();
+      const totalEmp = state.processes.filter(isEmpenho).length;
+
+      const inScont = scoped.filter(p => p.coluna === 'scont');
+      const outside = scoped.filter(p => p.coluna !== 'scont');
+      const alertTotal = scoped.filter(p => getProcessStatus(p).key === 'overdue').length;
+      const semDono = inScont.filter(p => !p.assigneeId).length;
+
+      const avgOutsideInt = outside.length
+        ? Math.round(outside.reduce((acc, p) => acc + p.diasParado, 0) / outside.length)
+        : 0;
+
+      const teamStats = state.team.map(m => ({ member: m, stats: getMemberStats(m) }));
+      const overloaded = teamStats.filter(t => t.stats.overloaded || t.stats.leaveConflict);
+
+      const priorityQueue = [...inScont].sort((a, b) => {
+        const wa = (TYPE_META[a.tipo]?.weight || 1) * 10 + a.diasParado * 3;
+        const wb = (TYPE_META[b.tipo]?.weight || 1) * 10 + b.diasParado * 3;
+        return wb - wa;
+      });
+
+      const typeCounts = TYPE_LIST.map(t => {
+        const count = scoped.filter(p => p.tipo === t).length;
+        return {
+          tipo: t,
+          count,
+          pct: scoped.length ? Math.round((count / scoped.length) * 100) : 0,
+          color: TYPE_META[t].color
+        };
+      }).filter(t => t.count > 0).sort((a, b) => b.count - a.count);
+
+      const destMap = {};
+      outside.forEach(p => {
+        const isCju = p.cjuStatus === 'enviado_cju';
+        const key = isCju ? 'CJU' : (p.coluna === 'basm' ? p.setorAtual : p.ugAtual);
+        if (!destMap[key]) {
+          destMap[key] = {
+            key,
+            label: isCju ? 'CJU (Autuado)' : key,
+            tag: isCju ? 'Externo · CJU/AGU' : (p.coluna === 'externo' ? 'Externo' : 'Na BASM'),
+            colIdx: p.coluna === 'externo' ? 2 : 1,
+            sla: p.coluna === 'externo' ? Number(state.settings.sla_externo_dias || 15) : Number(state.settings.sla_basm_dias || 5),
+            count: 0,
+            maxDays: 0
+          };
+        }
+        destMap[key].count += 1;
+        if (p.diasParado > destMap[key].maxDays) destMap[key].maxDays = p.diasParado;
+      });
+      const lollipopData = Object.values(destMap).sort((a, b) => b.maxDays - a.maxDays).slice(0, 7);
+      const maxAxis = Math.max(18, ...lollipopData.map(d => d.maxDays + 2));
+      const x5 = (5 / maxAxis) * 100;
+      const x15 = (15 / maxAxis) * 100;
+
+      const scanStamp = state.settings.ultima_varredura_ok_em
+        ? `SILOMS atualizado em ${fmtDateTimeBR(state.settings.ultima_varredura_ok_em)}`
+        : 'Aguardando primeira varredura';
+
+      return `
+        <div class="intraer-strip">
+          <span>${esc(scanStamp)}</span>
+          <button type="button" class="filter-chip ${ui.showEmpenhos ? 'active' : ''}" style="padding:4px 10px;font-size:11.5px;" onclick="toggleEmpenhos()">
+            ${ui.showEmpenhos ? `Ocultar empenhos (${totalEmp})` : `Incluir empenhos (${totalEmp})`}
+          </button>
+        </div>
+
+        <section class="kpi-grid">
+          <div class="glass-card kpi-card clickable" onclick="switchTab('kanban',{clearFilters:true,col:0})">
+            <span class="kpi-label">Na SCONT</span>
+            <span class="kpi-value">${inScont.length}</span>
+            <span class="kpi-sub">${semDono} sem responsável</span>
+          </div>
+          <div class="glass-card kpi-card clickable" onclick="switchTab('kanban',{clearFilters:true,col:1})">
+            <span class="kpi-label">Fora da SCONT</span>
+            <span class="kpi-value">${outside.length}</span>
+            <span class="kpi-sub">média ${avgOutsideInt}d parado</span>
+          </div>
+          <div class="glass-card kpi-card clickable" onclick="switchTab('kanban',{clearFilters:true,col:0})">
+            <span class="kpi-label">Acima do prazo</span>
+            <span class="kpi-value" style="color:${alertTotal > 0 ? 'var(--red)' : 'var(--text-title)'};">${alertTotal}</span>
+            <span class="kpi-sub">desde último despacho</span>
+          </div>
+          <div class="glass-card kpi-card clickable" onclick="toggleEmpenhos()">
+            <span class="kpi-label">Empenhos ativos</span>
+            <span class="kpi-value">${totalEmp}</span>
+            <span class="kpi-sub">${ui.showEmpenhos ? 'exibidos no painel' : 'separados da fila'}</span>
+          </div>
+        </section>
+
+        ${isGestor() && ui.scope === 'all' && overloaded.length ? overloaded.map(o => `
+          <div class="overload-banner">
+            <div>
+              <div class="overload-title">${o.stats.leaveConflict ? 'Militar em férias com demanda ativa' : 'Sobrecarga detectada na seção'}</div>
+              <div class="overload-desc">${esc(o.member.name)} acumula ${o.stats.count} processos e ${o.stats.points} pontos de esforço.</div>
+            </div>
+            <div class="overload-actions">
+              <button type="button" class="overload-btn" onclick="openRedistSheet('${o.member.id}')">Redistribuir</button>
+            </div>
+          </div>
+        `).join('') : ''}
+
+        <section class="glass-card section-block">
+          <div class="card-header">
+            <h2 class="card-heading">Prioridade do dia (Na SCONT)</h2>
+            <span class="row-meta">${priorityQueue.length} ${priorityQueue.length === 1 ? 'demanda' : 'demandas'}</span>
+          </div>
+          ${priorityQueue.length ? `
+            <div class="ios-list">
+              ${priorityQueue.slice(0, 5).map(p => {
+                const st = getProcessStatus(p);
+                const m = getMember(p.assigneeId);
+                return `
+                  <article class="ios-row" onclick="openDetailSheet('${esc(p.doc)}')">
+                    <div class="row-top">
+                      <span class="row-meta" style="font-weight:500;">${esc(p.tipo)}${p.etapaInterna ? ` · ${esc(p.etapaInterna)}` : ''}</span>
+                      <span class="row-meta" style="color:${st.color};font-weight:500;">parado ${formatDaysInt(p.diasParado)}</span>
+                    </div>
+                    <div class="row-title">${esc(p.nome.split(' — ')[0])}</div>
+                    <div class="row-meta">${esc(p.doc)}${p.pag ? ` · PAG ${esc(p.pag)}` : ''} · total ${p.diasTotal}d${m ? ` · ${esc(m.shortName)}` : ' · Sem responsável'}</div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          ` : `
+            <div class="empty-state">
+              <span>Nenhuma demanda na caixa SCONT neste filtro.</span>
+              ${ui.scope === 'mine' ? `<button type="button" class="empty-cta-btn" onclick="setScope('all')">Ver toda a seção</button>` : ''}
+            </div>
+          `}
+        </section>
+
+        <section class="glass-card section-block">
+          <div class="card-header">
+            <h2 class="card-heading">Últimas movimentações</h2>
+            <button type="button" class="text-action-btn" onclick="switchTab('movements')">Ver todas ›</button>
+          </div>
+          ${scopedMovs.length ? `
+            <div class="ios-list">
+              ${scopedMovs.slice(0, 4).map(m => {
+                const p = state.processes.find(x => x.doc === m.doc);
+                return `
+                  <article class="ios-row" onclick="openDetailSheet('${esc(m.doc)}')">
+                    <div class="row-top">
+                      <span class="status-dot-label">
+                        <span class="dot-8" style="background:${m.cor};"></span>
+                        ${esc(m.evento)}
+                      </span>
+                      <span class="row-meta">${esc(m.hora)}</span>
+                    </div>
+                    <div class="row-title">${esc(p ? p.nome.split(' — ')[0] : m.doc)}</div>
+                    <div class="row-meta">${esc(m.doc)}${p ? ` · ${esc(p.setorAtual)} (${esc(p.ugAtual)})` : ''}</div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          ` : `<div class="empty-state"><span>Nenhuma movimentação recente neste escopo.</span></div>`}
+        </section>
+
+        <div class="analytics-grid">
+          <section class="glass-card">
+            <div class="card-header">
+              <h2 class="card-heading">Tipos em andamento</h2>
+              <span class="row-meta">Toque para filtrar</span>
+            </div>
+            ${typeCounts.length ? `
+              <div class="donut-wrap">
+                <div class="donut-svg-box">${buildDonutSVG(typeCounts, scoped.length)}</div>
+                <div class="donut-legend">
+                  ${typeCounts.map(t => `
+                    <div class="donut-legend-row" onclick="switchTab('kanban',{clearFilters:true,col:0,type:'${t.tipo}'})">
+                      <span class="donut-legend-left"><span class="dot-8" style="background:${t.color};"></span><span>${esc(t.tipo)}</span></span>
+                      <span class="donut-legend-right">${t.count} · ${t.pct}%</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            ` : `<div class="empty-state"><span>Sem dados neste filtro.</span></div>`}
+          </section>
+
+          <section class="glass-card">
+            <div class="card-header">
+              <h2 class="card-heading">Inércia fora da SCONT</h2>
+              <span class="row-meta">SLA 5d / 15d</span>
+            </div>
+            ${lollipopData.length ? `
+              <div class="lollipop-wrap">
+                <div class="lollipop-legend-bar">
+                  <span>Maior tempo sem despacho por setor</span>
+                  <span class="tabular">máx ${maxAxis}d</span>
+                </div>
+                ${lollipopData.map(d => {
+                  const posPct = Math.min((d.maxDays / maxAxis) * 100, 95);
+                  const bubbleColor = d.maxDays >= d.sla ? '#B83227' : (d.maxDays >= Math.ceil(d.sla * 0.7) ? '#A66308' : '#1E64B7');
+                  return `
+                    <div class="lollipop-row" onclick="switchTab('kanban',{clearFilters:true,col:${d.colIdx},sector:'${esc(d.key)}'})">
+                      <div class="lollipop-label-col">
+                        <div class="lollipop-name">${esc(d.label)}</div>
+                        <div class="lollipop-tag">${esc(d.tag)}</div>
+                      </div>
+                      <svg viewBox="0 0 220 30" width="100%" height="30" style="overflow:visible;">
+                        <line x1="${(x5 / 100) * 185}" y1="0" x2="${(x5 / 100) * 185}" y2="30" stroke="rgba(166,99,8,0.38)" stroke-dasharray="3 3" stroke-width="1" />
+                        <line x1="${(x15 / 100) * 185}" y1="0" x2="${(x15 / 100) * 185}" y2="30" stroke="rgba(184,50,39,0.38)" stroke-dasharray="3 3" stroke-width="1" />
+                        <line x1="0" y1="15" x2="${(posPct / 100) * 185}" y2="15" stroke="${bubbleColor}" stroke-width="2.2" stroke-linecap="round" opacity="0.65" />
+                        <circle cx="${(posPct / 100) * 185}" cy="15" r="10.5" fill="${bubbleColor}" />
+                        <text x="${(posPct / 100) * 185}" y="19" text-anchor="middle" font-size="10.5" font-weight="600" fill="#FFFFFF">${d.count}</text>
+                        <text x="${Math.min((posPct / 100) * 185 + 15, 194)}" y="19" font-size="11" font-weight="500" fill="#334863">${d.maxDays}d</text>
+                      </svg>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            ` : `<div class="empty-state"><span>Nenhum processo fora da SCONT neste filtro.</span></div>`}
+          </section>
+        </div>
+
+        ${isGestor() && teamStats.length ? `
+          <section id="card-distribuicao" class="glass-card section-block">
+            <div class="card-header">
+              <h2 class="card-heading">Distribuição da equipe</h2>
+              <button type="button" class="text-action-btn" onclick="openTeamSheet()">Limites</button>
+            </div>
+            <div class="ios-list">
+              ${teamStats.map(({ member, stats }) => {
+                const maxPts = Math.max(Number(state.settings.limite_pontos || 8), 1);
+                const pct = Math.min(Math.round((stats.points / maxPts) * 100), 100);
+                const barColor = (stats.overloaded || stats.leaveConflict) ? 'var(--red)' : member.color;
+                const speedStr = stats.avgDays !== null ? ` · média ${formatDaysInt(stats.avgDays)}` : '';
+                return `
+                  <div class="member-row" onclick="switchTab('kanban',{clearFilters:true,col:0,member:'${member.id}'})">
+                    <div class="member-row-top">
+                      <span class="member-identity">
+                        ${renderAvatar(member, 22)}
+                        <span>${esc(member.name)}</span>
+                        ${member.onLeave ? `<span class="leave-tag">Férias</span>` : ''}
+                      </span>
+                      <span class="member-stats" style="${(stats.overloaded || stats.leaveConflict) ? 'color:var(--red);font-weight:500;' : ''}">
+                        ${stats.count} ${stats.count === 1 ? 'processo' : 'processos'} · ${stats.points} pts${speedStr}
+                      </span>
+                    </div>
+                    <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${barColor};"></div></div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </section>
+        ` : ''}
+      `;
+    }
+
+    /* ==========================================================================
+       ABA 2: MOVIMENTAÇÕES
+       ========================================================================== */
+    function renderMovements() {
+      const filters = [
+        { id: 'todas', label: 'Todas' },
+        { id: 'scont', label: 'Trâmites' },
+        { id: 'retorno', label: 'Retornos' },
+        { id: 'alerta', label: 'CJU / Alertas' }
+      ];
+      const q = ui.movSearch.trim().toLowerCase();
+      const list = getScopedMovements().filter(m => {
+        if (ui.movFilter !== 'todas' && m.categoria !== ui.movFilter) return false;
+        if (q) {
+          const p = state.processes.find(x => x.doc === m.doc);
+          const hay = `${m.doc} ${m.evento} ${m.detalhe} ${p ? p.nome + ' ' + p.pag : ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      return `
+        <div class="search-field-wrap" style="margin-bottom:10px;">
+          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="search" class="search-input" placeholder="Buscar movimentação, Nr. Doc ou objeto" value="${esc(ui.movSearch)}" oninput="ui.movSearch=this.value;renderAll()" />
+        </div>
+        <div class="chips-scroller" style="margin-bottom:10px;">
+          ${filters.map(f => `<button type="button" class="filter-chip ${ui.movFilter === f.id ? 'active' : ''}" onclick="ui.movFilter='${f.id}';renderAll()">${f.label}</button>`).join('')}
+        </div>
+        <section class="glass-card">
+          <div class="card-header">
+            <h2 class="card-heading">Movimentações</h2>
+            <span class="row-meta">${list.length} registros</span>
+          </div>
+          ${list.length ? `
+            <div class="ios-list">
+              ${list.map(m => {
+                const p = state.processes.find(x => x.doc === m.doc);
+                return `
+                  <article class="ios-row" onclick="openDetailSheet('${esc(m.doc)}')">
+                    <div class="row-top">
+                      <span class="status-dot-label"><span class="dot-8" style="background:${m.cor};"></span>${esc(m.evento)}</span>
+                      <span class="row-meta">${esc(m.hora)}</span>
+                    </div>
+                    <div class="row-title">${esc(p ? p.nome.split(' — ')[0] : m.doc)}</div>
+                    <div style="font-size:12.5px;color:var(--text-body);margin:3px 0 4px;">${esc(m.detalhe)}</div>
+                    <div class="row-meta">${esc(m.doc)}${p && p.pag ? ` · PAG ${esc(p.pag)}` : ''}</div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          ` : `<div class="empty-state"><span>Nenhuma movimentação encontrada.</span></div>`}
+        </section>
+      `;
+    }
+
+    /* ==========================================================================
+       ABA 3: QUADRO (KANBAN)
+       ========================================================================== */
+    function filterForColumn(colKey) {
+      const q = ui.kanbanSearch.trim().toLowerCase();
+      return getScopedProcesses().filter(p => {
+        if (p.coluna !== colKey) return false;
+        if (ui.kanbanType !== 'all' && p.tipo !== ui.kanbanType) return false;
+
+        if (ui.kanbanSector !== 'all') {
+          if (ui.kanbanSector === 'CJU') {
+            if (p.cjuStatus !== 'enviado_cju') return false;
+          } else if (p.setorAtual !== ui.kanbanSector && p.ugAtual !== ui.kanbanSector) {
+            return false;
+          }
+        }
+
+        if (ui.scope === 'all' && ui.kanbanMember !== 'all') {
+          if (ui.kanbanMember === 'unassigned' && p.assigneeId !== null) return false;
+          if (ui.kanbanMember !== 'unassigned' && p.assigneeId !== ui.kanbanMember) return false;
+        }
+
+        if (q) {
+          const histText = (p.historicoSiloms || []).map(h => `${h.autor} ${h.texto}`).join(' ');
+          const notesText = (p.notes || []).map(n => `${n.author} ${n.text}`).join(' ');
+          const hay = `${p.doc} ${p.pag} ${p.nome} ${p.sigad} ${p.ugAtual} ${p.setorAtual} ${p.tipo} ${p.fluxo} ${histText} ${notesText}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      }).sort((a, b) => b.diasParado - a.diasParado);
+    }
+
+    function buildKanbanColumnsHTML() {
+      const cols = [
+        { idx: 0, key: 'scont', label: 'Na SCONT' },
+        { idx: 1, key: 'basm', label: 'Na BASM' },
+        { idx: 2, key: 'externo', label: 'Externos' }
+      ];
+      const counts = [];
+      const html = cols.map(col => {
+        const items = filterForColumn(col.key);
+        counts.push(items.length);
+        return `
+          <div class="kanban-col" data-col="${col.idx}">
+            <div class="desktop-col-title"><span>${col.label}</span><span class="tabular">${items.length}</span></div>
+            ${items.length ? items.map(p => {
+              const st = getProcessStatus(p);
+              const member = getMember(p.assigneeId);
+              const lastNote = p.notes && p.notes.length ? p.notes[p.notes.length - 1] : null;
+              const isCju = p.cjuStatus === 'enviado_cju';
+              const locLabel = isCju ? 'CJU (Autuado)' : (p.ugAtual === 'BASM' ? p.setorAtual : p.ugAtual);
+              const histCount = (p.historicoSiloms || []).length;
+
+              return `
+                <article class="glass-card k-card ${isSnoozed(p) ? 'is-snoozed' : ''}" onclick="openDetailSheet('${esc(p.doc)}')">
+                  <div class="k-row-1">
+                    <span class="k-type">${esc(p.tipo)}</span>
+                    <span class="k-status" style="color:${st.color};">${formatDaysInt(p.diasParado)} · ${st.label}</span>
+                  </div>
+                  <div class="row-title">${esc(p.nome.split(' — ')[0])}</div>
+                  <div class="row-meta">${esc(p.doc)}${p.pag ? ` · PAG ${esc(p.pag)}` : ''} · total ${p.diasTotal}d${histCount ? ` · ${histCount} reg.` : ''}</div>
+                  ${(isCju || p.etapaInterna || p.sigad) ? `
+                    <div class="k-meta-tags">
+                      ${isCju ? `<span class="subtle-tag cju">CJU · prev. ${fmtShortDateBR(p.cjuExpectedDate)}</span>` : ''}
+                      ${p.etapaInterna ? `<span class="subtle-tag stage">${esc(p.etapaInterna)}</span>` : ''}
+                      ${p.sigad ? `<span class="subtle-tag">${esc(p.sigad)}</span>` : ''}
+                    </div>
+                  ` : ''}
+                  ${lastNote ? `<div class="k-note-preview"><strong>${esc(lastNote.author)}:</strong> ${esc(lastNote.text)}</div>` : ''}
+                  <div class="k-footer">
+                    ${member
+                      ? `<span class="assignee-chip">${renderAvatar(member, 18)}${esc(member.shortName)}</span>`
+                      : `<span class="assignee-chip unassigned"><span class="dot-dashed"></span>Sem responsável</span>`
+                    }
+                    <span>${esc(locLabel)}</span>
+                  </div>
+                </article>
+              `;
+            }).join('') : `<div class="glass-card empty-state"><span>Nenhum subprocesso nesta coluna.</span></div>`}
+          </div>
+        `;
+      }).join('');
+      return { counts, html };
+    }
+
+    function updateKanbanColumnsDOM() {
+      const built = buildKanbanColumnsHTML();
+      const track = document.getElementById('kanban-track');
+      if (track) track.innerHTML = built.html;
+      ['Na SCONT', 'Na BASM', 'Externos'].forEach((lbl, idx) => {
+        const btn = document.getElementById(`seg-btn-${idx}`);
+        if (btn) btn.textContent = `${lbl} (${built.counts[idx]})`;
+      });
+    }
+
+    function renderKanban() {
+      const built = buildKanbanColumnsHTML();
+      const labels = ['Na SCONT', 'Na BASM', 'Externos'];
+      const base = getBaseProcesses();
+      const totalEmp = state.processes.filter(isEmpenho).length;
+
+      const activeFilterParts = [];
+      if (ui.kanbanSector !== 'all') activeFilterParts.push(ui.kanbanSector);
+      if (ui.kanbanType !== 'all') activeFilterParts.push(ui.kanbanType);
+
+      return `
+        <div class="kanban-shell">
+          <div class="kanban-top-bar">
+            <div class="segmented-control" role="tablist">
+              <div id="seg-thumb" class="segmented-thumb" style="transform:translateX(${ui.kanbanCol * 100}%);"></div>
+              ${labels.map((lbl, idx) => `
+                <button type="button" id="seg-btn-${idx}" class="segmented-btn ${ui.kanbanCol === idx ? 'active' : ''}" onclick="jumpToColumn(${idx}, true)">
+                  ${lbl} (${built.counts[idx]})
+                </button>
+              `).join('')}
+            </div>
+
+            <div class="search-field-wrap">
+              <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="search" class="search-input" placeholder="Buscar Nr. Doc, PAG, SIGAD, objeto ou despacho" value="${esc(ui.kanbanSearch)}" oninput="ui.kanbanSearch=this.value;updateKanbanColumnsDOM()" />
+            </div>
+
+            ${activeFilterParts.length ? `
+              <div class="active-filter-banner">
+                <span>Filtro ativo: <strong>${esc(activeFilterParts.join(', '))}</strong></span>
+                <button type="button" class="active-filter-clear" onclick="ui.kanbanType='all';ui.kanbanSector='all';renderAll()">Limpar</button>
+              </div>
+            ` : ''}
+
+            <div class="chips-scroller">
+              <button type="button" class="filter-chip ${ui.showEmpenhos ? 'active' : ''}" onclick="toggleEmpenhos()">
+                ${ui.showEmpenhos ? `Empenhos ON (${totalEmp})` : `Sem empenhos (${totalEmp})`}
+              </button>
+              ${ui.scope === 'all' ? `
+                <button type="button" class="filter-chip ${ui.kanbanMember === 'all' ? 'active' : ''}" onclick="ui.kanbanMember='all';renderAll()">Todos (${base.length})</button>
+                <button type="button" class="filter-chip ${ui.kanbanMember === 'unassigned' ? 'active' : ''}" onclick="ui.kanbanMember='unassigned';renderAll()">Sem dono (${base.filter(p => !p.assigneeId).length})</button>
+                ${state.team.map(m => {
+                  const cnt = base.filter(p => p.assigneeId === m.id).length;
+                  return `<button type="button" class="filter-chip ${ui.kanbanMember === m.id ? 'active' : ''}" onclick="ui.kanbanMember='${m.id}';renderAll()">${esc(m.shortName)} (${cnt})</button>`;
+                }).join('')}
+              ` : ''}
+            </div>
+
+            <div class="chips-scroller">
+              ${TYPE_LIST.map(t => `<button type="button" class="filter-chip ${ui.kanbanType === t ? 'active' : ''}" onclick="ui.kanbanType=ui.kanbanType==='${t}'?'all':'${t}';renderAll()">${esc(t)}</button>`).join('')}
+            </div>
+          </div>
+
+          <div id="kanban-track" class="kanban-track">${built.html}</div>
+        </div>
+      `;
+    }
+
+    function updateSegmentedUI(idx) {
+      ui.kanbanCol = idx;
+      const thumb = document.getElementById('seg-thumb');
+      if (thumb) thumb.style.transform = `translateX(${idx * 100}%)`;
+      for (let i = 0; i < 3; i++) {
+        const btn = document.getElementById(`seg-btn-${i}`);
+        if (btn) btn.classList.toggle('active', i === idx);
+      }
+    }
+
+    function jumpToColumn(idx, smooth = true) {
+      const clamped = Math.max(0, Math.min(2, idx));
+      updateSegmentedUI(clamped);
+      const track = document.getElementById('kanban-track');
+      if (!track || window.innerWidth >= 980) return;
+      isProgrammaticScroll = true;
+      clearTimeout(progTimer);
+      progTimer = setTimeout(() => { isProgrammaticScroll = false; }, 420);
+      track.scrollTo({ left: clamped * track.clientWidth, behavior: smooth ? 'smooth' : 'instant' });
+    }
+
+    function syncFromScroll() {
+      const track = document.getElementById('kanban-track');
+      if (!track || window.innerWidth >= 980 || track.clientWidth === 0 || isProgrammaticScroll) return;
+      const idx = Math.max(0, Math.min(2, Math.round(track.scrollLeft / track.clientWidth)));
+      if (idx !== ui.kanbanCol) updateSegmentedUI(idx);
+    }
+
+    function bindKanbanSync() {
+      const track = document.getElementById('kanban-track');
+      if (!track || track.dataset.bound === '1') return;
+      track.dataset.bound = '1';
+      track.addEventListener('scroll', () => {
+        if (scrollRaf) cancelAnimationFrame(scrollRaf);
+        scrollRaf = requestAnimationFrame(syncFromScroll);
+      }, { passive: true });
+      track.addEventListener('scrollend', () => { isProgrammaticScroll = false; syncFromScroll(); }, { passive: true });
+      track.addEventListener('touchend', () => {
+        clearTimeout(touchTimer);
+        touchTimer = setTimeout(() => { isProgrammaticScroll = false; syncFromScroll(); }, 160);
+      }, { passive: true });
+    }
+
+    /* ==========================================================================
+       GAVETA DE DETALHES + HISTÓRICO COMPLETO SILOMS + TRAMITAÇÃO INTERNA
+       ========================================================================== */
+    async function openDetailSheet(doc) {
+      const p = state.processes.find(x => x.doc === doc);
+      if (!p) return;
+      ui.detailDoc = doc;
+      ui.detailHistoryExpanded = false;
+      ui.detailShowHandoffForm = false;
+      ui.showPauseForm = false;
+      ui.chargeClosing = p.coluna === 'externo' ? 'Respeitosamente' : 'Atenciosamente';
+      renderDetailSheet();
+      document.getElementById('detail-backdrop').classList.add('open');
+      await loadHandoffsForProcess(doc);
+      if (ui.detailDoc === doc) renderDetailSheet();
+    }
+
+    function closeSheet(which, e) {
+      if (e && e.target.id !== `${which}-backdrop`) return;
+      document.getElementById(`${which}-backdrop`).classList.remove('open');
+      if (which === 'detail') ui.detailDoc = null;
+      if (which === 'redist') ui.redistMemberId = null;
+    }
+
+    async function updateProcessFields(p, patch, toastMsg) {
+      if (!sb) return false;
+      const { error } = await sb.from('processes').update(patch).eq('id', p.id);
+      if (error) {
+        console.error(error);
+        showToast('Erro ao salvar alteração');
+        return false;
+      }
+      if (toastMsg) showToast(toastMsg);
+      return true;
+    }
+
+    async function saveSigad(doc) {
+      const p = state.processes.find(x => x.doc === doc);
+      const val = (document.getElementById('sigad-input')?.value || '').trim();
+      if (!p) return;
+      if (await updateProcessFields(p, { sigad: val || null }, val ? 'SIGAD salvo' : 'SIGAD removido')) {
+        p.sigad = val;
+        renderDetailSheet();
+        renderAll();
+      }
+    }
+
+    async function updateCjuStatus(doc, status) {
+      const p = state.processes.find(x => x.doc === doc);
+      if (!p) return;
+      const baseDate = p.cjuEnviadoEm || p.dataUltimaMovISO || toISO(new Date());
+      const patch = { cju_status: status, cju_confirmacao_pendente: false };
+      if (status === 'nao_necessita') {
+        patch.cju_enviado_em = null;
+        patch.cju_previsao_retorno = null;
+      } else {
+        patch.cju_enviado_em = baseDate;
+        patch.cju_previsao_retorno = addBusinessDays(baseDate, 15);
+        if (status === 'enviado_cju') patch.coluna_kanban = 'externos';
+      }
+      if (await updateProcessFields(p, patch, 'Trâmite jurídico atualizado')) {
+        await refreshAllData(true);
+      }
+    }
+
+    async function updateCjuDate(doc, field, newIso) {
+      const p = state.processes.find(x => x.doc === doc);
+      if (!p || !newIso) return;
+      const patch = field === 'envio'
+        ? { cju_enviado_em: newIso, cju_previsao_retorno: addBusinessDays(newIso, 15) }
+        : { cju_previsao_retorno: newIso };
+      if (await updateProcessFields(p, patch, 'Data CJU atualizada')) {
+        await refreshAllData(true);
+      }
+    }
+
+    async function submitInternalHandoff(doc) {
+      const p = state.processes.find(x => x.doc === doc);
+      if (!p || !sb) return;
+      const paraId = document.getElementById('handoff-target')?.value || null;
+      const etapa = document.getElementById('handoff-stage')?.value || 'Em instrução';
+      const feito = (document.getElementById('handoff-done')?.value || '').trim();
+      const falta = (document.getElementById('handoff-next')?.value || '').trim();
+      if (!paraId) {
+        showToast('Selecione o militar de destino');
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const targetMember = getMember(paraId);
+      const diasEtapa = p.atribuidoEm ? businessDaysBetween(p.atribuidoEm) : null;
+
+      const patch = {
+        responsavel_id: paraId,
+        etapa_interna: etapa,
+        ultimo_feito: feito || p.ultimoFeito || null,
+        proximo_passo: falta || p.proximoPasso || null,
+        atribuido_em: nowIso,
+        ultima_tramitacao_interna_em: nowIso
+      };
+
+      const ok = await updateProcessFields(p, patch);
+      if (!ok) return;
+
+      await sb.from('internal_handoffs').insert({
+        process_id: p.id,
+        de_militar_id: p.assigneeId || getActiveProfile()?.id || null,
+        para_militar_id: paraId,
+        etapa_interna: etapa,
+        o_que_foi_feito: feito || 'Passagem de bastão no painel.',
+        o_que_falta: falta || 'Prosseguir instrução.',
+        origem: 'painel',
+        dias_uteis_na_etapa: diasEtapa
+      });
+
+      if (p.assigneeId && p.atribuidoEm && p.assigneeId !== paraId && diasEtapa !== null) {
+        await sb.from('dispatch_logs').insert({
+          process_id: p.id,
+          militar_id: p.assigneeId,
+          categoria: p.tipo,
+          etapa_interna: p.etapaInterna || null,
+          tipo_encerramento: 'tramitacao_interna',
+          atribuido_em: p.atribuidoEm,
+          despachado_em: nowIso,
+          dias_uteis: diasEtapa
+        });
+      }
+
+      await sb.from('movements').insert({
+        process_id: p.id,
+        nr_documento: p.doc,
+        tipo_evento: 'tramitacao_interna',
+        ug_nova: p.ugAtual,
+        setor_nova: `${targetMember ? targetMember.shortName : 'SCONT'} (${etapa})`,
+        resumo: `Tramitação interna para ${targetMember ? targetMember.shortName : 'militar'} [${etapa}]: ${falta || feito || p.nome.split(' — ')[0]}`
+      });
+
+      ui.detailShowHandoffForm = false;
+      showToast(`Bastão passado para ${targetMember ? targetMember.shortName : 'militar'}`);
+      await refreshAllData(true);
+    }
+
+    async function assignMemberQuick(doc, memberId) {
+      if (!isGestor()) return;
+      const p = state.processes.find(x => x.doc === doc);
+      if (!p) return;
+      const patch = {
+        responsavel_id: memberId || null,
+        atribuido_em: memberId ? new Date().toISOString() : null
+      };
+      const m = getMember(memberId);
+      if (await updateProcessFields(p, patch, m ? `Atribuído a ${m.shortName}` : 'Responsável removido')) {
+        await refreshAllData(true);
+      }
+    }
+
+    async function addSectionNote(doc) {
+      const p = state.processes.find(x => x.doc === doc);
+      const input = document.getElementById('new-note-input');
+      const text = (input?.value || '').trim();
+      if (!p || !text) return;
+
+      const author = getActiveProfile()?.name || 'SCONT';
+      const now = new Date();
+      const stamp = now.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      const nextNotes = [...(p.notes || []), { author, date: stamp, text }];
+
+      if (await updateProcessFields(p, { observacoes: nextNotes }, 'Observação publicada')) {
+        p.notes = nextNotes;
+        renderDetailSheet();
+        renderAll();
+      }
+    }
+
+    async function savePause(doc) {
+      const p = state.processes.find(x => x.doc === doc);
+      const dt = document.getElementById('pause-date-input')?.value;
+      const reason = (document.getElementById('pause-reason-input')?.value || '').trim();
+      if (!p || !dt || !reason) {
+        showToast('Informe data e motivo');
+        return;
+      }
+      if (await updateProcessFields(p, { snooze_ate: dt, snooze_motivo: reason }, `Pausado até ${fmtShortDateBR(dt)}`)) {
+        ui.showPauseForm = false;
+        await refreshAllData(true);
+      }
+    }
+
+    async function resumeAlert(doc) {
+      const p = state.processes.find(x => x.doc === doc);
+      if (!p) return;
+      if (await updateProcessFields(p, { snooze_ate: null, snooze_motivo: null }, 'Alerta reativado')) {
+        await refreshAllData(true);
+      }
+    }
+
+    function downloadICS(doc) {
+      const p = state.processes.find(x => x.doc === doc);
+      if (!p) return;
+      const due = (p.pauseUntil || p.cjuExpectedDate || addDaysISO(3)).replace(/-/g, '');
+      const title = `Acompanhar ${p.doc}, ${p.nome.split(' — ')[0]}`.replace(/\n/g, ' ');
+      const notes = `Doc SILOMS: ${p.doc}\\nPAG: ${p.pag || '-'}${p.sigad ? `\\nSIGAD: ${p.sigad}` : ''}\\nSetor: ${p.setorAtual} (${p.ugAtual})`;
+      const ics = [
+        'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SCONT BASM//SILOMS//PT',
+        'BEGIN:VEVENT', `UID:${p.doc}-${Date.now()}@scont.basm`,
+        `DTSTAMP:${due}T090000Z`, `DTSTART:${due}T090000`, `DTEND:${due}T093000`,
+        `SUMMARY:${title}`, `DESCRIPTION:${notes}`,
+        'BEGIN:VALARM', 'TRIGGER:-PT15M', 'ACTION:DISPLAY', `DESCRIPTION:${title}`, 'END:VALARM',
+        'END:VEVENT', 'END:VCALENDAR'
+      ].join('\r\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
+      a.download = `lembrete-${p.doc}.ics`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast('Lembrete .ics exportado');
+    }
+
+    function copyForShortcut(doc) {
+      const p = state.processes.find(x => x.doc === doc);
+      if (!p) return;
+      const due = p.pauseUntil || p.cjuExpectedDate || addDaysISO(3);
+      copyText(`Acompanhar ${p.doc}, ${p.nome.split(' — ')[0]} | Prazo: ${fmtDateBR(due)} | PAG: ${p.pag || '-'}`, 'Copiado para Atalho iOS');
+    }
+
+    function renderDetailSheet() {
+      const p = state.processes.find(x => x.doc === ui.detailDoc);
+      if (!p) return;
+      const st = getProcessStatus(p);
+      const gestor = isGestor();
+      const assignee = getMember(p.assigneeId);
+      const hist = p.historicoSiloms || [];
+      const shownHist = ui.detailHistoryExpanded ? hist : hist.slice(0, 4);
+      const handoffs = state.handoffsByProc[p.id] || [];
+      const chargeMsg = buildChargeMessage(p);
+
+      document.getElementById('detail-body').innerHTML = `
+        <div class="sheet-top">
+          <span class="subtle-tag">${esc(p.tipo)} · ${esc(p.fluxo)}</span>
+          <button type="button" class="close-circle" onclick="closeSheet('detail')" aria-label="Fechar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <h2 class="sheet-title">${esc(p.nome)}</h2>
+
+        <div class="meta-grid">
+          <div class="meta-cell">
+            <div class="meta-label">
+              <span>Nr. Documento</span>
+              <button type="button" class="mini-copy-link" onclick="copyText('${esc(p.doc)}','Nr. Doc copiado')">Copiar</button>
+            </div>
+            <div class="meta-val">${esc(p.doc)}</div>
+          </div>
+          <div class="meta-cell">
+            <div class="meta-label">
+              <span>PAG</span>
+              ${p.pag ? `<button type="button" class="mini-copy-link" onclick="copyText('${esc(p.pag)}','PAG copiado')">Copiar</button>` : ''}
+            </div>
+            <div class="meta-val">${esc(p.pag || 'Não informado')}</div>
+          </div>
+          <div class="meta-cell">
+            <div class="meta-label"><span>Local atual</span></div>
+            <div class="meta-val">${esc(p.ugAtual)} · ${esc(p.setorAtual)}</div>
+          </div>
+          <div class="meta-cell">
+            <div class="meta-label"><span>Inércia / Total</span></div>
+            <div class="meta-val" style="color:${st.color};">Parado ${formatDaysInt(p.diasParado)} <span style="color:var(--text-meta);font-weight:400;">(total ${p.diasTotal}d)</span></div>
+          </div>
+        </div>
+
+        <!-- Histórico Completo do SILOMS -->
+        <div class="sheet-card">
+          <div class="sheet-section-label">
+            <span>Histórico completo do SILOMS (${hist.length})</span>
+            ${p.silomsDetailUrl ? `<a class="mini-copy-link" href="${esc(p.silomsDetailUrl)}" target="_blank" rel="noopener">Abrir no SILOMS ↗</a>` : ''}
+          </div>
+          ${hist.length ? `
+            <div class="timeline-list">
+              ${shownHist.map((h, i) => `
+                <div class="timeline-item">
+                  <span class="timeline-dot ${i > 0 ? 'muted' : ''}"></span>
+                  <div class="timeline-head">
+                    <strong>${esc(h.autor || 'SILOMS')}</strong>
+                    <span class="tabular">${esc(h.data_br || fmtDateTimeBR(h.data))}</span>
+                  </div>
+                  ${h.setor_ug ? `<div class="timeline-route">${esc(h.setor_ug)}</div>` : ''}
+                  <div class="timeline-text">${esc(h.texto || 'Sem texto registrado.')}</div>
+                </div>
+              `).join('')}
+            </div>
+            ${hist.length > 4 ? `
+              <button type="button" class="sheet-btn" style="margin-top:10px;" onclick="ui.detailHistoryExpanded=!ui.detailHistoryExpanded;renderDetailSheet()">
+                ${ui.detailHistoryExpanded ? 'Recolher histórico' : `Ver histórico completo (${hist.length} registros)`}
+              </button>
+            ` : ''}
+          ` : `
+            <div style="font-size:13px;color:var(--text-body);">${esc(p.despachoTexto)}</div>
+          `}
+        </div>
+
+        <!-- Tramitação Interna (Passagem de Bastão) -->
+        <div class="sheet-card">
+          <div class="sheet-section-label">
+            <span>Tramitação interna · SCONT</span>
+            ${p.etapaInterna ? `<span class="subtle-tag stage">${esc(p.etapaInterna)}</span>` : ''}
+          </div>
+          <div class="helper-text" style="margin-bottom:8px;">
+            <strong>Com:</strong> ${assignee ? esc(assignee.name) : 'Sem responsável'}
+            ${p.proximoPasso ? `<br/><strong>Próximo passo:</strong> ${esc(p.proximoPasso)}` : ''}
+          </div>
+
+          ${gestor ? `
+            <div class="assign-chips">
+              <button type="button" class="assign-chip ${!p.assigneeId ? 'selected' : ''}" onclick="assignMemberQuick('${esc(p.doc)}','')">Sem dono</button>
+              ${state.team.map(m => `
+                <button type="button" class="assign-chip ${p.assigneeId === m.id ? 'selected' : ''}" onclick="assignMemberQuick('${esc(p.doc)}','${m.id}')">${esc(m.shortName)}</button>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          ${!ui.detailShowHandoffForm ? `
+            <button type="button" class="sheet-btn primary" onclick="ui.detailShowHandoffForm=true;renderDetailSheet()">Passar bastão / atualizar etapa</button>
+          ` : `
+            <div class="stacked-fields" style="margin-top:4px;">
+              <div>
+                <label class="field-label" for="handoff-target">Encaminhar para</label>
+                <select id="handoff-target" class="select-input">
+                  <option value="">Selecione o militar...</option>
+                  ${state.team.map(m => `<option value="${m.id}" ${p.assigneeId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="handoff-stage">Etapa interna</label>
+                <select id="handoff-stage" class="select-input">
+                  ${INTERNAL_STAGES.map(s => `<option value="${s}" ${p.etapaInterna === s ? 'selected' : ''}>${s}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="handoff-done">O que foi feito</label>
+                <input id="handoff-done" type="text" class="text-input" placeholder="Ex: Minuta conferida e certidões juntadas" />
+              </div>
+              <div>
+                <label class="field-label" for="handoff-next">O que falta / próximo passo</label>
+                <input id="handoff-next" type="text" class="text-input" placeholder="Ex: Revisão final e despacho à ACI" />
+              </div>
+              <div class="actions-grid">
+                <button type="button" class="sheet-btn" onclick="ui.detailShowHandoffForm=false;renderDetailSheet()">Cancelar</button>
+                <button type="button" class="sheet-btn primary" onclick="submitInternalHandoff('${esc(p.doc)}')">Registrar passagem</button>
+              </div>
+            </div>
+          `}
+
+          ${handoffs.length ? `
+            <div class="timeline-list" style="margin-top:12px;max-height:170px;">
+              ${handoffs.slice(0, 6).map(h => {
+                const de = getMember(h.de_militar_id);
+                const para = getMember(h.para_militar_id);
+                return `
+                  <div class="timeline-item">
+                    <span class="timeline-dot muted"></span>
+                    <div class="timeline-head">
+                      <strong>${esc(de ? de.shortName : 'SCONT')} → ${esc(para ? para.shortName : 'Militar')}</strong>
+                      <span>${fmtDateTimeBR(h.criado_em)}</span>
+                    </div>
+                    <div class="timeline-route">${esc(h.etapa_interna || '')}${h.dias_uteis_na_etapa != null ? ` · ${h.dias_uteis_na_etapa}d na etapa` : ''}</div>
+                    <div class="timeline-text">${esc(h.o_que_falta || h.o_que_foi_feito || '')}</div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
+        </div>
+
+        <!-- SIGAD -->
+        <div class="sheet-card">
+          <div class="sheet-section-label">SIGAD / Ofício SIGADAER</div>
+          <div class="inline-row">
+            <input id="sigad-input" type="text" class="text-input" placeholder="Ex: Ofício nº 142/SCONT/BASM" value="${esc(p.sigad)}" />
+            <button type="button" class="btn-sm primary" onclick="saveSigad('${esc(p.doc)}')">Salvar</button>
+          </div>
+        </div>
+
+        <!-- Trâmite CJU -->
+        <div class="sheet-card">
+          <div class="sheet-section-label">Trâmite Jurídico (CJU)</div>
+          <select class="select-input" onchange="updateCjuStatus('${esc(p.doc)}', this.value)">
+            ${Object.entries(CJU_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}" ${p.cjuStatus === k ? 'selected' : ''}>${lbl}</option>`).join('')}
+          </select>
+          ${p.cjuStatus !== 'nao_necessita' ? `
+            <div class="stacked-fields">
+              <div>
+                <label class="field-label">Data de envio / autuação</label>
+                <input type="date" class="text-input tabular" value="${esc(p.cjuEnviadoEm || p.dataUltimaMovISO)}" onchange="updateCjuDate('${esc(p.doc)}','envio',this.value)" />
+              </div>
+              <div>
+                <label class="field-label">Previsão de retorno (+15 dias úteis)</label>
+                <input type="date" class="text-input tabular" value="${esc(p.cjuExpectedDate || addBusinessDays(p.cjuEnviadoEm || p.dataUltimaMovISO, 15))}" onchange="updateCjuDate('${esc(p.doc)}','previsao',this.value)" />
+              </div>
+            </div>
+          ` : ''}
+        </div>
+
+        <!-- Observações da Seção -->
+        <div class="sheet-card">
+          <div class="sheet-section-label">Observações da Seção</div>
+          ${(p.notes || []).length ? p.notes.map(n => `
+            <div class="note-item">
+              <div class="note-head"><strong>${esc(n.author)}</strong><span>${esc(n.date)}</span></div>
+              <div class="note-body">${esc(n.text)}</div>
+            </div>
+          `).join('') : `<p class="helper-text">Nenhuma observação registrada.</p>`}
+          <div class="note-input-row">
+            <input id="new-note-input" type="text" class="text-input" placeholder="Adicionar observação..." />
+            <button type="button" class="btn-sm primary" onclick="addSectionNote('${esc(p.doc)}')">Publicar</button>
+          </div>
+        </div>
+
+        ${gestor ? `
+          <div class="sheet-card">
+            <div class="sheet-section-label">
+              <span>Pausar alerta (Snooze)</span>
+              ${isSnoozed(p) ? `<button type="button" class="mini-copy-link" onclick="resumeAlert('${esc(p.doc)}')">Reativar</button>` : ''}
+            </div>
+            ${isSnoozed(p) ? `
+              <div class="note-item" style="margin-bottom:0;">
+                <div class="note-head"><strong>Lembrar em ${fmtDateBR(p.pauseUntil)}</strong></div>
+                <div class="note-body">${esc(p.pauseReason)}</div>
+              </div>
+            ` : (!ui.showPauseForm ? `
+              <button type="button" class="sheet-btn" onclick="ui.showPauseForm=true;renderDetailSheet()">Pausar alerta com data e motivo</button>
+            ` : `
+              <div class="stacked-fields" style="margin-top:0;">
+                <input id="pause-date-input" type="date" class="text-input tabular" value="${addDaysISO(7)}" />
+                <input id="pause-reason-input" type="text" class="text-input" placeholder="Motivo da pausa" />
+                <div class="actions-grid">
+                  <button type="button" class="sheet-btn" onclick="ui.showPauseForm=false;renderDetailSheet()">Cancelar</button>
+                  <button type="button" class="sheet-btn primary" onclick="savePause('${esc(p.doc)}')">Confirmar</button>
+                </div>
+              </div>
+            `)}
+          </div>
+
+          <div class="sheet-card">
+            <div class="sheet-section-label">Apple Lembretes (iPhone e Mac)</div>
+            <div class="actions-grid">
+              <button type="button" class="sheet-btn primary" onclick="downloadICS('${esc(p.doc)}')">Exportar (.ics)</button>
+              <button type="button" class="sheet-btn" onclick="copyForShortcut('${esc(p.doc)}')">Copiar Atalho iOS</button>
+            </div>
+          </div>
+
+          <div class="sheet-card">
+            <div class="sheet-section-label">
+              <span>Mensagem de cobrança</span>
+              <div class="closing-switch">
+                <button type="button" class="closing-btn ${ui.chargeClosing === 'Atenciosamente' ? 'active' : ''}" onclick="ui.chargeClosing='Atenciosamente';renderDetailSheet()">Atenciosamente</button>
+                <button type="button" class="closing-btn ${ui.chargeClosing === 'Respeitosamente' ? 'active' : ''}" onclick="ui.chargeClosing='Respeitosamente';renderDetailSheet()">Respeitosamente</button>
+              </div>
+            </div>
+            <textarea id="charge-textarea" class="charge-textarea">${esc(chargeMsg)}</textarea>
+            <button type="button" class="sheet-btn primary" onclick="copyText(document.getElementById('charge-textarea').value,'Mensagem copiada')">Copiar mensagem</button>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    /* ==========================================================================
+       REDISTRIBUIR & LIMITES DA EQUIPE (GESTOR)
+       ========================================================================== */
+    function openRedistSheet(memberId) {
+      if (!isGestor()) return;
+      ui.redistMemberId = memberId;
+      renderRedistSheet();
+      document.getElementById('redist-backdrop').classList.add('open');
+    }
+
+    async function transferTask(doc, targetId) {
+      const p = state.processes.find(x => x.doc === doc);
+      const t = getMember(targetId);
+      if (!p || !t) return;
+      if (await updateProcessFields(p, { responsavel_id: targetId, atribuido_em: new Date().toISOString() }, `${doc} transferido para ${t.shortName}`)) {
+        await refreshAllData(true);
+        renderRedistSheet();
+      }
+    }
+
+    function renderRedistSheet() {
+      const member = getMember(ui.redistMemberId);
+      if (!member) return;
+      const stats = getMemberStats(member);
+      const others = state.team.filter(m => m.id !== member.id && !m.onLeave).map(m => ({ m, s: getMemberStats(m) })).sort((a, b) => a.s.points - b.s.points);
+
+      document.getElementById('redist-body').innerHTML = `
+        <div class="sheet-top">
+          <div>
+            <h2 class="sheet-title">Redistribuir tarefas</h2>
+            <div class="row-meta">${esc(member.name)} · ${stats.count} processos · ${stats.points} pts</div>
+          </div>
+          <button type="button" class="close-circle" onclick="closeSheet('redist')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        ${stats.assignedAll.map(t => `
+          <div class="sheet-card">
+            <div class="row-title">${esc(t.nome.split(' — ')[0])}</div>
+            <div class="row-meta" style="margin-bottom:8px;">${esc(t.doc)} · ${esc(t.tipo)} · parado ${formatDaysInt(t.diasParado)}</div>
+            <div class="assign-chips" style="margin-bottom:0;">
+              ${others.map(o => `<button type="button" class="assign-chip" onclick="transferTask('${esc(t.doc)}','${o.m.id}')">${esc(o.m.shortName)} (${o.s.points} pts)</button>`).join('')}
+            </div>
+          </div>
+        `).join('')}
+      `;
+    }
+
+    function openTeamSheet() {
+      if (!isGestor()) return;
+      renderTeamSheet();
+      document.getElementById('team-backdrop').classList.add('open');
+    }
+
+    async function toggleMemberLeave(id) {
+      const m = getMember(id);
+      if (!m || !sb) return;
+      const next = !m.onLeave;
+      const { error } = await sb.from('profiles').update({ em_ferias: next }).eq('id', id);
+      if (!error) {
+        m.onLeave = next;
+        renderTeamSheet();
+        renderAll();
+      }
+    }
+
+    async function updateSettingRule(col, val) {
+      if (!sb) return;
+      const n = Number(val);
+      state.settings[col] = n;
+      renderTeamSheet();
+      renderAll();
+      await sb.from('settings').update({ [col]: n }).eq('id', 1);
+    }
+
+    async function createTeamMember() {
+      if (!sb) return;
+      const posto_grad = (document.getElementById('new-rank')?.value || '').trim();
+      const nome_guerra = (document.getElementById('new-name')?.value || '').trim();
+      const email = (document.getElementById('new-email')?.value || '').trim();
+      const password = document.getElementById('new-pass')?.value || '';
+      const btn = document.getElementById('btn-create-member');
+      if (!nome_guerra || !email || password.length < 6) {
+        showToast('Preencha nome, e-mail e senha (mín. 6 dígitos)');
+        return;
+      }
+      if (btn) { btn.disabled = true; btn.textContent = 'Criando...'; }
+      try {
+        const { data, error } = await sb.functions.invoke('admin-create-user', {
+          body: { posto_grad, nome_guerra, email, password, cor_avatar: '#1E64B7' }
+        });
+        if (error || data?.error) {
+          showToast(data?.error || error?.message || 'Erro ao cadastrar');
+          return;
+        }
+        showToast(`${posto_grad} ${nome_guerra} cadastrado`.trim());
+        await refreshAllData(true);
+        renderTeamSheet();
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Cadastrar militar'; }
+      }
+    }
+
+    function renderTeamSheet() {
+      document.getElementById('team-body').innerHTML = `
+        <div class="sheet-top">
+          <h2 class="sheet-title">Equipe e limites</h2>
+          <button type="button" class="close-circle" onclick="closeSheet('team')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <div class="sheet-card">
+          <div class="sheet-section-label">Cadastrar novo militar</div>
+          <div class="stacked-fields" style="margin-top:0;">
+            <div class="inline-row">
+              <input id="new-rank" type="text" class="text-input" placeholder="Posto/Grad (ex: 3º Sgt)" style="max-width:150px;" />
+              <input id="new-name" type="text" class="text-input" placeholder="Nome de guerra" />
+            </div>
+            <input id="new-email" type="email" class="text-input" placeholder="E-mail de acesso" />
+            <input id="new-pass" type="text" class="text-input" placeholder="Senha inicial (mín. 6 caracteres)" />
+            <button id="btn-create-member" type="button" class="sheet-btn primary" onclick="createTeamMember()">Cadastrar militar</button>
+          </div>
+        </div>
+
+        <div class="sheet-card" style="padding:0;overflow:hidden;">
+          <div style="padding:12px 14px 8px;" class="sheet-section-label">Efetivo ativo</div>
+          ${state.team.map(m => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-top:1px solid var(--hairline);">
+              <span class="member-identity" style="font-size:13.5px;">${renderAvatar(m, 22)}<span>${esc(m.name)}</span></span>
+              <button type="button" class="filter-chip ${m.onLeave ? 'active' : ''}" style="padding:4px 10px;font-size:11.5px;" onclick="toggleMemberLeave('${m.id}')">
+                ${m.onLeave ? 'Férias' : 'Ativo'}
+              </button>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="slider-block">
+          <div class="slider-head"><span>Limite de processos simultâneos</span><strong class="tabular">${state.settings.limite_processos}</strong></div>
+          <input type="range" class="slider-input" min="2" max="10" value="${state.settings.limite_processos}" onchange="updateSettingRule('limite_processos', this.value)" />
+        </div>
+
+        <div class="slider-block">
+          <div class="slider-head"><span>Limite de pontos de esforço</span><strong class="tabular">${state.settings.limite_pontos} pts</strong></div>
+          <input type="range" class="slider-input" min="4" max="20" value="${state.settings.limite_pontos}" onchange="updateSettingRule('limite_pontos', this.value)" />
+        </div>
+      `;
+    }
+
+    /* ==========================================================================
+       CLIPBOARD & TOAST
+       ========================================================================== */
+    function copyText(text, msg) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast(msg || 'Copiado')).catch(() => fallbackCopy(text, msg));
+      } else {
+        fallbackCopy(text, msg);
+      }
+    }
+
+    function fallbackCopy(text, msg) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast(msg || 'Copiado');
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
