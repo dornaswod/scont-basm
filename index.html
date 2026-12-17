@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="apple-mobile-web-app-title" content="SCONT BASM" />
+  <meta name="apple-mobile-web-app-title" content="Subseção de Contratos" />
   <meta name="theme-color" content="#EDF1F7" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icon.svg" />
-  <title>SCONT · BASM, Controle SILOMS</title>
+  <title>Subseção de Contratos</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
   <style>
@@ -180,6 +180,43 @@
 
     @media (min-width: 768px) {
       .top-header-inner { padding: 13px 28px 11px; }
+    }
+
+
+    .auth-banner-wrap {
+      width: 100%;
+      border-radius: 13px;
+      overflow: hidden;
+      background: #1467CC;
+      box-shadow: 0 4px 14px rgba(10, 46, 92, 0.14);
+    }
+    .auth-banner-img {
+      display: block;
+      width: 100%;
+      height: auto;
+      object-fit: contain;
+    }
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+    .header-crest {
+      width: 32px;
+      height: 36px;
+      border-radius: 7px;
+      object-fit: cover;
+      object-position: center;
+      flex-shrink: 0;
+      box-shadow: 0 2px 6px rgba(10, 35, 70, 0.12);
+    }
+    @media (min-width: 768px) {
+      .header-crest {
+        width: 36px;
+        height: 40px;
+      }
     }
 
     .brand-wrap { min-width: 0; flex: 1; }
@@ -1161,7 +1198,7 @@
   <!-- Tela de Login Supabase Auth -->
   <div id="auth-screen" class="auth-screen" style="display:none;">
     <form class="glass-card auth-card" onsubmit="handleLogin(event)">
-      <span class="auth-badge">BASE AÉREA DE SANTA MARIA</span>
+      <div class="auth-banner-wrap"><img src="basm-banner.png" alt="Base Aérea de Santa Maria" class="auth-banner-img" /></div>
       <div>
         <h1 class="brand-title" style="font-size:22px;">SCONT · BASM</h1>
         <p class="helper-text" style="margin:4px 0 0;">Controle automatizado de subprocessos SILOMS.</p>
@@ -1183,9 +1220,12 @@
   <div id="app-shell" class="app-shell" style="display:none;">
     <header class="top-header">
       <div class="top-header-inner">
-        <div class="brand-wrap">
-          <h1 class="brand-title">SCONT · BASM</h1>
-          <div id="brand-sub" class="brand-sub">Controle SILOMS · Toda a seção</div>
+        <div class="brand-row">
+          <img src="basm-brasao.png" alt="Brasão BASM" class="header-crest" />
+          <div class="brand-wrap">
+            <h1 class="brand-title">Subseção de Contratos</h1>
+            <div id="brand-sub" class="brand-sub">SCONT · BASM · Toda a seção</div>
+          </div>
         </div>
         <div class="header-actions">
           <button type="button" id="refresh-btn" class="icon-pill-btn" onclick="refreshAllData()" aria-label="Atualizar dados">

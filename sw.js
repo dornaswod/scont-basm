@@ -1,5 +1,5 @@
-const CACHE_NAME = "scont-basm-shell-v1";
-const SHELL_ASSETS = ["./", "./index.html", "./config.js", "./manifest.webmanifest", "./icon.svg"];
+const CACHE_NAME = "scont-basm-shell-v2";
+const SHELL_ASSETS = ["./", "./index.html", "./config.js", "./manifest.webmanifest", "./icon.svg", "./basm-banner.png", "./basm-brasao.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
