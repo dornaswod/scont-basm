@@ -2850,6 +2850,8 @@
       const hist = p.historicoSiloms || [];
       const shownHist = ui.detailHistoryExpanded ? hist : hist.slice(0, 4);
       const handoffs = state.handoffsByProc[p.id] || [];
+      const [tituloCurto, ...assuntoParts] = (p.nome || '').split(' — ');
+      const assuntoTexto = assuntoParts.join(' — ').trim();
       const chargeMsg = buildChargeMessage(p);
 
       document.getElementById('detail-body').innerHTML = `
@@ -2860,7 +2862,7 @@
           </button>
         </div>
 
-        <h2 class="sheet-title">${esc(p.nome)}</h2>
+        <h2 class="sheet-title">${esc(tituloCurto || p.nome)}</h2>
 
         <div class="meta-grid">
           <div class="meta-cell">
@@ -2887,6 +2889,13 @@
           </div>
         </div>
 
+        ${assuntoTexto ? `
+          <div class="sheet-card">
+            <div class="sheet-section-label">Detalhamento / Assunto</div>
+            <div style="font-size:13px;color:var(--text-body);line-height:1.46;word-break:break-word;">${esc(assuntoTexto)}</div>
+          </div>
+        ` : ''}
+
         <!-- Histórico Completo do SILOMS -->
         <div class="sheet-card">
           <div class="sheet-section-label">
@@ -2902,7 +2911,7 @@
                     <strong>${esc(h.autor || 'SILOMS')}</strong>
                     <span class="tabular">${esc(h.data_br || fmtDateTimeBR(h.data))}</span>
                   </div>
-                  ${h.setor_ug ? `<div class="timeline-route">${esc(h.setor_ug)}</div>` : ''}
+                  ${h.setor_ug && !/^\d+$/.test(String(h.setor_ug).trim()) ? `<div class="timeline-route">${esc(h.setor_ug)}</div>` : ''}
                   <div class="timeline-text">${esc(h.texto || 'Sem texto registrado.')}</div>
                 </div>
               `).join('')}
