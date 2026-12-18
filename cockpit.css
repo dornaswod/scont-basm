@@ -115,3 +115,18 @@
 .ck-cmd-item { width: 100%; border: none; background: transparent; text-align: left; padding: 10px 12px; border-radius: var(--radius-md); cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-card); font-size: 13px; }
 .ck-cmd-item.selected, .ck-cmd-item:hover { background: rgba(var(--accent-rgb), 0.09); color: var(--accent-text); }
 .ck-cmd-cat { font-size: 10.5px; color: var(--text-subtle); flex-shrink: 0; }
+
+/* Diagnóstico guiado e opções avançadas recolhíveis */
+.ck-diag { padding: 13px 15px; border-radius: var(--radius-card); border: 1px solid rgba(184, 50, 39, 0.24); background: rgba(255, 246, 245, 0.90); display: flex; flex-direction: column; gap: 8px; }
+.ck-diag.warn { border-color: rgba(166, 99, 8, 0.28); background: rgba(255, 251, 242, 0.92); }
+.ck-diag-title { font-size: 13.5px; font-weight: 600; color: var(--text-title); display: flex; align-items: center; gap: 8px; }
+.ck-diag-body { font-size: 12.5px; color: var(--text-body); line-height: 1.48; }
+.ck-diag-mini { margin-top: 6px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--red-soft); border: 1px solid rgba(184, 50, 39, 0.18); font-size: 11.5px; color: var(--text-card); display: flex; flex-direction: column; gap: 3px; }
+.ck-details { border-top: 1px solid var(--hairline); padding-top: 8px; }
+.ck-details summary { font-size: 12px; font-weight: 500; color: var(--text-meta); cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; user-select: none; }
+.ck-details summary::-webkit-details-marker { display: none; }
+.ck-details summary::before { content: "▸"; font-size: 11px; transition: transform 0.15s ease; }
+.ck-details[open] summary::before { transform: rotate(90deg); }
+.ck-details-body { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.ck-steps { display: flex; gap: 8px; flex-wrap: wrap; }
+.ck-step-chip { font-size: 11px; color: var(--text-body); background: rgba(255, 255, 255, 0.65); border: 1px solid var(--hairline); border-radius: var(--radius-pill); padding: 3px 9px; }

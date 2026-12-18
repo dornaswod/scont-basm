@@ -3980,13 +3980,13 @@
             window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, switchTab, showToast, fmtDateTimeBR, renderAll };
             if (!document.getElementById('cockpit-css')) {
               const link = document.createElement('link');
-              link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=1';
+              link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=2';
               document.head.appendChild(link);
             }
             if (!window.SCONT_COCKPIT) {
               await new Promise((resolve, reject) => {
                 const s = document.createElement('script');
-                s.id = 'cockpit-js'; s.src = 'cockpit.js?v=1';
+                s.id = 'cockpit-js'; s.src = 'cockpit.js?v=2';
                 s.onload = resolve; s.onerror = reject;
                 document.body.appendChild(s);
               });
