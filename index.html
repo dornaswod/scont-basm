@@ -992,7 +992,7 @@
       padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
     }
 
-    .tab-bar-inner { max-width: 520px; margin: 0 auto; display: grid; grid-template-columns: repeat(3, 1fr); }
+    .tab-bar-inner { max-width: 600px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); }
 
     .tab-btn {
       border: none;
@@ -1311,6 +1311,123 @@
     }
 
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* Container persistente do PAG BASM App (nao perde PDFs ao trocar de aba) */
+    .pdf-app-shell {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--bg-base);
+    }
+    .pdf-toolbar {
+      flex-shrink: 0;
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--text-meta);
+    }
+    @media (min-width: 768px) {
+      .pdf-toolbar { padding: 8px 28px; }
+    }
+    .pdf-iframe-wrap {
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 10px 10px;
+      display: flex;
+    }
+    @media (min-width: 768px) {
+      .pdf-iframe-wrap { padding: 0 28px 14px; }
+    }
+    .pdf-iframe {
+      width: 100%;
+      height: 100%;
+      border: 1px solid var(--glass-border);
+      border-radius: 18px;
+      background: #FFFFFF;
+      box-shadow: var(--glass-shadow);
+    }
+
+    /* Atalho organico PAG PDF na gaveta de detalhes */
+    .pdf-shortcut-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 13px;
+      border-radius: var(--radius-md);
+      background: var(--accent-soft);
+      border: 1px solid rgba(var(--accent-rgb), 0.14);
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .pdf-shortcut-bar:hover { background: rgba(var(--accent-rgb), 0.13); }
+    .pdf-shortcut-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .pdf-shortcut-title { font-size: 13px; font-weight: 600; color: var(--accent-text); line-height: 1.25; }
+    .pdf-shortcut-sub { font-size: 11.5px; color: var(--text-meta); }
+
+    /* Modal de enquadramento da foto de perfil */
+    #crop-backdrop { z-index: 130; }
+    .crop-stage-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 6px 0 2px;
+    }
+    .crop-stage {
+      position: relative;
+      width: 260px;
+      height: 260px;
+      border-radius: 20px;
+      overflow: hidden;
+      background: #0B1F3A;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+      box-shadow: 0 8px 24px rgba(11, 31, 58, 0.18);
+    }
+    .crop-stage.dragging { cursor: grabbing; }
+    #crop-canvas {
+      width: 260px;
+      height: 260px;
+      display: block;
+      pointer-events: none;
+    }
+    .crop-mask {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .crop-circle {
+      width: 224px;
+      height: 224px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.94);
+      box-shadow: 0 0 0 999px rgba(11, 31, 58, 0.52);
+    }
+    .crop-zoom-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
   </style>
 </head>
 <body>
@@ -1359,6 +1476,19 @@
 
     <main id="app-content" class="app-content"></main>
 
+    <section id="pdf-app-shell" class="pdf-app-shell" aria-label="Ferramentas PDF PAG">
+      <div class="pdf-toolbar">
+        <span style="font-weight:500;color:var(--text-body);">PAG · Numerar, dividir, comprimir e unir PDFs</span>
+        <div style="display:flex;align-items:center;gap:12px;">
+          <button type="button" class="mini-copy-link" onclick="reloadPdfApp()">Recarregar</button>
+          <a class="mini-copy-link" href="https://dornaswod.github.io/pag-basm-app/" target="_blank" rel="noopener">Abrir fora ↗</a>
+        </div>
+      </div>
+      <div class="pdf-iframe-wrap">
+        <iframe id="pag-pdf-iframe" class="pdf-iframe" title="PAG BASM App" allow="clipboard-read; clipboard-write"></iframe>
+      </div>
+    </section>
+
     <nav class="tab-bar" aria-label="Navegação principal">
       <div class="tab-bar-inner">
         <button type="button" class="tab-btn active" data-tab="overview" onclick="switchTab('overview')">
@@ -1372,6 +1502,10 @@
         <button type="button" class="tab-btn" data-tab="kanban" onclick="switchTab('kanban')">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="14" rx="1"/></svg>
           <span>Quadro</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="pdf" onclick="switchTab('pdf')">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+          <span>PAG · PDF</span>
         </button>
       </div>
     </nav>
@@ -1403,6 +1537,38 @@
     <div class="sheet-panel" onclick="event.stopPropagation()">
       <div class="sheet-handle"></div>
       <div id="team-body" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <div id="crop-backdrop" class="sheet-backdrop" onclick="closeSheet('crop', event)">
+    <div class="sheet-panel" onclick="event.stopPropagation()">
+      <div class="sheet-handle"></div>
+      <div id="crop-body" class="sheet-body">
+        <div class="sheet-top">
+          <h2 class="sheet-title">Ajustar foto de perfil</h2>
+          <button type="button" class="close-circle" onclick="closeSheet('crop')" aria-label="Fechar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <p class="helper-text" style="margin:0;">Arraste a foto e ajuste o zoom para enquadrar sem cortes.</p>
+        <div class="sheet-card">
+          <div class="crop-stage-wrap">
+            <div id="crop-stage" class="crop-stage">
+              <canvas id="crop-canvas" width="520" height="520"></canvas>
+              <div class="crop-mask"><div class="crop-circle"></div></div>
+            </div>
+            <div class="crop-zoom-row">
+              <span class="row-meta">Zoom</span>
+              <input id="crop-zoom" type="range" class="slider-input" min="1" max="3" step="0.01" value="1" oninput="setCropZoom(this.value)" />
+              <button type="button" class="mini-copy-link" onclick="resetCropPosition()">Centralizar</button>
+            </div>
+          </div>
+        </div>
+        <div class="actions-grid">
+          <button type="button" class="sheet-btn" onclick="closeSheet('crop')">Cancelar</button>
+          <button id="btn-save-crop" type="button" class="sheet-btn primary" onclick="confirmCroppedPhoto()">Salvar foto</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1966,36 +2132,199 @@
       showToast('Cor do tema atualizada');
     }
 
+    const CROP_STAGE = 260;
+    const CROP_CIRCLE = 224;
+    const CROP_DPR = 2;
+    const cropState = {
+      img: null,
+      baseScale: 1,
+      zoom: 1,
+      ox: 0,
+      oy: 0,
+      pointers: new Map(),
+      dragLast: null,
+      pinchDist: null,
+      pinchZoom: 1,
+      bound: false
+    };
+
+    function clampCropOffsets() {
+      if (!cropState.img) return;
+      const scale = cropState.baseScale * cropState.zoom;
+      const dispW = cropState.img.width * scale;
+      const dispH = cropState.img.height * scale;
+      const maxX = Math.max(0, (dispW - CROP_CIRCLE) / 2);
+      const maxY = Math.max(0, (dispH - CROP_CIRCLE) / 2);
+      cropState.ox = Math.max(-maxX, Math.min(maxX, cropState.ox));
+      cropState.oy = Math.max(-maxY, Math.min(maxY, cropState.oy));
+    }
+
+    function drawCropPreview() {
+      const canvas = document.getElementById('crop-canvas');
+      if (!canvas || !cropState.img) return;
+      const ctx = canvas.getContext('2d');
+      clampCropOffsets();
+      const scale = cropState.baseScale * cropState.zoom;
+      const dispW = cropState.img.width * scale;
+      const dispH = cropState.img.height * scale;
+      const dx = (CROP_STAGE / 2) + cropState.ox - (dispW / 2);
+      const dy = (CROP_STAGE / 2) + cropState.oy - (dispH / 2);
+
+      ctx.setTransform(CROP_DPR, 0, 0, CROP_DPR, 0, 0);
+      ctx.fillStyle = '#0B1F3A';
+      ctx.fillRect(0, 0, CROP_STAGE, CROP_STAGE);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(cropState.img, dx, dy, dispW, dispH);
+    }
+
+    function setCropZoom(val) {
+      cropState.zoom = Math.max(1, Math.min(3, Number(val) || 1));
+      const slider = document.getElementById('crop-zoom');
+      if (slider) slider.value = String(cropState.zoom.toFixed(2));
+      drawCropPreview();
+    }
+
+    function resetCropPosition() {
+      cropState.zoom = 1;
+      cropState.ox = 0;
+      cropState.oy = 0;
+      const slider = document.getElementById('crop-zoom');
+      if (slider) slider.value = '1';
+      drawCropPreview();
+    }
+
+    function bindCropStageEvents() {
+      const stage = document.getElementById('crop-stage');
+      if (!stage || cropState.bound) return;
+      cropState.bound = true;
+
+      const getDist = () => {
+        const pts = Array.from(cropState.pointers.values());
+        if (pts.length < 2) return 0;
+        return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      };
+
+      stage.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        stage.setPointerCapture(e.pointerId);
+        stage.classList.add('dragging');
+        cropState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (cropState.pointers.size === 1) {
+          cropState.dragLast = { x: e.clientX, y: e.clientY };
+        } else if (cropState.pointers.size === 2) {
+          cropState.pinchDist = getDist();
+          cropState.pinchZoom = cropState.zoom;
+        }
+      });
+
+      stage.addEventListener('pointermove', (e) => {
+        if (!cropState.pointers.has(e.pointerId)) return;
+        e.preventDefault();
+        cropState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (cropState.pointers.size === 1 && cropState.dragLast) {
+          cropState.ox += e.clientX - cropState.dragLast.x;
+          cropState.oy += e.clientY - cropState.dragLast.y;
+          cropState.dragLast = { x: e.clientX, y: e.clientY };
+          drawCropPreview();
+        } else if (cropState.pointers.size === 2 && cropState.pinchDist) {
+          const curDist = getDist();
+          if (curDist > 0) {
+            setCropZoom(cropState.pinchZoom * (curDist / cropState.pinchDist));
+          }
+        }
+      });
+
+      const endPointer = (e) => {
+        cropState.pointers.delete(e.pointerId);
+        if (cropState.pointers.size < 2) cropState.pinchDist = null;
+        if (cropState.pointers.size === 1) {
+          const [rem] = Array.from(cropState.pointers.values());
+          cropState.dragLast = { x: rem.x, y: rem.y };
+        } else {
+          cropState.dragLast = null;
+          stage.classList.remove('dragging');
+        }
+      };
+
+      stage.addEventListener('pointerup', endPointer);
+      stage.addEventListener('pointercancel', endPointer);
+
+      stage.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.08 : -0.08;
+        setCropZoom(cropState.zoom + delta);
+      }, { passive: false });
+    }
+
     function handlePhotoUpload(input) {
       const file = input.files && input.files[0];
       if (!file) return;
+      input.value = '';
       const reader = new FileReader();
       reader.onload = function (ev) {
         const img = new Image();
-        img.onload = async function () {
-          const size = 160;
-          const canvas = document.createElement('canvas');
-          canvas.width = size;
-          canvas.height = size;
-          const ctx = canvas.getContext('2d');
-          const minSide = Math.min(img.width, img.height);
-          ctx.drawImage(img, (img.width - minSide) / 2, (img.height - minSide) / 2, minSide, minSide, 0, 0, size, size);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-          const profile = getActiveProfile();
-          if (profile) {
-            profile.photo = dataUrl;
-            localStorage.setItem(`scont_photo_${profile.id}`, dataUrl);
-            if (sb && state.team.some(m => m.id === profile.id)) {
-              await sb.from('profiles').update({ foto_url: dataUrl }).eq('id', profile.id);
-            }
-            renderProfileMenu();
-            renderAll();
-            showToast('Foto atualizada');
-          }
+        img.onload = function () {
+          cropState.img = img;
+          cropState.baseScale = Math.max(CROP_CIRCLE / img.width, CROP_CIRCLE / img.height);
+          cropState.zoom = 1;
+          cropState.ox = 0;
+          cropState.oy = 0;
+          cropState.pointers.clear();
+          cropState.dragLast = null;
+          cropState.pinchDist = null;
+
+          const slider = document.getElementById('crop-zoom');
+          if (slider) slider.value = '1';
+
+          bindCropStageEvents();
+          document.getElementById('crop-backdrop').classList.add('open');
+          requestAnimationFrame(drawCropPreview);
         };
         img.src = ev.target.result;
       };
       reader.readAsDataURL(file);
+    }
+
+    async function confirmCroppedPhoto() {
+      if (!cropState.img) return;
+      const btn = document.getElementById('btn-save-crop');
+      if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
+      try {
+        clampCropOffsets();
+        const OUT = 240;
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = OUT;
+        outCanvas.height = OUT;
+        const ctx = outCanvas.getContext('2d');
+        const scale = cropState.baseScale * cropState.zoom;
+        const dispW = cropState.img.width * scale;
+        const dispH = cropState.img.height * scale;
+        const relX = (CROP_CIRCLE / 2) + cropState.ox - (dispW / 2);
+        const relY = (CROP_CIRCLE / 2) + cropState.oy - (dispH / 2);
+        const k = OUT / CROP_CIRCLE;
+
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(cropState.img, relX * k, relY * k, dispW * k, dispH * k);
+        const dataUrl = outCanvas.toDataURL('image/jpeg', 0.86);
+
+        const profile = getActiveProfile();
+        if (profile) {
+          profile.photo = dataUrl;
+          localStorage.setItem(`scont_photo_${profile.id}`, dataUrl);
+          if (sb && state.team.some(m => m.id === profile.id)) {
+            await sb.from('profiles').update({ foto_url: dataUrl }).eq('id', profile.id);
+          }
+          closeSheet('crop');
+          renderProfileMenu();
+          renderAll();
+          showToast('Foto atualizada');
+        }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Salvar foto'; }
+      }
     }
 
     async function removeProfilePhoto() {
@@ -2207,10 +2536,49 @@
       }
     }
 
+    const PAG_APP_URL = 'https://dornaswod.github.io/pag-basm-app/';
+
+    function ensurePdfAppLoaded() {
+      const iframe = document.getElementById('pag-pdf-iframe');
+      if (iframe && !iframe.dataset.loaded) {
+        iframe.src = PAG_APP_URL;
+        iframe.dataset.loaded = '1';
+      }
+    }
+
+    function reloadPdfApp() {
+      const iframe = document.getElementById('pag-pdf-iframe');
+      if (iframe) {
+        iframe.src = PAG_APP_URL;
+        iframe.dataset.loaded = '1';
+        showToast('PAG · PDF recarregado');
+      }
+    }
+
+    function openPdfToolWithPag(pag) {
+      if (pag) {
+        copyText(pag, 'PAG copiado · abrindo PAG · PDF');
+      }
+      closeSheet('detail');
+      switchTab('pdf');
+    }
+
     function renderAll() {
       applyTheme();
       renderHeader();
       const container = document.getElementById('app-content');
+      const pdfShell = document.getElementById('pdf-app-shell');
+
+      if (ui.tab === 'pdf') {
+        if (container) container.style.display = 'none';
+        if (pdfShell) pdfShell.style.display = 'flex';
+        ensurePdfAppLoaded();
+        return;
+      }
+
+      if (pdfShell) pdfShell.style.display = 'none';
+      if (container) container.style.display = 'flex';
+
       if (ui.tab === 'overview') {
         container.innerHTML = `<div class="scroll-view"><div class="view-inner">${renderOverview()}</div></div>`;
       } else if (ui.tab === 'movements') {
