@@ -125,3 +125,14 @@
 .ck-cmd-item { width: 100%; border: none; background: transparent; text-align: left; padding: 9px 12px; border-radius: 11px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-card); font-size: 13px; }
 .ck-cmd-item.selected, .ck-cmd-item:hover { background: rgba(var(--accent-rgb), 0.09); color: var(--accent-text); }
 .ck-cmd-cat { font-size: 10.5px; color: var(--text-subtle); }
+
+/* Controles de devolução saneadora e textarea nativo */
+.ck-textarea { width: 100%; min-height: 92px; border-radius: 12px; border: 1px solid var(--hairline-strong); background: #fff; color: var(--text-title); font-family: inherit; font-size: 13px; line-height: 1.45; padding: 10px 12px; outline: none; resize: vertical; }
+.ck-textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.12); }
+.ck-option-list { display: flex; flex-direction: column; gap: 7px; }
+.ck-option-card { width: 100%; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--hairline); background: #fff; cursor: pointer; display: flex; flex-direction: column; gap: 2px; transition: border-color 0.15s ease, background 0.15s ease; }
+.ck-option-card:hover { background: rgba(255, 255, 255, 0.9); }
+.ck-option-card.active { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.05); }
+.ck-option-title { font-size: 13px; font-weight: 600; color: var(--text-title); }
+.ck-option-sub { font-size: 11.5px; color: var(--text-meta); }
+.ck-flow-note { font-size: 11.5px; color: var(--accent-text); background: var(--accent-soft); padding: 7px 11px; border-radius: 10px; line-height: 1.4; }
