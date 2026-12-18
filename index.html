@@ -1808,6 +1808,7 @@
     }
 
     function showAuthScreen(errMsg) {
+      if (typeof window.__teardownCockpit === 'function') window.__teardownCockpit();
       document.getElementById('app-shell').style.display = 'none';
       document.getElementById('auth-screen').style.display = 'flex';
       const errEl = document.getElementById('auth-error');
@@ -1851,6 +1852,7 @@
       document.getElementById('auth-screen').style.display = 'none';
       document.getElementById('app-shell').style.display = 'flex';
       await refreshAllData(true);
+      if (typeof window.__ensureCockpit === 'function') window.__ensureCockpit(state.session);
     }
 
     async function refreshAllData(silent = false) {
@@ -2583,6 +2585,9 @@
         container.innerHTML = `<div class="scroll-view"><div class="view-inner">${renderOverview()}</div></div>`;
       } else if (ui.tab === 'movements') {
         container.innerHTML = `<div class="scroll-view"><div class="view-inner">${renderMovements()}</div></div>`;
+      } else if (ui.tab === 'cockpit' && window.SCONT_COCKPIT && window.SCONT_COCKPIT.isAuthorized()) {
+        container.innerHTML = `<div class=\"scroll-view\"><div class=\"view-inner\">${window.SCONT_COCKPIT.render()}</div></div>`;
+        requestAnimationFrame(() => window.SCONT_COCKPIT.afterRender());
       } else {
         container.innerHTML = renderKanban();
         requestAnimationFrame(() => {
@@ -3955,6 +3960,44 @@
     }
 
     window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+  <script id="cockpit-loader-script">
+    /* SCONT_COCKPIT_LOADER_V1 */
+    (function () {
+      const COCKPIT_OWNER_UID = '6558cd89-1da1-4869-bd12-976fbd5f5db7';
+      let loading = null;
+      window.__teardownCockpit = function () {
+        if (window.SCONT_COCKPIT && typeof window.SCONT_COCKPIT.teardown === 'function') window.SCONT_COCKPIT.teardown();
+      };
+      window.__ensureCockpit = function (session) {
+        if (!sb || !session || !session.user || session.user.id !== COCKPIT_OWNER_UID) { window.__teardownCockpit(); return; }
+        if (window.SCONT_COCKPIT && window.SCONT_COCKPIT.isAuthorized()) { window.SCONT_COCKPIT.ensureTabMounted(); window.SCONT_COCKPIT.refresh(true); return; }
+        if (loading) return loading;
+        loading = (async () => {
+          try {
+            const { data: allowed, error } = await sb.rpc('is_cockpit_owner');
+            if (error || allowed !== true) { window.__teardownCockpit(); return; }
+            window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, switchTab, showToast, fmtDateTimeBR, renderAll };
+            if (!document.getElementById('cockpit-css')) {
+              const link = document.createElement('link');
+              link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=1';
+              document.head.appendChild(link);
+            }
+            if (!window.SCONT_COCKPIT) {
+              await new Promise((resolve, reject) => {
+                const s = document.createElement('script');
+                s.id = 'cockpit-js'; s.src = 'cockpit.js?v=1';
+                s.onload = resolve; s.onerror = reject;
+                document.body.appendChild(s);
+              });
+            }
+            if (window.SCONT_COCKPIT) await window.SCONT_COCKPIT.init(session.user.id);
+          } catch (err) { console.error('[cockpit-loader]', err); }
+          finally { loading = null; }
+        })();
+        return loading;
+      };
+    })();
   </script>
 </body>
 </html>
