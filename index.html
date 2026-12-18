@@ -3421,8 +3421,14 @@
       const email = (document.getElementById('new-email')?.value || '').trim();
       const password = document.getElementById('new-pass')?.value || '';
       const btn = document.getElementById('btn-create-member');
+      const errBox = document.getElementById('create-member-err');
+      const showErr = (msg) => {
+        if (errBox) { errBox.textContent = msg; errBox.style.display = 'block'; }
+        showToast(msg);
+      };
+      if (errBox) errBox.style.display = 'none';
       if (!nome_guerra || !email || password.length < 6) {
-        showToast('Preencha nome, e-mail e senha (mín. 6 dígitos)');
+        showErr('Preencha nome, e-mail e senha (mín. 6 dígitos).');
         return;
       }
       if (btn) { btn.disabled = true; btn.textContent = 'Criando...'; }
@@ -3430,8 +3436,8 @@
         const { data, error } = await sb.functions.invoke('admin-create-user', {
           body: { posto_grad, nome_guerra, email, password, cor_avatar: '#1E64B7' }
         });
-        if (error || data?.error) {
-          let errMsg = data?.error || error?.message || 'Erro ao cadastrar';
+        if (error || data?.error || data?.ok === false) {
+          let errMsg = data?.error || error?.message || 'Erro ao cadastrar militar.';
           if (error?.context) {
             try {
               const raw = await error.context.clone().text();
@@ -3439,7 +3445,7 @@
               errMsg = parsed.error || parsed.message || parsed.msg || errMsg;
             } catch (_) {}
           }
-          showToast(errMsg);
+          showErr(errMsg);
           return;
         }
         showToast(`${posto_grad} ${nome_guerra} cadastrado`.trim());
@@ -3468,6 +3474,7 @@
             </div>
             <input id="new-email" type="email" class="text-input" placeholder="E-mail de acesso" />
             <input id="new-pass" type="text" class="text-input" placeholder="Senha inicial (mín. 6 caracteres)" />
+            <div id="create-member-err" class="auth-error"></div>
             <button id="btn-create-member" type="button" class="sheet-btn primary" onclick="createTeamMember()">Cadastrar militar</button>
           </div>
         </div>
