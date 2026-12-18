@@ -3433,8 +3433,17 @@
       }
       if (btn) { btn.disabled = true; btn.textContent = 'Criando...'; }
       try {
+        const { data: refreshed } = await sb.auth.refreshSession();
+        const freshToken =
+          refreshed?.session?.access_token ||
+          (await sb.auth.getSession()).data?.session?.access_token;
+        if (!freshToken) {
+          showErr('Sessão expirada. Saia e entre novamente no painel.');
+          return;
+        }
         const { data, error } = await sb.functions.invoke('admin-create-user', {
-          body: { posto_grad, nome_guerra, email, password, cor_avatar: '#1E64B7' }
+          body: { posto_grad, nome_guerra, email, password, cor_avatar: '#1E64B7' },
+          headers: { Authorization: `Bearer ${freshToken}` }
         });
         if (error || data?.error || data?.ok === false) {
           let errMsg = data?.error || error?.message || 'Erro ao cadastrar militar.';
