@@ -3465,6 +3465,40 @@
       }
     }
 
+    async function deleteTeamMember(id) {
+      if (!sb || !isGestor()) return;
+      const m = getMember(id);
+      if (!m || m.id === getActiveProfile()?.id || m.role === 'gestor') return;
+      const ok = window.confirm(
+        `Excluir ${m.name} do painel?\n\nO acesso será revogado imediatamente e eventuais processos atribuídos ficarão sem responsável.`
+      );
+      if (!ok) return;
+
+      const { data: refreshed } = await sb.auth.refreshSession();
+      const freshToken =
+        refreshed?.session?.access_token ||
+        (await sb.auth.getSession()).data?.session?.access_token;
+      if (!freshToken) {
+        showToast('Sessão expirada. Saia e entre novamente.');
+        return;
+      }
+
+      const { data, error } = await sb.functions.invoke('admin-create-user', {
+        body: { action: 'delete', user_id: id },
+        headers: { Authorization: `Bearer ${freshToken}` }
+      });
+
+      if (error || data?.error || data?.ok === false) {
+        showToast(data?.error || error?.message || 'Erro ao excluir militar.');
+        return;
+      }
+
+      if (ui.kanbanMember === id) ui.kanbanMember = 'all';
+      showToast(data?.mode === 'deactivated' ? `${m.shortName} desativado` : `${m.shortName} excluído`);
+      await refreshAllData(true);
+      renderTeamSheet();
+    }
+
     function renderTeamSheet() {
       document.getElementById('team-body').innerHTML = `
         <div class="sheet-top">
@@ -3493,9 +3527,16 @@
           ${state.team.map(m => `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-top:1px solid var(--hairline);">
               <span class="member-identity" style="font-size:13.5px;">${renderAvatar(m, 22)}<span>${esc(m.name)}</span></span>
-              <button type="button" class="filter-chip ${m.onLeave ? 'active' : ''}" style="padding:4px 10px;font-size:11.5px;" onclick="toggleMemberLeave('${m.id}')">
-                ${m.onLeave ? 'Férias' : 'Ativo'}
-              </button>
+              <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                <button type="button" class="filter-chip ${m.onLeave ? 'active' : ''}" style="padding:4px 10px;font-size:11.5px;" onclick="toggleMemberLeave('${m.id}')">
+                  ${m.onLeave ? 'Férias' : 'Ativo'}
+                </button>
+                ${m.id !== getActiveProfile()?.id && m.role !== 'gestor' ? `
+                  <button type="button" class="close-circle" style="width:28px;height:28px;color:var(--red);border-color:rgba(184,50,39,0.28);" onclick="deleteTeamMember('${m.id}')" title="Excluir ${esc(m.name)}" aria-label="Excluir ${esc(m.name)}">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                  </button>
+                ` : ''}
+              </div>
             </div>
           `).join('')}
         </div>
