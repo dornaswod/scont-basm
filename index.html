@@ -810,6 +810,129 @@
 
     .k-card:hover { background: rgba(255, 255, 255, 0.88); }
     .k-card.is-snoozed { opacity: 0.72; }
+
+    .k-card.is-urgent {
+      background: rgba(255, 245, 244, 0.88);
+      border: 1px solid rgba(184, 50, 39, 0.28);
+      border-left: 4px solid var(--red);
+      box-shadow: 0 8px 22px rgba(184, 50, 39, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    }
+    .k-card.is-urgent:hover { background: rgba(255, 241, 239, 0.96); }
+
+    .k-card.is-high {
+      background: rgba(255, 251, 243, 0.84);
+      border: 1px solid rgba(166, 99, 8, 0.22);
+      border-left: 3.5px solid var(--amber);
+    }
+
+    .ios-row.is-urgent {
+      background: rgba(255, 245, 244, 0.72);
+      border-left: 3.5px solid var(--red);
+    }
+    .ios-row.is-urgent:hover { background: rgba(255, 240, 238, 0.9); }
+
+    .ios-row.is-high {
+      border-left: 3px solid var(--amber);
+    }
+
+    .prio-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: var(--radius-pill);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+    .prio-pill.urgente {
+      background: var(--red);
+      color: #FFFFFF;
+    }
+    .prio-pill.alta {
+      background: var(--amber-soft);
+      color: var(--amber);
+      border: 1px solid rgba(166, 99, 8, 0.22);
+    }
+
+    .k-urgent-note {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--red);
+      background: rgba(184, 50, 39, 0.08);
+      border-radius: var(--radius-sm);
+      padding: 5px 8px;
+      line-height: 1.35;
+      word-break: break-word;
+    }
+    .k-urgent-note.alta {
+      color: var(--amber);
+      background: rgba(166, 99, 8, 0.09);
+    }
+
+    .urgent-detail-banner {
+      padding: 11px 13px;
+      border-radius: var(--radius-md);
+      background: rgba(255, 243, 242, 0.95);
+      border: 1px solid rgba(184, 50, 39, 0.28);
+      border-left: 4px solid var(--red);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .urgent-detail-banner.alta {
+      background: rgba(255, 250, 240, 0.95);
+      border-color: rgba(166, 99, 8, 0.26);
+      border-left-color: var(--amber);
+    }
+
+    .prio-switch {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      width: 100%;
+    }
+    .prio-opt-btn {
+      padding: 8px 6px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--hairline-strong);
+      background: rgba(255, 255, 255, 0.92);
+      color: var(--text-body);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s ease;
+    }
+    .prio-opt-btn.active-normal {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+    .prio-opt-btn.active-alta {
+      background: var(--amber);
+      border-color: var(--amber);
+      color: #FFFFFF;
+    }
+    .prio-opt-btn.active-urgente {
+      background: var(--red);
+      border-color: var(--red);
+      color: #FFFFFF;
+    }
+
+    .filter-chip.urgent-chip {
+      border-color: rgba(184, 50, 39, 0.30);
+      color: var(--red);
+      font-weight: 600;
+    }
+    .filter-chip.urgent-chip.active {
+      background: var(--red);
+      border-color: var(--red);
+      color: #FFFFFF;
+    }
+
     .k-row-1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
     .k-type { color: var(--text-meta); font-weight: 500; }
     .k-status { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1311,6 +1434,16 @@
       'Fase Externa':      { weight: 1, sla: 5, color: '#14532D' },
       'Rotina':            { weight: 1, sla: 5, color: '#56687E' }
     };
+    const PRIORITY_META = {
+      urgente: { rank: 3, label: 'Urgente', short: 'URGENTE' },
+      alta:    { rank: 2, label: 'Alta',    short: 'ALTA' },
+      normal:  { rank: 1, label: 'Normal',  short: 'Normal' }
+    };
+
+    function getPriorityRank(p) {
+      return PRIORITY_META[p?.prioridade]?.rank || 1;
+    }
+
     const TYPE_LIST = Object.keys(TYPE_META);
 
     const CJU_STATUS_LABELS = {
@@ -1360,6 +1493,7 @@
       movSearch: '',
       kanbanCol: 0,
       kanbanMember: 'all',
+      kanbanPriority: 'all',
       kanbanType: 'all',
       kanbanSector: 'all',
       kanbanSearch: '',
@@ -1651,7 +1785,10 @@
         doc: r.nr_documento,
         pag: r.pag || '',
         fluxo: r.fluxo || 'SCONT',
-        tipo: TYPE_META[r.categoria] ? r.categoria : 'Rotina',
+        tipo: TYPE_META[r.categoria_manual || r.categoria] ? (r.categoria_manual || r.categoria) : 'Rotina',
+        categoriaManual: r.categoria_manual || '',
+        prioridade: PRIORITY_META[r.prioridade_gestor] ? r.prioridade_gestor : 'normal',
+        prioridadeMotivo: r.prioridade_motivo || '',
         nome: r.nome_objeto || `Subprocesso ${r.nr_documento}`,
         coluna: col,
         ugAtual: r.ug_atual || 'BASM',
@@ -2049,12 +2186,14 @@
       ui.tab = tab;
       if (opts.clearFilters) {
         ui.kanbanMember = 'all';
+        ui.kanbanPriority = 'all';
         ui.kanbanType = 'all';
         ui.kanbanSector = 'all';
         ui.kanbanSearch = '';
       }
       if (typeof opts.col === 'number') ui.kanbanCol = opts.col;
       if (opts.member !== undefined) ui.kanbanMember = opts.member;
+      if (opts.priority !== undefined) ui.kanbanPriority = opts.priority;
       if (opts.type !== undefined) ui.kanbanType = opts.type;
       if (opts.sector !== undefined) ui.kanbanSector = opts.sector;
 
@@ -2127,7 +2266,10 @@
       const teamStats = state.team.map(m => ({ member: m, stats: getMemberStats(m) }));
       const overloaded = teamStats.filter(t => t.stats.overloaded || t.stats.leaveConflict);
 
+      const urgentesAtivas = scoped.filter(p => p.prioridade === 'urgente');
       const priorityQueue = [...inScont].sort((a, b) => {
+        const pr = getPriorityRank(b) - getPriorityRank(a);
+        if (pr !== 0) return pr;
         const wa = (TYPE_META[a.tipo]?.weight || 1) * 10 + a.diasParado * 3;
         const wb = (TYPE_META[b.tipo]?.weight || 1) * 10 + b.diasParado * 3;
         return wb - wa;
@@ -2201,7 +2343,19 @@
           </div>
         </section>
 
-        ${isGestor() && ui.scope === 'all' && overloaded.length ? overloaded.map(o => `
+        ${urgentesAtivas.length ? `
+          <div class="overload-banner" style="border-left:4px solid var(--red);">
+            <div>
+              <div class="overload-title">${urgentesAtivas.length === 1 ? '1 demanda marcada como urgente' : `${urgentesAtivas.length} demandas marcadas como urgentes`}</div>
+              <div class="overload-desc">${esc(urgentesAtivas.slice(0, 2).map(u => `${u.doc} (${u.nome.split(' — ')[0]})`).join(' · '))}${urgentesAtivas.length > 2 ? ` e +${urgentesAtivas.length - 2}` : ''}</div>
+            </div>
+            <div class="overload-actions">
+              <button type="button" class="overload-btn" onclick="switchTab('kanban',{clearFilters:true,col:0,priority:'urgente'})">Ver urgentes</button>
+            </div>
+          </div>
+        ` : ''}
+
+                ${isGestor() && ui.scope === 'all' && overloaded.length ? overloaded.map(o => `
           <div class="overload-banner">
             <div>
               <div class="overload-title">${o.stats.leaveConflict ? 'Militar em férias com demanda ativa' : 'Sobrecarga detectada na seção'}</div>
@@ -2223,13 +2377,18 @@
               ${priorityQueue.slice(0, 5).map(p => {
                 const st = getProcessStatus(p);
                 const m = getMember(p.assigneeId);
+                const pCls = p.prioridade === 'urgente' ? 'is-urgent' : (p.prioridade === 'alta' ? 'is-high' : '');
                 return `
-                  <article class="ios-row" onclick="openDetailSheet('${esc(p.doc)}')">
+                  <article class="ios-row ${pCls}" onclick="openDetailSheet('${esc(p.doc)}')">
                     <div class="row-top">
-                      <span class="row-meta" style="font-weight:500;">${esc(p.tipo)}${p.etapaInterna ? ` · ${esc(p.etapaInterna)}` : ''}</span>
+                      <span class="status-dot-label">
+                        ${p.prioridade !== 'normal' ? `<span class="prio-pill ${p.prioridade}">${PRIORITY_META[p.prioridade].short}</span>` : ''}
+                        <span class="row-meta" style="font-weight:500;">${esc(p.tipo)}${p.etapaInterna ? ` · ${esc(p.etapaInterna)}` : ''}</span>
+                      </span>
                       <span class="row-meta" style="color:${st.color};font-weight:500;">parado ${formatDaysInt(p.diasParado)}</span>
                     </div>
                     <div class="row-title">${esc(p.nome.split(' — ')[0])}</div>
+                    ${p.prioridade !== 'normal' && p.prioridadeMotivo ? `<div class="k-urgent-note ${p.prioridade}" style="margin:4px 0;">${esc(p.prioridadeMotivo)}</div>` : ''}
                     <div class="row-meta">${esc(p.doc)}${p.pag ? ` · PAG ${esc(p.pag)}` : ''} · total ${p.diasTotal}d${m ? ` · ${esc(m.shortName)}` : ' · Sem responsável'}</div>
                   </article>
                 `;
@@ -2424,6 +2583,8 @@
       const q = ui.kanbanSearch.trim().toLowerCase();
       return getScopedProcesses().filter(p => {
         if (p.coluna !== colKey) return false;
+        if (ui.kanbanPriority === 'urgente' && p.prioridade !== 'urgente') return false;
+        if (ui.kanbanPriority === 'prioritarias' && p.prioridade === 'normal') return false;
         if (ui.kanbanType !== 'all' && p.tipo !== ui.kanbanType) return false;
 
         if (ui.kanbanSector !== 'all') {
@@ -2442,11 +2603,11 @@
         if (q) {
           const histText = (p.historicoSiloms || []).map(h => `${h.autor} ${h.texto}`).join(' ');
           const notesText = (p.notes || []).map(n => `${n.author} ${n.text}`).join(' ');
-          const hay = `${p.doc} ${p.pag} ${p.nome} ${p.sigad} ${p.ugAtual} ${p.setorAtual} ${p.tipo} ${p.fluxo} ${histText} ${notesText}`.toLowerCase();
+          const hay = `${p.doc} ${p.pag} ${p.nome} ${p.sigad} ${p.ugAtual} ${p.setorAtual} ${p.tipo} ${p.fluxo} ${p.prioridade} ${p.prioridadeMotivo} ${histText} ${notesText}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
-      }).sort((a, b) => b.diasParado - a.diasParado);
+      }).sort((a, b) => (getPriorityRank(b) - getPriorityRank(a)) || (b.diasParado - a.diasParado));
     }
 
     function buildKanbanColumnsHTML() {
@@ -2470,13 +2631,18 @@
               const locLabel = isCju ? 'CJU (Autuado)' : (p.ugAtual === 'BASM' ? p.setorAtual : p.ugAtual);
               const histCount = (p.historicoSiloms || []).length;
 
+              const prioCardCls = p.prioridade === 'urgente' ? 'is-urgent' : (p.prioridade === 'alta' ? 'is-high' : '');
               return `
-                <article class="glass-card k-card ${isSnoozed(p) ? 'is-snoozed' : ''}" onclick="openDetailSheet('${esc(p.doc)}')">
+                <article class="glass-card k-card ${isSnoozed(p) ? 'is-snoozed' : ''} ${prioCardCls}" onclick="openDetailSheet('${esc(p.doc)}')">
                   <div class="k-row-1">
-                    <span class="k-type">${esc(p.tipo)}</span>
+                    <span class="status-dot-label">
+                      ${p.prioridade !== 'normal' ? `<span class="prio-pill ${p.prioridade}">${PRIORITY_META[p.prioridade].short}</span>` : ''}
+                      <span class="k-type">${esc(p.tipo)}</span>
+                    </span>
                     <span class="k-status" style="color:${st.color};">${formatDaysInt(p.diasParado)} · ${st.label}</span>
                   </div>
                   <div class="row-title">${esc(p.nome.split(' — ')[0])}</div>
+                  ${p.prioridade !== 'normal' && p.prioridadeMotivo ? `<div class="k-urgent-note ${p.prioridade}">${esc(p.prioridadeMotivo)}</div>` : ''}
                   <div class="row-meta">${esc(p.doc)}${p.pag ? ` · PAG ${esc(p.pag)}` : ''} · total ${p.diasTotal}d${histCount ? ` · ${histCount} reg.` : ''}</div>
                   ${(isCju || p.etapaInterna || p.sigad) ? `
                     <div class="k-meta-tags">
@@ -2518,7 +2684,11 @@
       const base = getBaseProcesses();
       const totalEmp = state.processes.filter(isEmpenho).length;
 
+      const urgentCount = base.filter(p => p.prioridade === 'urgente').length;
+      const prioCount = base.filter(p => p.prioridade !== 'normal').length;
       const activeFilterParts = [];
+      if (ui.kanbanPriority === 'urgente') activeFilterParts.push('Urgentes');
+      if (ui.kanbanPriority === 'prioritarias') activeFilterParts.push('Prioritárias');
       if (ui.kanbanSector !== 'all') activeFilterParts.push(ui.kanbanSector);
       if (ui.kanbanType !== 'all') activeFilterParts.push(ui.kanbanType);
 
@@ -2542,7 +2712,7 @@
             ${activeFilterParts.length ? `
               <div class="active-filter-banner">
                 <span>Filtro ativo: <strong>${esc(activeFilterParts.join(', '))}</strong></span>
-                <button type="button" class="active-filter-clear" onclick="ui.kanbanType='all';ui.kanbanSector='all';renderAll()">Limpar</button>
+                <button type="button" class="active-filter-clear" onclick="ui.kanbanPriority='all';ui.kanbanType='all';ui.kanbanSector='all';renderAll()">Limpar</button>
               </div>
             ` : ''}
 
@@ -2561,6 +2731,8 @@
             </div>
 
             <div class="chips-scroller">
+              <button type="button" class="filter-chip urgent-chip ${ui.kanbanPriority === 'urgente' ? 'active' : ''}" onclick="ui.kanbanPriority=ui.kanbanPriority==='urgente'?'all':'urgente';renderAll()">Urgentes (${urgentCount})</button>
+              <button type="button" class="filter-chip ${ui.kanbanPriority === 'prioritarias' ? 'active' : ''}" onclick="ui.kanbanPriority=ui.kanbanPriority==='prioritarias'?'all':'prioritarias';renderAll()">Prioritárias (${prioCount})</button>
               ${TYPE_LIST.map(t => `<button type="button" class="filter-chip ${ui.kanbanType === t ? 'active' : ''}" onclick="ui.kanbanType=ui.kanbanType==='${t}'?'all':'${t}';renderAll()">${esc(t)}</button>`).join('')}
             </div>
           </div>
@@ -2647,6 +2819,54 @@
       }
       if (toastMsg) showToast(toastMsg);
       return true;
+    }
+
+    async function setProcessPriority(doc, level) {
+      if (!isGestor()) return;
+      const p = state.processes.find(x => x.doc === doc);
+      if (!p) return;
+      const patch = {
+        prioridade_gestor: level,
+        prioridade_definida_em: level === 'normal' ? null : new Date().toISOString()
+      };
+      if (level === 'normal') patch.prioridade_motivo = null;
+      const lbl = PRIORITY_META[level]?.label || 'Normal';
+      if (await updateProcessFields(p, patch, `Prioridade definida: ${lbl}`)) {
+        p.prioridade = level;
+        if (level === 'normal') p.prioridadeMotivo = '';
+        renderDetailSheet();
+        renderAll();
+      }
+    }
+
+    async function savePriorityReason(doc) {
+      if (!isGestor()) return;
+      const p = state.processes.find(x => x.doc === doc);
+      const val = (document.getElementById('prio-motivo-input')?.value || '').trim();
+      if (!p) return;
+      const patch = { prioridade_motivo: val || null };
+      if (val && p.prioridade === 'normal') {
+        patch.prioridade_gestor = 'urgente';
+        patch.prioridade_definida_em = new Date().toISOString();
+      }
+      if (await updateProcessFields(p, patch, val ? 'Motivo da prioridade salvo' : 'Motivo removido')) {
+        p.prioridadeMotivo = val;
+        if (patch.prioridade_gestor) p.prioridade = patch.prioridade_gestor;
+        renderDetailSheet();
+        renderAll();
+      }
+    }
+
+    async function updateProcessCategory(doc, newCat) {
+      if (!isGestor()) return;
+      const p = state.processes.find(x => x.doc === doc);
+      if (!p || !TYPE_META[newCat]) return;
+      if (await updateProcessFields(p, { categoria_manual: newCat, categoria: newCat }, `Catalogado como ${newCat}`)) {
+        p.tipo = newCat;
+        p.categoriaManual = newCat;
+        renderDetailSheet();
+        renderAll();
+      }
     }
 
     async function saveSigad(doc) {
@@ -2923,6 +3143,36 @@
             <div style="font-size:13px;color:var(--text-body);">${esc(p.despachoTexto)}</div>
           `}
         </div>
+
+        ${gestor ? `
+          <div class="sheet-card">
+            <div class="sheet-section-label">
+              <span>Prioridade e catalogação</span>
+              ${p.categoriaManual ? `<span class="subtle-tag">Catalogado</span>` : ''}
+            </div>
+            <label class="field-label">Nível de prioridade</label>
+            <div class="prio-switch" style="margin-bottom:10px;">
+              <button type="button" class="prio-opt-btn ${p.prioridade === 'normal' ? 'active-normal' : ''}" onclick="setProcessPriority('${esc(p.doc)}','normal')">Normal</button>
+              <button type="button" class="prio-opt-btn ${p.prioridade === 'alta' ? 'active-alta' : ''}" onclick="setProcessPriority('${esc(p.doc)}','alta')">Alta</button>
+              <button type="button" class="prio-opt-btn ${p.prioridade === 'urgente' ? 'active-urgente' : ''}" onclick="setProcessPriority('${esc(p.doc)}','urgente')">Urgente</button>
+            </div>
+            ${p.prioridade !== 'normal' ? `
+              <div style="margin-bottom:10px;">
+                <label class="field-label" for="prio-motivo-input">Motivo / prazo da prioridade (visível no card)</label>
+                <div class="inline-row">
+                  <input id="prio-motivo-input" type="text" class="text-input" placeholder="Ex: Vence em 20/01 — assinatura OD" value="${esc(p.prioridadeMotivo)}" />
+                  <button type="button" class="btn-sm primary" onclick="savePriorityReason('${esc(p.doc)}')">Salvar</button>
+                </div>
+              </div>
+            ` : ''}
+            <div>
+              <label class="field-label" for="cat-manual-select">Catalogar tipo de demanda</label>
+              <select id="cat-manual-select" class="select-input" onchange="updateProcessCategory('${esc(p.doc)}', this.value)">
+                ${TYPE_LIST.map(t => `<option value="${esc(t)}" ${p.tipo === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+        ` : ''}
 
         <!-- Tramitação Interna (Passagem de Bastão) -->
         <div class="sheet-card">
