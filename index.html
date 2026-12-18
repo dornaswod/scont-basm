@@ -204,25 +204,23 @@
       flex: 1;
     }
     .header-crest {
-      width: 32px;
-      height: 36px;
-      border-radius: 7px;
-      object-fit: cover;
-      object-position: center;
+      height: 44px;
+      width: auto;
+      object-fit: contain;
       flex-shrink: 0;
-      box-shadow: 0 2px 6px rgba(10, 35, 70, 0.12);
+      display: block;
+      filter: drop-shadow(0 2px 5px rgba(10, 35, 70, 0.16));
     }
     @media (min-width: 768px) {
       .header-crest {
-        width: 36px;
-        height: 40px;
+        height: 50px;
       }
     }
 
     .brand-wrap { min-width: 0; flex: 1; }
 
     .brand-title {
-      font-size: 18px;
+      font-size: clamp(15.5px, 4.1vw, 19px);
       font-weight: 600;
       letter-spacing: -0.02em;
       color: var(--text-title);
@@ -1221,7 +1219,7 @@
     <header class="top-header">
       <div class="top-header-inner">
         <div class="brand-row">
-          <img src="basm-brasao.png" alt="Brasão BASM" class="header-crest" />
+          <img src="basm-brasao.png?v=4" alt="Brasão BASM" class="header-crest" />
           <div class="brand-wrap">
             <h1 class="brand-title">Subseção de Contratos</h1>
             <div id="brand-sub" class="brand-sub">SCONT · BASM · Toda a seção</div>
