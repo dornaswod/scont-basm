@@ -3431,7 +3431,15 @@
           body: { posto_grad, nome_guerra, email, password, cor_avatar: '#1E64B7' }
         });
         if (error || data?.error) {
-          showToast(data?.error || error?.message || 'Erro ao cadastrar');
+          let errMsg = data?.error || error?.message || 'Erro ao cadastrar';
+          if (error?.context) {
+            try {
+              const raw = await error.context.clone().text();
+              const parsed = JSON.parse(raw);
+              errMsg = parsed.error || parsed.message || parsed.msg || errMsg;
+            } catch (_) {}
+          }
+          showToast(errMsg);
           return;
         }
         showToast(`${posto_grad} ${nome_guerra} cadastrado`.trim());
