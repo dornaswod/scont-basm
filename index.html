@@ -107,8 +107,7 @@
 
     .glass-card {
       background: var(--glass-card);
-      backdrop-filter: blur(22px) saturate(160%);
-      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      background: rgba(255, 255, 255, 0.88);
       border: 1px solid var(--glass-border);
       box-shadow: var(--glass-shadow);
       border-radius: var(--radius-card);
@@ -162,8 +161,8 @@
       flex-shrink: 0;
       z-index: 30;
       background: var(--glass-chrome);
-      backdrop-filter: blur(24px) saturate(170%);
-      -webkit-backdrop-filter: blur(24px) saturate(170%);
+      backdrop-filter: blur(12px) saturate(135%);
+      -webkit-backdrop-filter: blur(12px) saturate(135%);
       border-bottom: 0.5px solid var(--hairline);
     }
 
@@ -571,7 +570,9 @@
     .leave-tag { font-size: 11px; font-weight: 500; color: var(--amber); background: var(--amber-soft); padding: 1px 7px; border-radius: var(--radius-pill); }
     .member-stats { font-size: 12px; color: var(--text-meta); font-variant-numeric: tabular-nums; }
     .bar-track { width: 100%; height: 5px; border-radius: var(--radius-pill); background: rgba(11, 42, 82, 0.08); overflow: hidden; }
-    .bar-fill { height: 100%; border-radius: var(--radius-pill); transition: width 0.3s var(--ease); }
+    .bar-fill { height: 100%; border-radius: var(--radius-pill); transform-origin: left center; will-change: transform; transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1); }
+    .member-row { transition: background 0.16s ease, transform 0.14s ease; }
+    .member-row:active { transform: scale(0.992); }
 
     .empty-state {
       padding: 22px 16px;
@@ -617,8 +618,8 @@
       padding: 6px 12px;
       border-radius: var(--radius-pill);
       background: var(--glass-card);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       border: 1px solid var(--glass-border);
       color: var(--text-body);
       font-size: 12.5px;
@@ -706,8 +707,8 @@
       padding: 9px 12px 9px 34px;
       border-radius: var(--radius-md);
       background: var(--glass-card);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       border: 1px solid var(--glass-border);
       color: var(--text-card);
       font-size: 13.5px;
@@ -980,13 +981,103 @@
     .assignee-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-body); }
     .assignee-chip.unassigned { color: var(--text-subtle); font-weight: 400; }
 
+    /* Avatar Fan-Out para designação rápida nos cards (somente gestor) */
+    .k-card.fanout-active { position: relative; z-index: 45; }
+    .fanout-wrap { position: relative; display: inline-flex; align-items: center; }
+    .fanout-trigger { border: 1px solid rgba(var(--accent-rgb), 0.18); background: rgba(var(--accent-rgb), 0.05); padding: 3px 8px 3px 4px; border-radius: var(--radius-pill); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font: inherit; color: var(--text-title); transition: background 0.14s ease, border-color 0.14s ease; }
+    .fanout-trigger:hover { background: rgba(var(--accent-rgb), 0.11); border-color: rgba(var(--accent-rgb), 0.34); }
+    .fanout-stack { display: inline-flex; align-items: center; margin-left: 2px; }
+    .fanout-stack .avatar-circle { margin-left: -6px; border: 1.5px solid #fff; box-shadow: none; }
+    .fanout-stack .avatar-circle:first-child { margin-left: 0; }
+    .fanout-tray { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 60; display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: var(--radius-pill); background: #ffffff; border: 1px solid rgba(var(--accent-rgb), 0.22); box-shadow: 0 14px 32px rgba(11, 31, 58, 0.20); opacity: 0; pointer-events: none; transform: translate3d(0, 6px, 0) scale(0.94); transform-origin: bottom left; transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1); will-change: transform, opacity; }
+    .fanout-wrap.open .fanout-tray { opacity: 1; pointer-events: auto; transform: translate3d(0, 0, 0) scale(1); }
+
+    /* Observações lateralizadas no desktop dentro do Detail Sheet */
+    .detail-split { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+    .detail-main-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .detail-obs-col { display: flex; flex-direction: column; min-width: 0; }
+    .detail-obs-card { display: flex; flex-direction: column; gap: 10px; }
+    .detail-obs-feed { display: flex; flex-direction: column; gap: 8px; }
+    @media (min-width: 920px) {
+      #detail-backdrop { align-items: center; justify-content: center; padding: 24px; }
+      #detail-backdrop .sheet-panel {
+        max-width: 980px;
+        height: min(86dvh, 840px);
+        max-height: 88dvh;
+        border-radius: 22px;
+        border: 1px solid rgba(255, 255, 255, 0.95);
+        padding: 18px 20px 20px;
+        box-shadow: 0 24px 60px rgba(11, 31, 58, 0.22);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        transform: translate3d(0, 14px, 0) scale(0.98);
+      }
+      #detail-backdrop.open .sheet-panel { transform: translate3d(0, 0, 0) scale(1); }
+      #detail-backdrop .sheet-handle { display: none; }
+      #detail-body { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 12px; }
+      .detail-split {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1.32fr) minmax(300px, 0.88fr);
+        gap: 16px;
+        align-items: stretch;
+      }
+      .detail-main-col { overflow-y: auto; padding-right: 4px; }
+      .detail-obs-col { min-height: 0; }
+      .detail-obs-card { height: 100%; min-height: 0; background: #ffffff; }
+      .detail-obs-feed { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
+    }
+
+    /* Barra do Modo Desenvolvedor (visão Efetivo) */
+    .dev-sim-bar {
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 200;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 8px 6px 13px;
+      border-radius: var(--radius-pill);
+      background: rgba(15, 28, 52, 0.94);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 10px 28px rgba(8, 20, 42, 0.28);
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .dev-sim-bar button {
+      border: none;
+      background: #ffffff;
+      color: #0b2a52;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+    }
+    .fanout-item { border: 2px solid transparent; background: transparent; padding: 0; border-radius: 50%; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: transform 0.14s ease, border-color 0.14s ease; }
+    .fanout-item:hover { transform: translateY(-2px) scale(1.1); }
+    .fanout-item.selected { border-color: var(--accent); }
+    .fanout-clear { width: 22px; height: 22px; border-radius: 50%; border: 1px dashed var(--hairline-strong); background: #f8fafc; color: var(--text-meta); font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .fanout-clear:hover { border-color: var(--red); color: var(--red); }
+
+    /* Tempo médio de despacho & Observações unificadas */
+    .avg-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: var(--radius-pill); background: rgba(var(--accent-rgb), 0.09); color: var(--accent-text); font-variant-numeric: tabular-nums; }
+    .note-kind { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: var(--radius-pill); text-transform: uppercase; letter-spacing: 0.03em; }
+    .note-kind.nota { background: rgba(var(--accent-rgb), 0.10); color: var(--accent-text); }
+    .note-kind.bastao { background: var(--amber-soft); color: var(--amber); }
+
     /* Tab Bar */
     .tab-bar {
       flex-shrink: 0;
       z-index: 40;
       background: var(--glass-chrome);
-      backdrop-filter: blur(28px) saturate(185%);
-      -webkit-backdrop-filter: blur(28px) saturate(185%);
+      backdrop-filter: blur(12px) saturate(140%);
+      -webkit-backdrop-filter: blur(12px) saturate(140%);
       border-top: 0.5px solid rgba(11, 42, 82, 0.09);
       padding-top: 6px;
       padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
@@ -1009,7 +1100,25 @@
       cursor: pointer;
     }
 
+    .tab-btn { transition: color 0.18s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1); }
+    .tab-btn:active { transform: scale(0.94); }
+    .tab-btn svg { transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
     .tab-btn.active { color: var(--accent); }
+    .tab-btn.active svg { transform: translateY(-1px) scale(1.06); }
+
+    @keyframes tabEnterRight {
+      from { opacity: 0; transform: translate3d(16px, 0, 0); }
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+    @keyframes tabEnterLeft {
+      from { opacity: 0; transform: translate3d(-16px, 0, 0); }
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+    .tab-enter-right { will-change: transform, opacity; animation: tabEnterRight 0.22s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .tab-enter-left { will-change: transform, opacity; animation: tabEnterLeft 0.22s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    @media (prefers-reduced-motion: reduce) {
+      .tab-enter-right, .tab-enter-left { animation: none !important; }
+    }
 
     /* Bottom Sheets */
     .sheet-backdrop {
@@ -1017,8 +1126,7 @@
       inset: 0;
       z-index: 100;
       background: rgba(11, 31, 58, 0.30);
-      backdrop-filter: blur(5px);
-      -webkit-backdrop-filter: blur(5px);
+      will-change: opacity;
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.22s ease;
@@ -1037,18 +1145,17 @@
       overflow-x: hidden;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
-      background: rgba(244, 247, 251, 0.97);
-      backdrop-filter: blur(32px) saturate(185%);
-      -webkit-backdrop-filter: blur(32px) saturate(185%);
+      background: #f5f8fc;
       border-top: 1px solid rgba(255, 255, 255, 0.95);
       border-radius: 24px 24px 0 0;
       padding: 10px 18px calc(24px + env(safe-area-inset-bottom, 0px));
-      box-shadow: 0 -10px 36px rgba(11, 31, 58, 0.14);
-      transform: translateY(100%);
-      transition: transform 0.28s var(--ease);
+      box-shadow: 0 -10px 34px rgba(11, 31, 58, 0.16);
+      transform: translate3d(0, 100%, 0);
+      will-change: transform;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .sheet-backdrop.open .sheet-panel { transform: translateY(0); }
+    .sheet-backdrop.open .sheet-panel { transform: translate3d(0, 0, 0); }
     .sheet-handle { width: 36px; height: 4px; border-radius: var(--radius-pill); background: rgba(11, 42, 82, 0.16); margin: 0 auto 14px; }
     .sheet-body { display: flex; flex-direction: column; gap: 12px; width: 100%; overflow-x: hidden; }
 
@@ -1158,7 +1265,54 @@
 
     .scope-btn.active { color: var(--text-title); font-weight: 600; }
 
-    .theme-dots-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 2px; }
+    .theme-dots-row { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 10px; padding: 4px 2px; }
+
+    /* Alinhamento refinado do submenu de perfil (desktop ancorado + mobile limpo) */
+    .profile-pill-btn { height: 34px; line-height: 1; }
+    #profile-sheet-body .scope-btn { display: inline-flex; align-items: center; justify-content: center; text-align: center; }
+    #profile-sheet-body .sheet-btn { width: 100%; justify-content: center; }
+    @media (min-width: 820px) {
+      #profile-backdrop {
+        align-items: flex-start;
+        justify-content: flex-end;
+        padding: 64px 20px 20px;
+      }
+      #profile-backdrop .sheet-panel {
+        max-width: 388px;
+        max-height: calc(100dvh - 84px);
+        border-radius: 20px;
+        border: 1px solid rgba(255, 255, 255, 0.95);
+        padding: 16px 18px 18px;
+        box-shadow: 0 18px 44px rgba(11, 31, 58, 0.18);
+        transform: translate3d(0, -8px, 0) scale(0.97);
+        transform-origin: top right;
+        opacity: 0;
+        transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+        will-change: transform, opacity;
+      }
+      #profile-backdrop.open .sheet-panel { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+      #profile-backdrop .sheet-handle { display: none; }
+
+      #team-backdrop {
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      #team-backdrop .sheet-panel {
+        max-width: 540px;
+        max-height: calc(100dvh - 48px);
+        border-radius: 22px;
+        border: 1px solid rgba(255, 255, 255, 0.95);
+        padding: 18px 20px 20px;
+        box-shadow: 0 22px 54px rgba(11, 31, 58, 0.20);
+        transform: translate3d(0, 12px, 0) scale(0.97);
+        opacity: 0;
+        transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+        will-change: transform, opacity;
+      }
+      #team-backdrop.open .sheet-panel { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+      #team-backdrop .sheet-handle { display: none; }
+    }
 
     .theme-dot-btn {
       width: 34px;
@@ -1302,7 +1456,7 @@
       padding: 9px 16px;
       border-radius: var(--radius-pill);
       background: rgba(11, 31, 58, 0.94);
-      backdrop-filter: blur(16px);
+      backdrop-filter: blur(10px);
       color: #FFFFFF;
       font-size: 13px;
       font-weight: 500;
@@ -2162,8 +2316,52 @@
       return state.userProfile;
     }
 
+    const DEV_OWNER_UID = '6558cd89-1da1-4869-bd12-976fbd5f5db7';
+    ui.devViewAsEfetivo = sessionStorage.getItem('scont_dev_view_efetivo') === '1';
+
+    function isRealOwner() {
+      const uid = state.session?.user?.id || getActiveProfile()?.id;
+      return uid === DEV_OWNER_UID;
+    }
+
     function isGestor() {
+      if (ui.devViewAsEfetivo && isRealOwner()) return false;
       return getActiveProfile()?.role === 'gestor';
+    }
+
+    function syncDevSimBanner() {
+      let bar = document.getElementById('dev-sim-bar');
+      if (ui.devViewAsEfetivo && isRealOwner()) {
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.id = 'dev-sim-bar';
+          bar.className = 'dev-sim-bar';
+          bar.innerHTML = '<span>Modo Dev · Visão do Efetivo</span><button type="button" onclick="toggleDevEfetivoMode(false)">Voltar para Gestor</button>';
+          document.body.appendChild(bar);
+        }
+      } else if (bar) {
+        bar.remove();
+      }
+    }
+
+    function toggleDevEfetivoMode(nextState) {
+      if (!isRealOwner()) return;
+      ui.devViewAsEfetivo = typeof nextState === 'boolean' ? nextState : !ui.devViewAsEfetivo;
+      try {
+        if (ui.devViewAsEfetivo) sessionStorage.setItem('scont_dev_view_efetivo', '1');
+        else sessionStorage.removeItem('scont_dev_view_efetivo');
+      } catch {}
+      syncDevSimBanner();
+      if (ui.devViewAsEfetivo) {
+        if (typeof window.__teardownCockpit === 'function') window.__teardownCockpit();
+        if (ui.tab === 'cockpit') ui.tab = 'overview';
+        showToast('Modo Desenvolvedor: visualizando como Efetivo');
+      } else {
+        if (typeof window.__ensureCockpit === 'function' && state.session) window.__ensureCockpit(state.session);
+        showToast('Modo Desenvolvedor desativado (Gestor)');
+      }
+      renderProfileMenu();
+      renderAll();
     }
 
     function applyTheme() {
@@ -2223,6 +2421,7 @@
     }
 
     function renderHeader() {
+      syncDevSimBanner();
       const profile = getActiveProfile();
       if (!profile) return;
       const subEl = document.getElementById('brand-sub');
@@ -2566,7 +2765,20 @@
         </div>
 
         ${isGestor() ? `
-          <button type="button" class="sheet-btn primary" onclick="closeSheet('profile'); openTeamSheet();">Gerenciar equipe e limites</button>
+          <button type="button" class="sheet-btn primary" onclick="closeSheet('profile'); requestAnimationFrame(() => openTeamSheet());">Gerenciar equipe e limites</button>
+        ` : ''}
+
+        ${isRealOwner() ? `
+          <div class="sheet-card" style="border-style:dashed;border-color:rgba(var(--accent-rgb),0.32);">
+            <div class="sheet-section-label">
+              <span>Modo Desenvolvedor</span>
+              <span class="role-label">${ui.devViewAsEfetivo ? 'Simulando Efetivo' : 'Gestor real'}</span>
+            </div>
+            <p class="helper-text">Alterna a interface para testar exatamente o que uma conta comum do efetivo enxerga (oculta Cabine e controles de gestor).</p>
+            <button type="button" class="sheet-btn ${ui.devViewAsEfetivo ? 'primary' : ''}" onclick="toggleDevEfetivoMode()">
+              ${ui.devViewAsEfetivo ? 'Voltar para visão de Gestor' : 'Visualizar como Efetivo'}
+            </button>
+          </div>
         ` : ''}
 
         <button type="button" class="sheet-btn danger" onclick="handleLogout()">Sair da conta</button>
@@ -2712,15 +2924,35 @@
       switchTab('pdf');
     }
 
+    const TAB_ORDER = ['overview', 'movements', 'kanban', 'pdf', 'cockpit'];
+
+    function getTabAnimClass(prevTab, nextTab) {
+      if (!prevTab || prevTab === nextTab) return '';
+      const iPrev = TAB_ORDER.indexOf(prevTab);
+      const iNext = TAB_ORDER.indexOf(nextTab);
+      return (iNext >= iPrev) ? 'tab-enter-right' : 'tab-enter-left';
+    }
+
     function renderAll() {
       applyTheme();
       renderHeader();
       const container = document.getElementById('app-content');
       const pdfShell = document.getElementById('pdf-app-shell');
+      const prevTab = _renderedTab;
+      const animCls = getTabAnimClass(prevTab, ui.tab);
 
       if (ui.tab === 'pdf') {
+        saveCurrentTabScroll();
+        _renderedTab = 'pdf';
         if (container) container.style.display = 'none';
-        if (pdfShell) pdfShell.style.display = 'flex';
+        if (pdfShell) {
+          pdfShell.style.display = 'flex';
+          if (animCls) {
+            pdfShell.classList.remove('tab-enter-left', 'tab-enter-right');
+            void pdfShell.offsetWidth;
+            pdfShell.classList.add(animCls);
+          }
+        }
         ensurePdfAppLoaded();
         return;
       }
@@ -2731,16 +2963,16 @@
       saveCurrentTabScroll();
       _renderedTab = ui.tab;
       if (ui.tab === 'overview') {
-        container.innerHTML = `<div class="scroll-view"><div class="view-inner">${renderOverview()}</div></div>`;
+        container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${renderOverview()}</div></div>`;
         restoreCurrentTabScroll();
       } else if (ui.tab === 'movements') {
-        container.innerHTML = `<div class="scroll-view"><div class="view-inner">${renderMovements()}</div></div>`;
+        container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${renderMovements()}</div></div>`;
         restoreCurrentTabScroll();
       } else if (ui.tab === 'cockpit' && window.SCONT_COCKPIT && window.SCONT_COCKPIT.isAuthorized()) {
-        container.innerHTML = `<div class=\"scroll-view\"><div class=\"view-inner\">${window.SCONT_COCKPIT.render()}</div></div>`;
+        container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${window.SCONT_COCKPIT.render()}</div></div>`;
         requestAnimationFrame(() => { window.SCONT_COCKPIT.afterRender(); restoreCurrentTabScroll(); });
       } else {
-        container.innerHTML = renderKanban();
+        container.innerHTML = `<div class="${animCls}" style="display:flex;flex-direction:column;flex:1;min-height:0;width:100%;">${renderKanban()}</div>`;
         requestAnimationFrame(() => {
           bindKanbanSync();
           updateSegmentedUI(ui.kanbanCol);
@@ -3021,7 +3253,7 @@
                 const maxPts = Math.max(Number(state.settings.limite_pontos || 8), 1);
                 const pct = Math.min(Math.round((stats.points / maxPts) * 100), 100);
                 const barColor = (stats.overloaded || stats.leaveConflict) ? 'var(--red)' : member.color;
-                const speedStr = stats.avgDays !== null ? ` · média ${formatDaysInt(stats.avgDays)}` : '';
+                const speedStr = stats.avgDays !== null ? ` · <span class="avg-pill" title="Tempo médio de despacho">⌀ ${formatDaysInt(stats.avgDays)}</span>` : '';
                 return `
                   <div class="member-row" onclick="switchTab('kanban',{clearFilters:true,col:0,member:'${member.id}'})">
                     <div class="member-row-top">
@@ -3177,10 +3409,30 @@
                   ` : ''}
                   ${lastNote ? `<div class="k-note-preview"><strong>${esc(lastNote.author)}:</strong> ${esc(lastNote.text)}</div>` : ''}
                   <div class="k-footer">
-                    ${member
+                    ${isGestor() ? `
+                      <div class="fanout-wrap" onclick="event.stopPropagation()">
+                        <button type="button" class="fanout-trigger" onclick="toggleCardFanout(this, event)" title="Clique para abrir o leque e designar responsável">
+                          ${member
+                            ? `<span class="assignee-chip">${renderAvatar(member, 18)}${esc(member.shortName)}</span>`
+                            : `<span class="assignee-chip unassigned"><span class="dot-dashed"></span>Designar</span>`
+                          }
+                          <span class="fanout-stack" aria-hidden="true">
+                            ${state.team.filter(m => m.id !== p.assigneeId).slice(0, 3).map(m => renderAvatar(m, 16)).join('')}
+                          </span>
+                        </button>
+                        <div class="fanout-tray" role="menu" aria-label="Designar militar">
+                          <button type="button" class="fanout-clear" title="Remover responsável" onclick="assignFromFanout('${esc(p.doc)}','',event)">✕</button>
+                          ${state.team.map(m => `
+                            <button type="button" class="fanout-item ${p.assigneeId === m.id ? 'selected' : ''}" title="${esc(m.name)}${m.onLeave ? ' (Férias)' : ''}" onclick="assignFromFanout('${esc(p.doc)}','${m.id}',event)">
+                              ${renderAvatar(m, 24)}
+                            </button>
+                          `).join('')}
+                        </div>
+                      </div>
+                    ` : (member
                       ? `<span class="assignee-chip">${renderAvatar(member, 18)}${esc(member.shortName)}</span>`
                       : `<span class="assignee-chip unassigned"><span class="dot-dashed"></span>Sem responsável</span>`
-                    }
+                    )}
                     <span>${esc(locLabel)}</span>
                   </div>
                 </article>
@@ -3499,6 +3751,34 @@
       await refreshAllData(true);
     }
 
+    function closeAllFanouts() {
+      document.querySelectorAll('.fanout-wrap.open').forEach(el => el.classList.remove('open'));
+      document.querySelectorAll('.k-card.fanout-active').forEach(el => el.classList.remove('fanout-active'));
+    }
+
+    function toggleCardFanout(btn, e) {
+      if (e) e.stopPropagation();
+      const wrap = btn.closest('.fanout-wrap');
+      if (!wrap) return;
+      const card = wrap.closest('.k-card');
+      const willOpen = !wrap.classList.contains('open');
+      closeAllFanouts();
+      if (willOpen) {
+        wrap.classList.add('open');
+        if (card) card.classList.add('fanout-active');
+      }
+    }
+
+    async function assignFromFanout(doc, memberId, e) {
+      if (e) e.stopPropagation();
+      closeAllFanouts();
+      await assignMemberQuick(doc, memberId);
+    }
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.fanout-wrap')) closeAllFanouts();
+    });
+
     async function assignMemberQuick(doc, memberId) {
       if (!isGestor()) return;
       const p = state.processes.find(x => x.doc === doc);
@@ -3606,6 +3886,8 @@
 
         <h2 class="sheet-title">${esc(tituloCurto || p.nome)}</h2>
 
+        <div class="detail-split">
+          <div class="detail-main-col">
         <div class="meta-grid">
           <div class="meta-cell">
             <div class="meta-label">
@@ -3800,20 +4082,7 @@
           ` : ''}
         </div>
 
-        <!-- Observações da Seção -->
-        <div class="sheet-card">
-          <div class="sheet-section-label">Observações da Seção</div>
-          ${(p.notes || []).length ? p.notes.map(n => `
-            <div class="note-item">
-              <div class="note-head"><strong>${esc(n.author)}</strong><span>${esc(n.date)}</span></div>
-              <div class="note-body">${esc(n.text)}</div>
-            </div>
-          `).join('') : `<p class="helper-text">Nenhuma observação registrada.</p>`}
-          <div class="note-input-row">
-            <input id="new-note-input" type="text" class="text-input" placeholder="Adicionar observação..." />
-            <button type="button" class="btn-sm primary" onclick="addSectionNote('${esc(p.doc)}')">Publicar</button>
-          </div>
-        </div>
+
 
         ${gestor ? `
           <div class="sheet-card">
@@ -3860,6 +4129,48 @@
             <button type="button" class="sheet-btn primary" onclick="copyText(document.getElementById('charge-textarea').value,'Mensagem copiada')">Copiar mensagem</button>
           </div>
         ` : ''}
+          </div>
+
+          <aside class="detail-obs-col" aria-label="Observações da Seção">
+            <div class="sheet-card detail-obs-card">
+              ${(() => {
+                const unified = [
+                  ...(p.notes || []).map((n, i) => ({ kind: 'nota', label: 'Nota', author: n.author || 'SCONT', date: n.date || '', text: n.text || '', order: i })),
+                  ...(handoffs || []).map((h, i) => {
+                    const de = getMember(h.de_militar_id);
+                    const para = getMember(h.para_militar_id);
+                    const txt = [h.etapa_interna ? `[${h.etapa_interna}]` : '', h.o_que_foi_feito, h.o_que_falta ? `Próx.: ${h.o_que_falta}` : ''].filter(Boolean).join(' · ');
+                    return { kind: 'bastao', label: 'Bastão', author: `${de ? de.shortName : 'SCONT'} → ${para ? para.shortName : 'Militar'}`, date: fmtDateTimeBR(h.criado_em), text: txt, order: 1000 + i };
+                  })
+                ];
+                return `
+                  <div class="sheet-section-label" style="margin-bottom:2px;">
+                    <span>Observações da Seção</span>
+                    <span class="row-meta tabular">${unified.length} registro${unified.length === 1 ? '' : 's'}</span>
+                  </div>
+                  <div class="detail-obs-feed">
+                    ${unified.length ? unified.map(n => `
+                      <div class="note-item" style="margin-bottom:0;">
+                        <div class="note-head">
+                          <span style="display:inline-flex;align-items:center;gap:6px;">
+                            <span class="note-kind ${n.kind}">${n.label}</span>
+                            <strong>${esc(n.author)}</strong>
+                          </span>
+                          <span class="tabular">${esc(n.date)}</span>
+                        </div>
+                        <div class="note-body">${esc(n.text)}</div>
+                      </div>
+                    `).join('') : `<p class="helper-text" style="margin-bottom:0;">Nenhuma observação registrada.</p>`}
+                  </div>
+                `;
+              })()}
+              <div class="note-input-row" style="margin-top:auto;">
+                <input id="new-note-input" type="text" class="text-input" placeholder="Adicionar observação..." onkeydown="if(event.key==='Enter'){event.preventDefault();addSectionNote('${esc(p.doc)}');}" />
+                <button type="button" class="btn-sm primary" onclick="addSectionNote('${esc(p.doc)}')">Publicar</button>
+              </div>
+            </div>
+          </aside>
+        </div>
       `;
     }
 
@@ -4024,6 +4335,7 @@
     }
 
     function renderTeamSheet() {
+      if (!isGestor()) return;
       document.getElementById('team-body').innerHTML = `
         <div class="sheet-top">
           <h2 class="sheet-title">Equipe e limites</h2>
@@ -4048,9 +4360,18 @@
 
         <div class="sheet-card" style="padding:0;overflow:hidden;">
           <div style="padding:12px 14px 8px;" class="sheet-section-label">Efetivo ativo</div>
-          ${state.team.map(m => `
+          ${state.team.map(m => {
+            const st = getMemberStats(m);
+            const avgTag = st.avgDays !== null ? `<span class="avg-pill" title="Tempo médio de despacho">⌀ ${formatDaysInt(st.avgDays)}</span>` : '';
+            return `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-top:1px solid var(--hairline);">
-              <span class="member-identity" style="font-size:13.5px;">${renderAvatar(m, 22)}<span>${esc(m.name)}</span></span>
+              <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
+                <span class="member-identity" style="font-size:13.5px;">${renderAvatar(m, 22)}<span>${esc(m.name)}</span></span>
+                <span style="font-size:11px;color:var(--text-meta);display:inline-flex;align-items:center;gap:6px;padding-left:28px;">
+                  <span class="tabular">${st.count} proc. · ${st.points} pts</span>
+                  ${avgTag}
+                </span>
+              </div>
               <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
                 <button type="button" class="filter-chip ${m.onLeave ? 'active' : ''}" style="padding:4px 10px;font-size:11.5px;" onclick="toggleMemberLeave('${m.id}')">
                   ${m.onLeave ? 'Férias' : 'Ativo'}
@@ -4062,7 +4383,8 @@
                 ` : ''}
               </div>
             </div>
-          `).join('')}
+          `;
+          }).join('')}
         </div>
 
         <div class="slider-block">
@@ -4121,7 +4443,7 @@
         if (window.SCONT_COCKPIT && typeof window.SCONT_COCKPIT.teardown === 'function') window.SCONT_COCKPIT.teardown();
       };
       window.__ensureCockpit = function (session) {
-        if (!sb || !session || !session.user || session.user.id !== COCKPIT_OWNER_UID) { window.__teardownCockpit(); return; }
+        if (!sb || !session || !session.user || session.user.id !== COCKPIT_OWNER_UID || sessionStorage.getItem('scont_dev_view_efetivo') === '1') { window.__teardownCockpit(); return; }
         if (window.SCONT_COCKPIT && window.SCONT_COCKPIT.isAuthorized()) { window.SCONT_COCKPIT.ensureTabMounted(); window.SCONT_COCKPIT.refresh(true); return; }
         if (loading) return loading;
         loading = (async () => {
@@ -4131,13 +4453,13 @@
             window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, switchTab, showToast, fmtDateTimeBR, renderAll };
             if (!document.getElementById('cockpit-css')) {
               const link = document.createElement('link');
-              link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=4';
+              link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=6';
               document.head.appendChild(link);
             }
             if (!window.SCONT_COCKPIT) {
               await new Promise((resolve, reject) => {
                 const s = document.createElement('script');
-                s.id = 'cockpit-js'; s.src = 'cockpit.js?v=4';
+                s.id = 'cockpit-js'; s.src = 'cockpit.js?v=6';
                 s.onload = resolve; s.onerror = reject;
                 document.body.appendChild(s);
               });

@@ -3,23 +3,102 @@
   const OWNER_UUID = "6558cd89-1da1-4869-bd12-976fbd5f5db7";
   const STALE_SEC = 120;
   const DISMISSED_KEY = "scont_cockpit_dismissed_alerts_v1";
+  const DECODE_GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
   const cs = {
     authorized: false, userId: null, agent: null, jobs: [], logs: [], inbox: [],
+    loadedOnce: false,
     view: "inbox",
     form: { rotina: "todas", allFlows: false, limit: "", despacho: "", headless: true },
     selectedIdsByJob: {},
     dismissed: new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) || "[]")),
-    sheet: null, // { type: 'alert'|'job'|'station', data, actionIdx, draftDespacho }
+    sheet: null,
     cmdOpen: false, cmdQuery: "", cmdIndex: 0,
-    channel: null, pollTimer: null, tickTimer: null, keyBound: false, busy: false,
+    channel: null, pollTimer: null, tickTimer: null, missionTimer: null, keyBound: false, busy: false,
+    lastDecoded: {},
+    knownJobStates: {},
+    toasts: [],
+    slotCache: { topbar: "", banner: "", toolbar: "", body: "" },
   };
 
   const host = () => window.SCONT_COCKPIT_HOST || {};
   const sb = () => host().sb;
-  const toast = (m) => host().showToast && host().showToast(m);
   const esc = (v) => host().esc ? host().esc(String(v ?? "")) : String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmtDate = (iso) => !iso ? "—" : (host().fmtDateTimeBR ? host().fmtDateTimeBR(iso) : new Date(iso).toLocaleString("pt-BR"));
+
+  function ensureToastStack() {
+    let stack = document.getElementById("ck-toast-stack");
+    if (!stack) {
+      stack = document.createElement("div");
+      stack.id = "ck-toast-stack";
+      stack.className = "ck-toast-stack";
+      stack.setAttribute("aria-live", "polite");
+      document.body.appendChild(stack);
+    }
+    return stack;
+  }
+
+  function renderToastStack(bumpedId = null) {
+    const stack = ensureToastStack();
+    stack.innerHTML = cs.toasts.map((t) => `
+      <div class="ck-toast-item ${esc(t.level || "info")} ${t.id === bumpedId ? "bump" : ""}" data-ck-toast="${esc(t.id)}">
+        ${t.count > 1 ? `<span class="ck-toast-badge tabular">${t.count}</span>` : ""}
+        <div class="ck-toast-body">
+          <div class="ck-toast-title">${esc(t.title)}</div>
+          ${t.detail ? `<div class="ck-toast-detail">${esc(t.detail)}</div>` : ""}
+        </div>
+        ${t.actionLabel ? `<button type="button" class="ck-toast-act" data-ck-toast-act="${esc(t.id)}">${esc(t.actionLabel)}</button>` : ""}
+        <button type="button" class="ck-toast-x" data-ck-toast-x="${esc(t.id)}" aria-label="Fechar">✕</button>
+      </div>`).join("");
+    stack.onclick = (e) => {
+      const act = e.target.closest("[data-ck-toast-act]");
+      if (act) {
+        const item = cs.toasts.find((x) => x.id === act.dataset.ckToastAct);
+        if (item?.onAction) item.onAction();
+        removeToast(act.dataset.ckToastAct);
+        return;
+      }
+      const cls = e.target.closest("[data-ck-toast-x]");
+      if (cls) removeToast(cls.dataset.ckToastX);
+    };
+  }
+
+  function removeToast(id) {
+    const idx = cs.toasts.findIndex((t) => t.id === id);
+    if (idx === -1) return;
+    if (cs.toasts[idx].timer) clearTimeout(cs.toasts[idx].timer);
+    cs.toasts.splice(idx, 1);
+    renderToastStack();
+  }
+
+  function pushToast({ group = null, title, detail = "", level = "info", count = 1, actionLabel = "", onAction = null, ttl = 5200 }) {
+    const existing = group ? cs.toasts.find((t) => t.group === group) : null;
+    if (existing) {
+      existing.count += count;
+      existing.title = title;
+      if (detail) existing.detail = detail;
+      if (actionLabel) existing.actionLabel = actionLabel;
+      if (onAction) existing.onAction = onAction;
+      if (existing.timer) clearTimeout(existing.timer);
+      existing.timer = setTimeout(() => removeToast(existing.id), ttl);
+      renderToastStack(existing.id);
+      return;
+    }
+    const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const entry = { id, group, title, detail, level, count, actionLabel, onAction, timer: null };
+    entry.timer = setTimeout(() => removeToast(id), ttl);
+    cs.toasts.unshift(entry);
+    while (cs.toasts.length > 3) {
+      const old = cs.toasts.pop();
+      if (old?.timer) clearTimeout(old.timer);
+    }
+    renderToastStack();
+  }
+
+  function toast(m) {
+    if (host().ui?.tab === "cockpit") pushToast({ title: String(m || ""), level: "info", ttl: 3200 });
+    else if (host().showToast) host().showToast(m);
+  }
 
   function copyText(txt, okMsg) {
     if (navigator.clipboard?.writeText) {
@@ -52,6 +131,27 @@
     if (list.length === 1) return list[0];
     if (list.length === 2) return `${list[0]} e ${list[1]}`;
     return `${list.slice(0, -1).join(", ")} e ${list[list.length - 1]}`;
+  }
+
+  function parseDateLoose(val) {
+    if (!val) return Number.MAX_SAFE_INTEGER;
+    const s = String(val).trim();
+    const br = s.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
+    if (br) return new Date(`${br[3]}-${br[2]}-${br[1]}T${br[4] || "00"}:${br[5] || "00"}:00`).getTime();
+    const t = new Date(s).getTime();
+    return Number.isFinite(t) ? t : Number.MAX_SAFE_INTEGER;
+  }
+
+  function dedupeItems(items) {
+    const out = [], seen = new Set();
+    (items || []).forEach((it) => {
+      const key = String(it?.doc_id || it?.nr_documento || it?.nome || "");
+      if (!key || !seen.has(key)) {
+        if (key) seen.add(key);
+        out.push(it);
+      }
+    });
+    return out;
   }
 
   function buildCleanFallbackActions(al) {
@@ -121,22 +221,240 @@
     if (j.plugin === "collector") return "Atualização do Painel SCONT";
     if (j.plugin === "system" && j.action === "ping") return "Teste de conexão da estação";
     if (j.plugin === "system" && j.action === "self_update") return "Atualização do agente";
-    return `${(j.plugin || "").toUpperCase()} · ${j.action || ""}`;
+    return "Operação na estação da base";
   }
 
-  function diagnoseError(raw) {
+  function diagnoseError(raw, job = null) {
     const t = String(raw || ""), low = t.toLowerCase();
     if (!t) return null;
     if (low.includes("siloms_cli.py auth") || (low.includes("sess") && (low.includes("expir") || low.includes("ausente") || low.includes("login")))) {
-      return { level: "warn", title: "Sessão do SILOMS expirada", text: "Renove o login no iMac da base para voltar a auditar e encaminhar processos.", action: "siloms_auth" };
+      return {
+        level: "warn",
+        title: "Sessão do SILOMS expirada",
+        text: "Renove o login no iMac da base para voltar a auditar e encaminhar processos.",
+        primary: { id: "siloms_auth", label: "Renovar login no iMac" },
+        secondary: { id: "station", label: "Ver estação" },
+      };
     }
     if (low.includes("407") || low.includes("proxy")) {
-      return { level: "error", title: "Proxy INTRAER rejeitou a conexão", text: "Atualize a senha em 'intraer_proxy_url' no Chaves do macOS." };
+      return {
+        level: "error",
+        title: "Proxy INTRAER rejeitou a conexão",
+        text: "Atualize a senha do proxy no Chaves do macOS e teste a conexão.",
+        primary: { id: "ping", label: "Testar conexão" },
+        secondary: { id: "copy_error", label: "Copiar diagnóstico" },
+      };
     }
-    if (low.includes("timeout") || low.includes("timed out")) {
-      return { level: "warn", title: "SILOMS demorou para responder", text: "Lentidão temporária na INTRAER. Tente novamente em instantes." };
+    if (low.includes("timeout") || low.includes("timed out") || low.includes("err_timed_out")) {
+      return {
+        level: "warn",
+        title: "SILOMS demorou para responder",
+        text: "Lentidão temporária na INTRAER. Você pode repetir a verificação imediatamente.",
+        primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : { id: "verify", label: "Verificar novamente" },
+        secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : null,
+      };
     }
-    return { level: "error", title: "Não foi possível concluir a operação", text: t.length > 220 ? `${t.slice(0, 220)}…` : t };
+    if (low.includes("perfil") || low.includes("etapa") || low.includes("modal")) {
+      return {
+        level: "error",
+        title: "Não foi possível ajustar a etapa no fluxo",
+        text: "O SILOMS não confirmou a inserção da etapa. Tente novamente ou abra o diagnóstico técnico.",
+        primary: job ? { id: "retry_job", label: "Repetir preparação", jobId: job.id } : null,
+        secondary: { id: "copy_error", label: "Copiar diagnóstico" },
+      };
+    }
+    return {
+      level: "error",
+      title: "Não foi possível concluir a operação",
+      text: "A estação encontrou uma falha ao operar no SILOMS. Você pode tentar novamente ou abrir o diagnóstico técnico.",
+      primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+      secondary: { id: "copy_error", label: "Copiar diagnóstico" },
+    };
+  }
+
+  function getMissionModel(job, jobLogs) {
+    const elapsedSec = Math.max(0, (Date.now() - new Date(job.created_at).getTime()) / 1000);
+    const logsText = jobLogs.map((l) => String(l.message || "").toLowerCase()).join(" | ");
+    const sum = job.preview_summary || {};
+    const isAuth = job.action === "auth" || job.action === "session_check";
+    const isDispatch = job.action === "dispatch" || job.action === "forward" || (job.action === "run" && job.mode === "execute");
+
+    // 1. Etapas amigáveis (sem nenhum texto técnico de CLI)
+    const steps = isAuth
+      ? ["Conexão", "Login", "Validação"]
+      : isDispatch
+        ? ["Conexão", "Fluxo", "Despacho", "Confirmação"]
+        : ["Conexão", "Caixa", "Anexos", "Resumo"];
+
+    let stageKey = "scan";
+    let stepIdx = 0;
+    let title = "Verificando caixa no SILOMS";
+    let subtitle = "Conectando com a estação da base…";
+
+    if (job.status === "pending") {
+      stageKey = "auth";
+      stepIdx = 0;
+      title = isDispatch ? "Preparando encaminhamento" : "Iniciando verificação";
+      subtitle = "Aguardando a estação da base assumir a solicitação…";
+    } else if (isAuth) {
+      stageKey = "auth";
+      stepIdx = elapsedSec < 4 ? 0 : 1;
+      title = "Renovando acesso ao SILOMS";
+      subtitle = "Aguardando confirmação de login no iMac da base…";
+    } else if (isDispatch) {
+      if (/inser|etapa|perfil|c[eé]lula|subse[cç][aã]o/.test(logsText)) {
+        stageKey = "insert";
+        stepIdx = 1;
+        title = "Ajustando fluxo do subprocesso";
+        subtitle = "Inserindo a Subseção de Contratos no roteiro de tramitação…";
+      } else if (job.status === "claimed" || elapsedSec < 5) {
+        stageKey = "auth";
+        stepIdx = 0;
+        title = "Acessando o subprocesso no SILOMS";
+        subtitle = "Abrindo a sessão segura na INTRAER…";
+      } else {
+        stageKey = "dispatch";
+        stepIdx = job.mode === "execute" ? 2 : 1;
+        title = job.mode === "execute" ? "Encaminhando processo no SILOMS" : "Preparando encaminhamento";
+        subtitle = job.mode === "execute" ? "Registrando o despacho e avançando a etapa…" : "Validando o roteiro e a etapa de destino…";
+      }
+    } else {
+      // Varredura / Auditoria
+      if (job.status === "claimed" || elapsedSec < 4) {
+        stageKey = "auth";
+        stepIdx = 0;
+        title = "Conectando ao SILOMS";
+        subtitle = "Validando a sessão segura na INTRAER…";
+      } else if (/pdf|ocr|anexo|auditoria|comprovante/.test(logsText) || Number(sum.inspecionados) > 0 || elapsedSec >= 18) {
+        stageKey = "scan";
+        stepIdx = 2;
+        title = "Conferindo anexos e empenhos";
+        subtitle = "Verificando comprovantes de e-mail e pendências na caixa…";
+      } else {
+        stageKey = "scan";
+        stepIdx = 1;
+        title = "Consultando a caixa de processos";
+        subtitle = "Lendo os subprocessos disponíveis no SILOMS…";
+      }
+    }
+
+    // 2. Progresso real (usa contagem exata quando existir; caso contrário avança suavemente por etapa real)
+    let pct = 8;
+    let statusText = "";
+
+    if (Number(sum.total_na_grid) > 0 && sum.inspecionados != null) {
+      const cur = Math.min(Number(sum.inspecionados), Number(sum.total_na_grid));
+      const tot = Number(sum.total_na_grid);
+      pct = Math.min(96, Math.max(15, Math.round((cur / tot) * 92)));
+      statusText = `${cur} de ${tot} processos conferidos`;
+    } else {
+      let parsed = null;
+      for (const l of jobLogs) {
+        const msg = String(l.message || "");
+        const m = msg.match(/\b(\d{1,3})\s*(?:\/|de)\s*(\d{1,3})\b/i);
+        if (m && Number(m[2]) > 0 && Number(m[1]) <= Number(m[2])) {
+          const cur = Number(m[1]), tot = Number(m[2]);
+          parsed = { pct: Math.min(95, Math.max(15, Math.round((cur / tot) * 92))), text: `${cur} de ${tot} processos conferidos` };
+          break;
+        }
+      }
+      if (parsed) {
+        pct = parsed.pct;
+        statusText = parsed.text;
+      } else if (job.status === "pending") {
+        pct = Math.min(14, Math.round(6 + elapsedSec * 1.5));
+      } else if (job.status === "claimed") {
+        pct = Math.min(22, Math.round(14 + elapsedSec * 1.6));
+      } else {
+        // Curva real assintótica suave (20% -> 92% conforme duração típica da INTRAER)
+        const expectedSec = isDispatch ? 24 : 38;
+        const norm = 1 - Math.exp(-elapsedSec / (expectedSec * 0.55));
+        pct = Math.min(92, Math.max(18, Math.round(18 + norm * 74)));
+      }
+    }
+
+    if (pct >= 84 && stepIdx < steps.length - 1) stepIdx = steps.length - 1;
+    if (statusText) subtitle = statusText;
+
+    return { stageKey, title, subtitle, steps, stepIdx, pct, elapsed: relAge(job.created_at) };
+  }
+
+  function stageIconHtml(stageKey) {
+    if (stageKey === "auth") {
+      return `
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M16 4L26 8.2v6.8c0 6-4 10.3-10 12.8C10 25.3 6 21 6 15V8.2L16 4Z" stroke="currentColor" stroke-width="1.7" fill="rgba(11,42,82,0.06)"/>
+          <circle cx="16" cy="15" r="2.6" stroke="currentColor" stroke-width="1.6"/>
+        </svg>
+        <span class="ck-stage-sweep"></span>`;
+    }
+    if (stageKey === "insert") {
+      return `
+        <div class="ck-stage-float">
+          <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <line x1="4" y1="16" x2="10" y2="16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+            <line x1="22" y1="16" x2="28" y2="16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+            <rect x="11" y="11" width="10" height="10" rx="3" stroke="currentColor" stroke-width="1.7" fill="rgba(11,42,82,0.08)"/>
+            <path d="M16 13.5v5M13.5 16h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </div>`;
+    }
+    if (stageKey === "dispatch") {
+      return `
+        <div class="ck-stage-jet">
+          <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <path d="M6 18.5L26 8l-5.5 18-3.8-5.4L6 18.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" fill="rgba(11,42,82,0.10)"/>
+          </svg>
+        </div>`;
+    }
+    return `
+      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <circle cx="16" cy="16" r="11.5" stroke="currentColor" stroke-width="1.4" opacity="0.28"/>
+        <circle cx="16" cy="16" r="6.8" stroke="currentColor" stroke-width="1.3" opacity="0.45"/>
+        <circle cx="16" cy="16" r="2" fill="currentColor"/>
+      </svg>
+      <div class="ck-stage-spin">
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M16 16V4.5A11.5 11.5 0 0 1 26 10.2Z" fill="currentColor" opacity="0.22"/>
+          <line x1="16" y1="16" x2="16" y2="4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+      </div>`;
+  }
+
+  function decodeElementText(el, key, target) {
+    if (!el) return;
+    const prev = cs.lastDecoded[key];
+    cs.lastDecoded[key] = target;
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce || !prev || prev === target) {
+      if (el.textContent !== target) el.textContent = target;
+      return;
+    }
+    const start = performance.now();
+    const duration = 200;
+    const step = (now) => {
+      if (!el.isConnected) return;
+      const p = Math.min(1, (now - start) / duration);
+      const reveal = Math.floor(p * target.length);
+      let out = "";
+      for (let i = 0; i < target.length; i++) {
+        const ch = target[i];
+        if (i < reveal || ch === " " || ch === "·") out += ch;
+        else out += DECODE_GLYPHS[(i + Math.floor(now / 32)) % DECODE_GLYPHS.length];
+      }
+      el.textContent = out;
+      if (p < 1) requestAnimationFrame(step);
+      else el.textContent = target;
+    };
+    requestAnimationFrame(step);
+  }
+
+  function alertPriorityScore(al) {
+    const av = (al.auditoria_pdf?.avaliacoes && al.auditoria_pdf.avaliacoes[0]) || {};
+    if (al.remetente_categoria === "controle_interno") return 300;
+    if (av.ne_divergente) return 220;
+    if (al.alerta_sem_email) return 140;
+    return 60;
   }
 
   function getActiveAlerts() {
@@ -154,9 +472,96 @@
     const rawList = Array.isArray(scanJob.preview_summary.pendencias_acao) && scanJob.preview_summary.pendencias_acao.length
       ? scanJob.preview_summary.pendencias_acao
       : (scanJob.preview_summary.alertas || []);
+    const seenDoc = new Set();
     return rawList
+      .filter((al) => {
+        const docId = String(al?.doc_id || "");
+        if (!docId || seenDoc.has(docId)) return false;
+        seenDoc.add(docId);
+        return !dispatchedAfter.has(docId);
+      })
       .map((al) => ({ key: `${scanJob.id}:${al.doc_id}`, job: scanJob, alert: al }))
-      .filter((x) => !cs.dismissed.has(x.key) && !dispatchedAfter.has(String(x.alert.doc_id || "")));
+      .filter((x) => !cs.dismissed.has(x.key))
+      .sort((a, b) => {
+        const diff = alertPriorityScore(b.alert) - alertPriorityScore(a.alert);
+        if (diff !== 0) return diff;
+        return parseDateLoose(a.alert.data_etapa_anterior) - parseDateLoose(b.alert.data_etapa_anterior);
+      });
+  }
+
+  function getWaitingJobs() {
+    const seen = new Set();
+    const list = [];
+    cs.jobs.filter((j) => j.status === "awaiting_approval").forEach((j) => {
+      const sig = j.action === "dispatch"
+        ? `dispatch:${j.params?.doc_id || j.id}`
+        : `${j.plugin}:${j.action}:${j.params?.rotina || "todas"}:${!!j.params?.all_flows}`;
+      if (seen.has(sig)) return;
+      seen.add(sig);
+      list.push(j);
+    });
+    return list.sort((a, b) => {
+      const aRecentDispatch = a.action === "dispatch" && (Date.now() - new Date(a.created_at).getTime()) < 300000 ? 1 : 0;
+      const bRecentDispatch = b.action === "dispatch" && (Date.now() - new Date(b.created_at).getTime()) < 300000 ? 1 : 0;
+      if (aRecentDispatch !== bRecentDispatch) return bRecentDispatch - aRecentDispatch;
+      const ta = a.expires_at ? new Date(a.expires_at).getTime() : Number.MAX_SAFE_INTEGER;
+      const tb = b.expires_at ? new Date(b.expires_at).getTime() : Number.MAX_SAFE_INTEGER;
+      return ta - tb;
+    });
+  }
+
+  function getSortedInbox() {
+    const rank = { P1: 1, P2: 2, P3: 3 };
+    return [...(cs.inbox || [])].sort((a, b) => {
+      const r = (rank[a.priority] || 4) - (rank[b.priority] || 4);
+      if (r !== 0) return r;
+      return parseDateLoose(a.due_date || a.received_at) - parseDateLoose(b.due_date || b.received_at);
+    });
+  }
+
+  function notifyJobTransitions(jobs) {
+    const firstSnap = Object.keys(cs.knownJobStates).length === 0;
+    jobs.slice(0, 12).forEach((j) => {
+      const prev = cs.knownJobStates[j.id];
+      cs.knownJobStates[j.id] = j.status;
+      if (firstSnap || !prev || prev === j.status) return;
+      if (j.status === "awaiting_approval") {
+        const cnt = dedupeItems(j.preview_items || []).length;
+        pushToast({
+          group: "subprocess_ready",
+          level: "warn",
+          count: Math.max(1, cnt),
+          title: j.action === "dispatch" ? `Encaminhamento pronto · Doc ${j.params?.doc_id || ""}` : `${cnt} subprocesso(s) pronto(s) para envio`,
+          detail: "Revise e confirme na Caixa da Cabine.",
+          actionLabel: "Abrir",
+          onAction: () => { cs.view = "inbox"; rerender(); },
+        });
+      } else if (j.status === "completed" && j.mode === "execute") {
+        const cnt = dedupeItems(j.result_items || []).length || 1;
+        pushToast({
+          group: "subprocess_sent",
+          level: "ok",
+          count: cnt,
+          title: `${cnt} subprocesso(s) encaminhado(s) no SILOMS`,
+          detail: jobTitle(j),
+          actionLabel: "Resumo",
+          onAction: () => openSheet({ type: "job", data: j }),
+        });
+      } else if (j.status === "failed") {
+        const d = diagnoseError(j.error_message, j);
+        pushToast({
+          group: "job_failed",
+          level: "error",
+          title: d?.title || "Operação não concluída",
+          detail: d?.text || jobTitle(j),
+          actionLabel: d?.primary?.id === "siloms_auth" ? "Login" : "Ver",
+          onAction: () => {
+            if (d?.primary?.id === "siloms_auth") enqueueJob("siloms", "auth", "read_only", {});
+            else openSheet({ type: "job", data: j });
+          },
+        });
+      }
+    });
   }
 
   function dismissAlert(key) {
@@ -226,6 +631,7 @@
         if (item) { closeCmd(); item.run(); }
       };
     }
+    ensureToastStack();
   }
 
   function cmdItems() {
@@ -275,6 +681,24 @@
     renderSheet();
   }
   function closeSheet() { cs.sheet = null; const bg = document.getElementById("ck-sheet-bg"); if (bg) bg.classList.remove("open"); }
+
+  function runDiagAction(actionId, job = null) {
+    if (actionId === "siloms_auth") return enqueueJob("siloms", "auth", "read_only", {});
+    if (actionId === "ping") return enqueueJob("system", "ping", "read_only", {});
+    if (actionId === "station") return openSheet({ type: "station" });
+    if (actionId === "open_job" && job) return openSheet({ type: "job", data: job });
+    if (actionId === "copy_error" && job?.error_message) return copyText(String(job.error_message), "Diagnóstico copiado");
+    if (actionId === "retry_job" && job) {
+      const mode = job.mode === "execute" ? "dry_run" : (job.mode || "dry_run");
+      return enqueueJob(job.plugin, job.action, mode, job.params || {});
+    }
+    if (actionId === "verify") {
+      const p = { rotina: cs.form.rotina, all_flows: cs.form.allFlows, headless: cs.form.headless };
+      if (cs.form.limit) p.limit = Number(cs.form.limit);
+      if (cs.form.despacho.trim()) p.despacho = cs.form.despacho.trim();
+      return enqueueJob("siloms", "run", "dry_run", p);
+    }
+  }
 
   function renderAlertSheet(spec) {
     const al = spec.data.alert || {};
@@ -339,11 +763,11 @@
   }
 
   function renderJobSheet(job) {
-    const d = job.error_message ? diagnoseError(job.error_message) : null;
+    const d = job.error_message ? diagnoseError(job.error_message, job) : null;
     const pend = Array.isArray(job.preview_summary?.pendencias_acao) && job.preview_summary.pendencias_acao.length
       ? job.preview_summary.pendencias_acao
       : (job.preview_summary?.alertas || []);
-    const items = job.mode === "execute" ? (job.result_items || []) : (job.preview_items || []);
+    const items = dedupeItems(job.mode === "execute" ? (job.result_items || []) : (job.preview_items || []));
     const jobLogs = cs.logs.filter((l) => l.job_id === job.id).slice(0, 20);
     const active = ["pending", "claimed", "running"].includes(job.status);
 
@@ -356,7 +780,13 @@
         ${active ? `<button type="button" class="ck-btn danger" id="ck-sheet-stop">Parar agora</button>` : ""}
       </div>
 
-      ${d ? `<div class="ck-callout ${d.level === "error" ? "error" : ""}"><strong>${esc(d.title)}</strong><br>${esc(d.text)}</div>` : ""}
+      ${d ? `<div class="ck-callout ${d.level === "error" ? "error" : ""}">
+        <strong>${esc(d.title)}</strong><br>${esc(d.text)}
+        <div class="ck-callout-actions">
+          ${d.primary ? `<button type="button" class="ck-btn primary" data-diag-act="${esc(d.primary.id)}">${esc(d.primary.label)}</button>` : ""}
+          ${d.secondary ? `<button type="button" class="ck-btn" data-diag-act="${esc(d.secondary.id)}">${esc(d.secondary.label)}</button>` : ""}
+        </div>
+      </div>` : ""}
 
       <div class="ck-kv">
         <div class="ck-kv-row"><span class="ck-kv-k">Status</span><span class="ck-kv-v">${esc(stLabel(job.status))}</span></div>
@@ -397,10 +827,11 @@
           </div>
         </div>` : ""}
 
-      ${jobLogs.length ? `
-        <details style="margin-top:4px;">
-          <summary style="font-size:12px;color:var(--text-meta);cursor:pointer;">Registro técnico (${jobLogs.length})</summary>
+      ${(jobLogs.length || job.error_message) ? `
+        <details class="ck-debug-box">
+          <summary>Diagnóstico técnico (debug · ${jobLogs.length} registro${jobLogs.length === 1 ? "" : "s"})</summary>
           <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
+            ${job.error_message ? `<div class="ck-log-line error"><div class="ck-log-meta"><span>ERRO BRUTO</span></div><div class="ck-log-msg">${esc(job.error_message)}</div></div>` : ""}
             ${jobLogs.map((l) => `<div class="ck-log-line ${esc(l.level)}"><div class="ck-log-meta"><span>${esc((l.plugin || "").toUpperCase())}</span><span class="tabular">${esc(fmtDate(l.created_at))}</span></div><div class="ck-log-msg">${esc(l.message)}</div></div>`).join("")}
           </div>
         </details>` : ""}
@@ -446,10 +877,10 @@
         </div>
       </div>
 
-      <details>
-        <summary style="font-size:12px;color:var(--text-meta);cursor:pointer;">Registros técnicos recentes (${cs.logs.length})</summary>
+      <details class="ck-debug-box">
+        <summary>Diagnóstico técnico (debug · ${cs.logs.length} registros)</summary>
         <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
-          ${cs.logs.slice(0, 25).map((l) => `<div class="ck-log-line ${esc(l.level)}"><div class="ck-log-meta"><span>${esc((l.plugin || "estação").toUpperCase())}</span><span class="tabular">${esc(fmtDate(l.created_at))}</span></div><div class="ck-log-msg">${esc(l.message)}</div></div>`).join("") || `<div class="ck-empty" style="padding:14px;">Sem logs.</div>`}
+          ${cs.logs.slice(0, 25).map((l) => `<div class="ck-log-line ${esc(l.level)}"><div class="ck-log-meta"><span>${esc((l.plugin || "estação").toUpperCase())}</span><span class="tabular">${esc(fmtDate(l.created_at))}</span></div><div class="ck-log-msg">${esc(l.message)}</div></div>`).join("") || `<div class="ck-empty" style="padding:14px;">Sem registros.</div>`}
         </div>
       </details>
     `;
@@ -507,6 +938,14 @@
       bodyEl.innerHTML = renderJobSheet(cs.sheet.data);
       const stopBtn = bodyEl.querySelector("#ck-sheet-stop");
       if (stopBtn) stopBtn.onclick = () => { cancelJob(cs.sheet.data.id); closeSheet(); };
+      bodyEl.querySelectorAll("[data-diag-act]").forEach((btn) => {
+        btn.onclick = () => {
+          const act = btn.dataset.diagAct;
+          const job = cs.sheet.data;
+          if (act !== "copy_error") closeSheet();
+          runDiagAction(act, job);
+        };
+      });
       bodyEl.querySelectorAll("[data-open-job-alert]").forEach((el) => {
         el.onclick = () => {
           const list = cs.sheet.data.preview_summary?.pendencias_acao?.length
@@ -552,7 +991,6 @@
   let _refreshInFlight = null;
   let _refreshDebounceTimer = null;
   let _lastRefreshAt = 0;
-  let _lastRenderHtml = "";
 
   function hydrateCockpitCache() {
     try {
@@ -564,9 +1002,10 @@
       if (Array.isArray(snap.jobs)) cs.jobs = snap.jobs;
       if (Array.isArray(snap.logs)) cs.logs = snap.logs;
       if (Array.isArray(snap.inbox)) cs.inbox = snap.inbox;
+      cs.loadedOnce = true;
       cs.jobs.forEach((job) => {
         if (job.status === "awaiting_approval" && Array.isArray(job.preview_items) && !cs.selectedIdsByJob[job.id]) {
-          cs.selectedIdsByJob[job.id] = new Set(job.preview_items.map((x) => String(x.doc_id || x.nr_documento || "")).filter(Boolean));
+          cs.selectedIdsByJob[job.id] = new Set(dedupeItems(job.preview_items).map((x) => String(x.doc_id || x.nr_documento || "")).filter(Boolean));
         }
       });
       return true;
@@ -622,19 +1061,21 @@
         if (!j.error) cs.jobs = j.data || [];
         if (!l.error) cs.logs = l.data || [];
         if (!i.error) cs.inbox = i.data || [];
+        cs.loadedOnce = true;
+        notifyJobTransitions(cs.jobs);
         cs.jobs.forEach((job) => {
           if (job.status === "awaiting_approval" && Array.isArray(job.preview_items) && !cs.selectedIdsByJob[job.id]) {
-            cs.selectedIdsByJob[job.id] = new Set(job.preview_items.map((x) => String(x.doc_id || x.nr_documento || "")).filter(Boolean));
+            cs.selectedIdsByJob[job.id] = new Set(dedupeItems(job.preview_items).map((x) => String(x.doc_id || x.nr_documento || "")).filter(Boolean));
           }
         });
         _lastRefreshAt = Date.now();
         persistCockpitCache();
         updateTabDot();
-        // Evita sobrescrever textarea enquanto o oficial está editando despacho
         if (cs.sheet && cs.sheet.type !== "alert") renderSheet();
         rerender();
         if (!silent) toast("Atualizado");
       } catch (err) {
+        cs.loadedOnce = true;
         if (!silent) toast("Não foi possível atualizar");
         console.error("[cockpit]", err);
       } finally {
@@ -644,18 +1085,109 @@
     return _refreshInFlight;
   }
 
+  function syncMissionTimer() {
+    const hasActive = cs.jobs.some((j) => ["pending", "claimed", "running"].includes(j.status));
+    if (hasActive && host().ui?.tab === "cockpit") {
+      if (!cs.missionTimer) {
+        cs.missionTimer = setInterval(() => {
+          if (host().ui?.tab !== "cockpit") { clearInterval(cs.missionTimer); cs.missionTimer = null; return; }
+          patchActiveMissionBanner();
+        }, 900);
+      }
+    } else if (cs.missionTimer) {
+      clearInterval(cs.missionTimer);
+      cs.missionTimer = null;
+    }
+  }
+
+  function patchActiveMissionBanner() {
+    const active = cs.jobs.find((j) => ["pending", "claimed", "running"].includes(j.status));
+    const banner = document.getElementById("ck-mission-banner");
+    if (!active || !banner || banner.dataset.jobId !== String(active.id)) return false;
+
+    const jobLogs = cs.logs.filter((l) => l.job_id === active.id);
+    const m = getMissionModel(active, jobLogs);
+
+    const iconEl = banner.querySelector("[data-m-icon]");
+    if (iconEl && iconEl.dataset.stage !== m.stageKey) {
+      iconEl.dataset.stage = m.stageKey;
+      iconEl.innerHTML = stageIconHtml(m.stageKey);
+    }
+
+    const titleEl = banner.querySelector("[data-m-title]");
+    if (titleEl && titleEl.dataset.val !== m.title) {
+      titleEl.dataset.val = m.title;
+      decodeElementText(titleEl, "mission-title", m.title);
+    }
+
+    const subEl = banner.querySelector("[data-m-sub]");
+    if (subEl && subEl.textContent !== m.subtitle) subEl.textContent = m.subtitle;
+
+    const fillEl = banner.querySelector("[data-m-fill]");
+    if (fillEl) fillEl.style.transform = `scaleX(${Math.max(0.05, Math.min(1, m.pct / 100))}) translateZ(0)`;
+
+    const pctEl = banner.querySelector("[data-m-pct]");
+    if (pctEl) pctEl.textContent = `${m.pct}%`;
+
+    const footEl = banner.querySelector("[data-m-foot]");
+    if (footEl) footEl.textContent = m.elapsed;
+
+    banner.querySelectorAll("[data-m-step]").forEach((el) => {
+      const idx = Number(el.dataset.mStep);
+      el.classList.toggle("done", idx < m.stepIdx);
+      el.classList.toggle("active", idx === m.stepIdx);
+    });
+    return true;
+  }
+
   function rerender() {
-    if (host().ui?.tab !== "cockpit") return;
+    if (host().ui?.tab !== "cockpit") { syncMissionTimer(); return; }
     const c = document.getElementById("app-content");
     if (!c) return;
-    const html = render();
-    if (html === _lastRenderHtml && c.querySelector("#ck-root")) return;
-    _lastRenderHtml = html;
-    const s = c.querySelector(".scroll-view"), top = s ? s.scrollTop : 0;
-    c.innerHTML = `<div class="scroll-view"><div class="view-inner">${html}</div></div>`;
-    afterRender();
-    const s2 = c.querySelector(".scroll-view");
-    if (s2 && top > 0) s2.scrollTop = top;
+    let root = c.querySelector("#ck-root");
+    if (!root) {
+      cs.slotCache = { topbar: "", banner: "", toolbar: "", body: "" };
+      c.innerHTML = `<div class="scroll-view"><div class="view-inner">${render()}</div></div>`;
+      afterRender();
+      return;
+    }
+
+    const parts = buildViewParts();
+
+    const topEl = root.querySelector("#ck-slot-topbar");
+    if (topEl && parts.topbar !== cs.slotCache.topbar) {
+      cs.slotCache.topbar = parts.topbar;
+      topEl.innerHTML = parts.topbar;
+      const pillLabel = topEl.querySelector("[data-station-label]");
+      if (pillLabel) decodeElementText(pillLabel, "station-label", parts.stationLabel);
+    }
+
+    const banEl = root.querySelector("#ck-slot-banner");
+    if (banEl) {
+      const active = cs.jobs.find((j) => ["pending", "claimed", "running"].includes(j.status));
+      const existingMission = banEl.querySelector("#ck-mission-banner");
+      if (active && existingMission && existingMission.dataset.jobId === String(active.id)) {
+        patchActiveMissionBanner();
+      } else if (parts.banner !== cs.slotCache.banner) {
+        cs.slotCache.banner = parts.banner;
+        banEl.innerHTML = parts.banner;
+      }
+    }
+
+    const toolEl = root.querySelector("#ck-slot-toolbar");
+    if (toolEl && parts.toolbar !== cs.slotCache.toolbar) {
+      cs.slotCache.toolbar = parts.toolbar;
+      toolEl.innerHTML = parts.toolbar;
+      bindScopeSelect(root);
+    }
+
+    const bodyEl = root.querySelector("#ck-slot-body");
+    if (bodyEl && parts.body !== cs.slotCache.body) {
+      cs.slotCache.body = parts.body;
+      bodyEl.innerHTML = parts.body;
+    }
+
+    syncMissionTimer();
   }
 
   function subscribe() {
@@ -677,10 +1209,11 @@
     try {
       const { error } = await sb().from("cockpit_jobs").insert({ created_by: cs.userId, plugin, action, mode, params: params || {} });
       if (error) throw error;
-      toast("Solicitação enviada à estação da base");
+      pushToast({ group: "enqueue", title: "Solicitação enviada à estação", detail: "Acompanhe o progresso na barra acima.", level: "info", ttl: 3200 });
       await refresh(true);
-    } catch (err) { toast(`Erro: ${err.message || err}`); }
-    finally { cs.busy = false; }
+    } catch (err) {
+      pushToast({ group: "enqueue_err", title: "Não foi possível enviar o comando", detail: String(err.message || err), level: "error" });
+    } finally { cs.busy = false; }
   }
 
   async function approveJob(jobId) {
@@ -692,10 +1225,11 @@
     try {
       const { error } = await sb().rpc("cockpit_approve_and_enqueue_execute", { p_dry_run_job_id: jobId, p_selected_ids: selected });
       if (error) throw error;
-      toast(`Encaminhando ${selected.length} processo(s) no SILOMS…`);
+      pushToast({ group: "subprocess_dispatching", count: selected.length, title: `Encaminhando ${selected.length} processo(s) no SILOMS`, detail: "Acompanhe o progresso na barra superior.", level: "info" });
       await refresh(true);
-    } catch (err) { toast(`Erro ao aprovar: ${err.message || err}`); }
-    finally { cs.busy = false; }
+    } catch (err) {
+      pushToast({ group: "approve_err", title: "Erro ao aprovar envio", detail: String(err.message || err), level: "error" });
+    } finally { cs.busy = false; }
   }
 
   async function cancelJob(jobId) {
@@ -704,88 +1238,144 @@
     try {
       const { error } = await sb().rpc("cockpit_cancel_job", { p_job_id: jobId });
       if (error) throw error;
-      toast("Solicitação de parada enviada");
+      pushToast({ group: "stop_job", title: "Parada solicitada", detail: "A estação interromperá a operação atual.", level: "warn" });
       await refresh(true);
-    } catch (err) { toast(`Não foi possível parar: ${err.message || err}`); }
-    finally { cs.busy = false; }
+    } catch (err) {
+      pushToast({ group: "stop_err", title: "Não foi possível parar", detail: String(err.message || err), level: "error" });
+    } finally { cs.busy = false; }
+  }
+
+  function renderSkeletonView() {
+    return `<div class="ck-list">
+      ${[1, 2, 3].map(() => `<div class="ck-skel-card">
+        <div class="ck-skel ck-skel-dot"></div>
+        <div class="ck-skel-lines">
+          <div class="ck-skel ck-skel-line w-60"></div>
+          <div class="ck-skel ck-skel-line w-85"></div>
+          <div class="ck-skel ck-skel-line w-40"></div>
+        </div>
+      </div>`).join("")}
+    </div>`;
   }
 
   function renderBanner(st) {
     const active = cs.jobs.find((j) => ["pending", "claimed", "running"].includes(j.status));
     if (active) {
-      return `<div class="ck-banner">
-        <div class="ck-banner-text">
-          <strong>${esc(jobTitle(active))} em andamento…</strong>
-          A estação da base está operando no SILOMS. Você pode interromper a qualquer momento.
+      const jobLogs = cs.logs.filter((l) => l.job_id === active.id);
+      const m = getMissionModel(active, jobLogs);
+      return `<div class="ck-banner mission" id="ck-mission-banner" data-job-id="${esc(active.id)}">
+        <div class="ck-mission-head">
+          <div class="ck-mission-lead">
+            <div class="ck-stage-icon" data-m-icon data-stage="${esc(m.stageKey)}">${stageIconHtml(m.stageKey)}</div>
+            <div class="ck-mission-titles">
+              <div class="ck-mission-title" data-m-title data-val="${esc(m.title)}">${esc(m.title)}</div>
+              <div class="ck-mission-sub" data-m-sub>${esc(m.subtitle)}</div>
+            </div>
+          </div>
+          <div class="ck-banner-actions">
+            <button type="button" class="ck-btn" data-open-job="${esc(active.id)}">Detalhes</button>
+            <button type="button" class="ck-btn danger" data-ck-cancel="${esc(active.id)}">Parar</button>
+          </div>
         </div>
-        <button type="button" class="ck-btn danger" data-ck-cancel="${esc(active.id)}">Parar</button>
+        <div class="ck-progress-wrap">
+          <div class="ck-progress-row">
+            <div class="ck-progress-track">
+              <div class="ck-progress-fill" data-m-fill style="transform:scaleX(${Math.max(0.05, m.pct / 100)}) translateZ(0);"></div>
+              <div class="ck-progress-sheen"></div>
+            </div>
+            <span class="ck-progress-pct" data-m-pct>${m.pct}%</span>
+          </div>
+          <div class="ck-steps">
+            <div class="ck-step-list">
+              ${m.steps.map((s, idx) => `<span class="ck-step ${idx < m.stepIdx ? "done" : (idx === m.stepIdx ? "active" : "")}" data-m-step="${idx}"><span class="ck-step-dot"></span>${esc(s)}</span>`).join("")}
+            </div>
+            <span class="ck-mission-foot" data-m-foot>${esc(m.elapsed)}</span>
+          </div>
+        </div>
       </div>`;
     }
     if (st.code === "offline") {
-      return `<div class="ck-banner error"><div class="ck-banner-text"><strong>Estação da base sem sinal</strong>O iMac não responde há mais de 2 minutos. Verifique se está ligado na INTRAER.</div><button type="button" class="ck-btn" data-ck-act="station">Ver estação</button></div>`;
+      return `<div class="ck-banner error">
+        <div class="ck-banner-text"><strong>Estação da base sem sinal</strong>O iMac não responde há mais de 2 minutos. Verifique se está ligado na INTRAER.</div>
+        <div class="ck-banner-actions">
+          <button type="button" class="ck-btn" data-ck-act="ping">Testar conexão</button>
+          <button type="button" class="ck-btn" data-ck-act="station">Ver estação</button>
+        </div>
+      </div>`;
     }
     const latest = cs.jobs[0];
     if (latest && latest.status === "failed" && latest.error_message) {
-      const d = diagnoseError(latest.error_message);
+      const d = diagnoseError(latest.error_message, latest);
       if (d) {
-        return `<div class="ck-banner ${d.level === "error" ? "error" : ""}"><div class="ck-banner-text"><strong>${esc(d.title)}</strong>${esc(d.text)}</div>${d.action === "siloms_auth" ? `<button type="button" class="ck-btn primary" data-ck-act="siloms_auth">Abrir login no iMac</button>` : `<button type="button" class="ck-btn" data-open-job="${esc(latest.id)}">Ver detalhes</button>`}</div>`;
+        return `<div class="ck-banner ${d.level === "error" ? "error" : ""}">
+          <div class="ck-banner-text"><strong>${esc(d.title)}</strong>${esc(d.text)}</div>
+          <div class="ck-banner-actions">
+            ${d.primary ? `<button type="button" class="ck-btn primary" data-banner-diag="${esc(d.primary.id)}" data-banner-job="${esc(latest.id)}">${esc(d.primary.label)}</button>` : ""}
+            ${d.secondary ? `<button type="button" class="ck-btn" data-banner-diag="${esc(d.secondary.id)}" data-banner-job="${esc(latest.id)}">${esc(d.secondary.label)}</button>` : `<button type="button" class="ck-btn" data-open-job="${esc(latest.id)}">Ver detalhes</button>`}
+          </div>
+        </div>`;
       }
     }
     return "";
   }
 
-  function renderInboxView(waiting, activeAlerts) {
-    const blocks = [];
-
-    // 1. Lotes ou despachos saneadores aguardando aprovação
-    waiting.forEach((job) => {
-      const items = Array.isArray(job.preview_items) ? job.preview_items : [];
-      const sel = cs.selectedIdsByJob[job.id] || new Set();
-      const mins = minsLeft(job.expires_at);
-      const isDispatch = job.action === "dispatch";
-      blocks.push(`
-        <section class="ck-group">
-          <div class="ck-group-head">
-            <span class="ck-group-label">${isDispatch ? "Encaminhamento pronto para confirmar" : `Prontos para encaminhar (${items.length})`}</span>
-            ${items.length > 1 ? `<div style="display:flex;gap:6px;">
-              <button type="button" class="ck-btn quiet" data-ck-toggle="${esc(job.id)}" data-mode="all">Todos</button>
-              <button type="button" class="ck-btn quiet" data-ck-toggle="${esc(job.id)}" data-mode="none">Nenhum</button>
-            </div>` : ""}
-          </div>
-          <div class="ck-list">
-            ${items.map((it) => {
-              const id = String(it.doc_id || it.nr_documento || "");
-              const checked = sel.has(id);
-              const destLabel = it.destino_perfil === "CONTRATOS" ? "Célula / Subseção de Contratos" : (it.destino_perfil || it.proxima_etapa || it.etapa_atual || "");
-              return `<label class="ck-mail-row ${checked ? "checked-row" : ""}">
-                <input type="checkbox" data-ck-job="${esc(job.id)}" data-ck-id="${esc(id)}" ${checked ? "checked" : ""} style="margin-top:4px;accent-color:var(--accent);width:15px;height:15px;flex-shrink:0;" />
-                <div class="ck-mail-body">
-                  <div class="ck-mail-top">
-                    <span class="ck-mail-sender">${esc(cleanTitle(it.nome || it.assunto || id))}</span>
-                    <span class="ck-mail-time tabular">${esc(it.doc_id || "")}</span>
-                  </div>
-                  <div class="ck-mail-subject">${isDispatch ? `Destino: ${esc(destLabel)}` : (it.assunto ? esc(cleanTitle(it.assunto)) : "Auditado e pronto para envio")}</div>
-                  <div class="ck-mail-preview">${it.despacho || it.despacho_sugerido ? `“${esc(it.despacho || it.despacho_sugerido)}”` : `${esc(it.etapa_anterior || "")} → ${esc(destLabel)}`}</div>
-                  <div class="ck-mail-tags">
-                    ${it.pag ? `<span class="ck-tag tabular">PAG ${esc(it.pag)}</span>` : ""}
-                    ${it.precisa_inserir_etapa ? `<span class="ck-tag warn">Inserirá etapa no fluxo</span>` : ""}
-                    ${!isDispatch && it.rotina ? `<span class="ck-tag ok">${esc(it.rotina === "autuacao_pos_remessa" ? "Autuação ACI-2" : (it.rotina === "remessa_fiscal" ? "Remessa inicial" : it.rotina))}</span>` : ""}
-                  </div>
+  function renderWaitingSection(job) {
+    const items = dedupeItems(Array.isArray(job.preview_items) ? job.preview_items : []);
+    const sel = cs.selectedIdsByJob[job.id] || new Set();
+    const mins = minsLeft(job.expires_at);
+    const isDispatch = job.action === "dispatch";
+    return `
+      <section class="ck-group">
+        <div class="ck-group-head">
+          <span class="ck-group-label">${isDispatch ? "Encaminhamento pronto para confirmar" : `Prontos para encaminhar (${items.length})`}</span>
+          ${items.length > 1 ? `<div style="display:flex;gap:6px;">
+            <button type="button" class="ck-btn quiet" data-ck-toggle="${esc(job.id)}" data-mode="all">Todos</button>
+            <button type="button" class="ck-btn quiet" data-ck-toggle="${esc(job.id)}" data-mode="none">Nenhum</button>
+          </div>` : ""}
+        </div>
+        <div class="ck-list">
+          ${items.map((it) => {
+            const id = String(it.doc_id || it.nr_documento || "");
+            const checked = sel.has(id);
+            const destLabel = it.destino_perfil === "CONTRATOS" ? "Célula / Subseção de Contratos" : (it.destino_perfil || it.proxima_etapa || it.etapa_atual || "");
+            return `<label class="ck-mail-row ${checked ? "checked-row" : ""}">
+              <input type="checkbox" data-ck-job="${esc(job.id)}" data-ck-id="${esc(id)}" ${checked ? "checked" : ""} style="margin-top:4px;accent-color:var(--accent);width:15px;height:15px;flex-shrink:0;" />
+              <div class="ck-mail-body">
+                <div class="ck-mail-top">
+                  <span class="ck-mail-sender">${esc(cleanTitle(it.nome || it.assunto || id))}</span>
+                  <span class="ck-mail-time tabular">${esc(it.doc_id || "")}</span>
                 </div>
-              </label>`;
-            }).join("")}
-            <div class="ck-batch-bar">
-              <span style="font-size:12px;color:var(--text-meta);" class="tabular">${sel.size} selecionado(s)${mins !== null ? ` · válido por ${mins} min` : ""}</span>
-              <div style="display:flex;gap:8px;">
-                <button type="button" class="ck-btn danger" data-ck-cancel="${esc(job.id)}">Descartar</button>
-                <button type="button" class="ck-btn primary" data-ck-approve="${esc(job.id)}">Confirmar envio (${sel.size})</button>
+                <div class="ck-mail-subject">${isDispatch ? `Destino: ${esc(destLabel)}` : (it.assunto ? esc(cleanTitle(it.assunto)) : "Auditado e pronto para envio")}</div>
+                <div class="ck-mail-preview">${it.despacho || it.despacho_sugerido ? `“${esc(it.despacho || it.despacho_sugerido)}”` : `${esc(it.etapa_anterior || "")} → ${esc(destLabel)}`}</div>
+                <div class="ck-mail-tags">
+                  ${it.pag ? `<span class="ck-tag tabular">PAG ${esc(it.pag)}</span>` : ""}
+                  ${it.precisa_inserir_etapa ? `<span class="ck-tag warn">Inserirá etapa no fluxo</span>` : ""}
+                  ${!isDispatch && it.rotina ? `<span class="ck-tag ok">${esc(it.rotina === "autuacao_pos_remessa" ? "Autuação ACI-2" : (it.rotina === "remessa_fiscal" ? "Remessa inicial" : it.rotina))}</span>` : ""}
+                </div>
               </div>
+            </label>`;
+          }).join("")}
+          <div class="ck-batch-bar">
+            <span style="font-size:12px;color:var(--text-meta);" class="tabular">${sel.size} selecionado(s)${mins !== null ? ` · válido por ${mins} min` : ""}</span>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="ck-btn danger" data-ck-cancel="${esc(job.id)}">Descartar</button>
+              <button type="button" class="ck-btn primary" data-ck-approve="${esc(job.id)}">Confirmar envio (${sel.size})</button>
             </div>
           </div>
-        </section>`);
-    });
+        </div>
+      </section>`;
+  }
 
-    // 2. Pendências que exigem decisão (erros de e-mail, Controle Interno, retornos)
+  function renderInboxView(waiting, activeAlerts) {
+    if (!cs.loadedOnce && !waiting.length && !activeAlerts.length && !cs.inbox.length) {
+      return renderSkeletonView();
+    }
+    const blocks = [];
+    const recentDispatches = waiting.filter((j) => j.action === "dispatch" && (Date.now() - new Date(j.created_at).getTime()) < 300000);
+    const otherWaiting = waiting.filter((j) => !recentDispatches.includes(j));
+
+    recentDispatches.forEach((job) => blocks.push(renderWaitingSection(job)));
+
     if (activeAlerts.length) {
       blocks.push(`
         <section class="ck-group">
@@ -799,8 +1389,9 @@
               const primary = actions[0] || {};
               const motivo = cleanReasonText(al);
               const isCtrl = al.remetente_categoria === "controle_interno";
+              const isNeDiv = !!(al.auditoria_pdf?.avaliacoes && al.auditoria_pdf.avaliacoes[0]?.ne_divergente);
               return `<div class="ck-mail-row" data-open-alert="${idx}">
-                <span class="ck-unread ${isCtrl ? "error" : "warn"}"></span>
+                <span class="ck-unread ${isCtrl || isNeDiv ? "error" : "warn"}"></span>
                 <div class="ck-mail-body">
                   <div class="ck-mail-top">
                     <span class="ck-mail-sender">${esc(cleanTitle(al.nome || `Subprocesso ${al.doc_id}`))}</span>
@@ -809,7 +1400,7 @@
                   <div class="ck-mail-subject">${esc(primary.titulo || "Ação sugerida")}</div>
                   <div class="ck-mail-preview">${esc(motivo)}</div>
                   <div class="ck-mail-tags">
-                    <span class="ck-tag ${isCtrl ? "error" : "warn"}">${esc(isCtrl ? "Controle Interno" : (al.alerta_sem_email ? "Ajuste de anexo" : "Retorno"))}</span>
+                    <span class="ck-tag ${isCtrl || isNeDiv ? "error" : "warn"}">${esc(isCtrl ? "Controle Interno" : (isNeDiv ? "NE divergente" : (al.alerta_sem_email ? "Ajuste de anexo" : "Retorno")))}</span>
                     ${al.pag ? `<span class="ck-tag tabular">PAG ${esc(al.pag)}</span>` : ""}
                     ${al.etapa_anterior ? `<span class="ck-tag">${esc(al.etapa_anterior)}</span>` : ""}
                   </div>
@@ -821,13 +1412,15 @@
         </section>`);
     }
 
-    // 3. Ofícios & Mensagens (Fase 2 / 4)
-    if (cs.inbox.length) {
+    otherWaiting.forEach((job) => blocks.push(renderWaitingSection(job)));
+
+    const sortedInbox = getSortedInbox();
+    if (sortedInbox.length) {
       blocks.push(`
         <section class="ck-group">
-          <div class="ck-group-head"><span class="ck-group-label">Ofícios &amp; Mensagens (${cs.inbox.length})</span></div>
+          <div class="ck-group-head"><span class="ck-group-label">Ofícios &amp; Mensagens (${sortedInbox.length})</span></div>
           <div class="ck-list">
-            ${cs.inbox.map((it) => `
+            ${sortedInbox.map((it) => `
               <div class="ck-mail-row" style="cursor:default;">
                 <span class="ck-unread ${it.priority === "P1" ? "error" : it.priority === "P2" ? "warn" : ""}"></span>
                 <div class="ck-mail-body">
@@ -859,14 +1452,15 @@
   }
 
   function renderJobsList(list, emptyMsg) {
+    if (!cs.loadedOnce && !list.length) return renderSkeletonView();
     if (!list.length) return `<div class="ck-list"><div class="ck-empty"><div class="ck-empty-title">${esc(emptyMsg)}</div></div></div>`;
     return `<div class="ck-list">${list.map((j) => {
-      const cnt = j.mode === "execute" ? (j.result_items?.length || 0) : (j.preview_items?.length || 0);
+      const cnt = dedupeItems(j.mode === "execute" ? (j.result_items || []) : (j.preview_items || [])).length;
       const pendN = (j.preview_summary?.pendencias_acao?.length || j.preview_summary?.alertas?.length || 0);
       const isRun = ["pending", "claimed", "running"].includes(j.status);
       const dotCls = j.status === "completed" || j.status === "approved" ? "ok" : (j.status === "failed" ? "error" : (j.status === "awaiting_approval" || isRun ? "warn" : "muted"));
       const sub = j.error_message
-        ? (diagnoseError(j.error_message)?.title || j.error_message)
+        ? (diagnoseError(j.error_message, j)?.title || "Não concluído")
         : (cnt || pendN ? `${cnt} processo(s)${pendN ? ` · ${pendN} pendência(s)` : ""}` : stLabel(j.status));
       return `<div class="ck-mail-row" data-open-job="${esc(j.id)}">
         <span class="ck-unread ${dotCls}"></span>
@@ -882,76 +1476,98 @@
     }).join("")}</div>`;
   }
 
-  function render() {
+  function buildViewParts() {
     const st = agentStatus();
-    const waiting = cs.jobs.filter((j) => j.status === "awaiting_approval");
+    const waiting = getWaitingJobs();
     const activeAlerts = getActiveAlerts();
     const inboxBadge = waiting.length + activeAlerts.length + cs.inbox.length;
     const sentJobs = cs.jobs.filter((j) => j.mode === "execute" && j.status === "completed");
     const scopeVal = cs.form.allFlows ? "all_flows" : cs.form.rotina;
 
-    const subtitle = inboxBadge
-      ? `${activeAlerts.length ? `${activeAlerts.length} pendência(s)` : ""}${activeAlerts.length && waiting.length ? " · " : ""}${waiting.length ? `${waiting.length} aguardando confirmação` : ""}` || `${inboxBadge} item(ns) na caixa`
-      : "Tudo em dia · Auditoria automática de anexos ativa";
+    const subtitle = !cs.loadedOnce
+      ? "Sincronizando estação da base…"
+      : (inboxBadge
+        ? `${activeAlerts.length ? `${activeAlerts.length} pendência(s)` : ""}${activeAlerts.length && waiting.length ? " · " : ""}${waiting.length ? `${waiting.length} aguardando confirmação` : ""}` || `${inboxBadge} item(ns) na caixa`
+        : "Tudo em dia · Auditoria automática de anexos ativa");
 
-    return `<div class="ck-wrap" id="ck-root">
-      <div class="ck-topbar">
-        <div>
-          <h2 class="ck-title">Cabine</h2>
-          <div class="ck-sub">${esc(subtitle)}</div>
-        </div>
-        <div class="ck-top-right">
-          <button type="button" class="ck-station-pill" data-ck-act="station" title="Status da estação e preferências">
-            <span class="ck-dot ${esc(st.code)}"></span>
-            <span>${esc(st.label)}</span>
-          </button>
-          <button type="button" class="ck-btn icon-only" data-ck-act="cmd" title="Atalhos (⌘K)">⌘</button>
-        </div>
+    const topbar = `<div class="ck-topbar">
+      <div>
+        <h2 class="ck-title">Cabine</h2>
+        <div class="ck-sub">${esc(subtitle)}</div>
       </div>
-
-      ${renderBanner(st)}
-
-      <div class="ck-toolbar">
-        <div class="ck-seg">
-          <button type="button" class="ck-seg-btn ${cs.view === "inbox" ? "active" : ""}" data-ck-view="inbox">Caixa${inboxBadge ? `<span class="ck-seg-count tabular">${inboxBadge}</span>` : ""}</button>
-          <button type="button" class="ck-seg-btn ${cs.view === "sent" ? "active" : ""}" data-ck-view="sent">Enviados</button>
-          <button type="button" class="ck-seg-btn ${cs.view === "history" ? "active" : ""}" data-ck-view="history">Atividade</button>
-        </div>
-        <div class="ck-action-bar">
-          <select id="ck-scope" class="ck-select-quiet" aria-label="Escopo da verificação">
-            <option value="todas" ${scopeVal === "todas" ? "selected" : ""}>Empenhos</option>
-            <option value="remessa" ${scopeVal === "remessa" ? "selected" : ""}>Remessa</option>
-            <option value="autuacao" ${scopeVal === "autuacao" ? "selected" : ""}>Autuação</option>
-            <option value="all_flows" ${scopeVal === "all_flows" ? "selected" : ""}>Todos os fluxos</option>
-          </select>
-          <button type="button" class="ck-btn primary" data-ck-act="verify">Verificar SILOMS</button>
-        </div>
+      <div class="ck-top-right">
+        <button type="button" class="ck-station-pill" data-ck-act="station" title="Status da estação e preferências">
+          <span class="ck-dot ${esc(st.code)}"></span>
+          <span data-station-label>${esc(st.label)}</span>
+        </button>
+        <button type="button" class="ck-btn icon-only" data-ck-act="cmd" title="Atalhos (⌘K)">⌘</button>
       </div>
-
-      ${cs.view === "inbox"
-        ? renderInboxView(waiting, activeAlerts)
-        : cs.view === "sent"
-          ? renderJobsList(sentJobs, "Nenhum envio registrado ainda.")
-          : renderJobsList(cs.jobs.slice(0, 15), "Nenhuma atividade recente.")}
     </div>`;
+
+    const banner = renderBanner(st);
+
+    const toolbar = `<div class="ck-toolbar">
+      <div class="ck-seg">
+        <button type="button" class="ck-seg-btn ${cs.view === "inbox" ? "active" : ""}" data-ck-view="inbox">Caixa${inboxBadge ? `<span class="ck-seg-count tabular">${inboxBadge}</span>` : ""}</button>
+        <button type="button" class="ck-seg-btn ${cs.view === "sent" ? "active" : ""}" data-ck-view="sent">Enviados</button>
+        <button type="button" class="ck-seg-btn ${cs.view === "history" ? "active" : ""}" data-ck-view="history">Atividade</button>
+      </div>
+      <div class="ck-action-bar">
+        <select id="ck-scope" class="ck-select-quiet" aria-label="Escopo da verificação">
+          <option value="todas" ${scopeVal === "todas" ? "selected" : ""}>Empenhos</option>
+          <option value="remessa" ${scopeVal === "remessa" ? "selected" : ""}>Remessa</option>
+          <option value="autuacao" ${scopeVal === "autuacao" ? "selected" : ""}>Autuação</option>
+          <option value="all_flows" ${scopeVal === "all_flows" ? "selected" : ""}>Todos os fluxos</option>
+        </select>
+        <button type="button" class="ck-btn primary" data-ck-act="verify">Verificar SILOMS</button>
+      </div>
+    </div>`;
+
+    const body = cs.view === "inbox"
+      ? renderInboxView(waiting, activeAlerts)
+      : cs.view === "sent"
+        ? renderJobsList(sentJobs, "Nenhum envio registrado ainda.")
+        : renderJobsList(cs.jobs.slice(0, 15), "Nenhuma atividade recente.");
+
+    return { topbar, banner, toolbar, body, stationLabel: st.label };
+  }
+
+  function render() {
+    const parts = buildViewParts();
+    cs.slotCache = { topbar: parts.topbar, banner: parts.banner, toolbar: parts.toolbar, body: parts.body };
+    return `<div class="ck-wrap" id="ck-root">
+      <div id="ck-slot-topbar">${parts.topbar}</div>
+      <div id="ck-slot-banner">${parts.banner}</div>
+      <div id="ck-slot-toolbar">${parts.toolbar}</div>
+      <div id="ck-slot-body">${parts.body}</div>
+    </div>`;
+  }
+
+  function bindScopeSelect(root) {
+    const sc = root.querySelector("#ck-scope");
+    if (!sc) return;
+    sc.onchange = () => {
+      if (sc.value === "all_flows") { cs.form.rotina = "todas"; cs.form.allFlows = true; }
+      else { cs.form.rotina = sc.value; cs.form.allFlows = false; }
+    };
   }
 
   function afterRender() {
     const root = document.getElementById("ck-root");
     if (!root) return;
-    const sc = root.querySelector("#ck-scope");
-    if (sc) {
-      sc.onchange = () => {
-        if (sc.value === "all_flows") { cs.form.rotina = "todas"; cs.form.allFlows = true; }
-        else { cs.form.rotina = sc.value; cs.form.allFlows = false; }
-      };
-    }
-
-    const activeAlerts = getActiveAlerts();
+    bindScopeSelect(root);
+    syncMissionTimer();
 
     root.onclick = (e) => {
       const cn = e.target.closest("[data-ck-cancel]");
       if (cn) { e.stopPropagation(); return cancelJob(cn.dataset.ckCancel); }
+
+      const bd = e.target.closest("[data-banner-diag]");
+      if (bd) {
+        e.stopPropagation();
+        const job = cs.jobs.find((x) => x.id === bd.dataset.bannerJob) || null;
+        return runDiagAction(bd.dataset.bannerDiag, job);
+      }
 
       const vw = e.target.closest("[data-ck-view]");
       if (vw) { cs.view = vw.dataset.ckView; return rerender(); }
@@ -961,6 +1577,7 @@
         const k = act.dataset.ckAct;
         if (k === "station") return openSheet({ type: "station" });
         if (k === "cmd") return openCmd();
+        if (k === "ping") return enqueueJob("system", "ping", "read_only", {});
         if (k === "siloms_auth") return enqueueJob("siloms", "auth", "read_only", {});
         if (k === "verify") {
           const p = { rotina: cs.form.rotina, all_flows: cs.form.allFlows, headless: cs.form.headless };
@@ -972,6 +1589,7 @@
 
       const alRow = e.target.closest("[data-open-alert]");
       if (alRow) {
+        const activeAlerts = getActiveAlerts();
         const item = activeAlerts[Number(alRow.dataset.openAlert)];
         if (item) openSheet({ type: "alert", data: item });
         return;
@@ -992,7 +1610,7 @@
         const jid = tg.dataset.ckToggle, job = cs.jobs.find((x) => x.id === jid);
         if (!job) return;
         cs.selectedIdsByJob[jid] = tg.dataset.mode === "all"
-          ? new Set((job.preview_items || []).map((x) => String(x.doc_id || x.nr_documento || "")).filter(Boolean))
+          ? new Set(dedupeItems(job.preview_items || []).map((x) => String(x.doc_id || x.nr_documento || "")).filter(Boolean))
           : new Set();
         return rerender();
       }
@@ -1026,7 +1644,9 @@
     cs.channel = null;
     if (cs.pollTimer) { clearInterval(cs.pollTimer); cs.pollTimer = null; }
     if (cs.tickTimer) { clearInterval(cs.tickTimer); cs.tickTimer = null; }
+    if (cs.missionTimer) { clearInterval(cs.missionTimer); cs.missionTimer = null; }
     closeCmd(); closeSheet();
+    const stack = document.getElementById("ck-toast-stack"); if (stack) stack.remove();
     const b = document.querySelector('.tab-btn[data-tab="cockpit"]'); if (b) b.remove();
     const inner = document.querySelector(".tab-bar-inner"); if (inner) inner.classList.remove("has-cockpit");
     if (host().ui?.tab === "cockpit" && host().switchTab) host().switchTab("overview");
