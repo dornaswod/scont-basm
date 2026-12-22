@@ -23,6 +23,159 @@
 
   const host = () => window.SCONT_COCKPIT_HOST || {};
   const sb = () => host().sb;
+  const AI_MERIT_CACHE_KEY = "scont_cockpit_ai_merit_v1";
+
+  function isOwnerAiAllowed() {
+    return cs.userId === OWNER_UUID;
+  }
+
+  function getSilomsDirectUrl(al) {
+    if (al && al.siloms_url && /^https?:\/\//i.test(al.siloms_url)) return al.siloms_url;
+    if (al && al.doc_id) return `https://mac2.siloms.intraer/siloms_mac/servlet/aqs01093w?${encodeURIComponent(al.doc_id)}`;
+    return "";
+  }
+
+  function getAiCacheKey(al) {
+    return `${al?.doc_id || "?"}::${al?.data_etapa_anterior || "nodate"}`;
+  }
+
+  function loadAiMeritCache(al) {
+    try {
+      const store = JSON.parse(localStorage.getItem(AI_MERIT_CACHE_KEY) || "{}");
+      return store[getAiCacheKey(al)] || null;
+    } catch { return null; }
+  }
+
+  function saveAiMeritCache(al, data) {
+    try {
+      const store = JSON.parse(localStorage.getItem(AI_MERIT_CACHE_KEY) || "{}");
+      store[getAiCacheKey(al)] = { ...data, cached_at: new Date().toISOString() };
+      const keys = Object.keys(store);
+      if (keys.length > 80) keys.slice(0, keys.length - 80).forEach((k) => delete store[k]);
+      localStorage.setItem(AI_MERIT_CACHE_KEY, JSON.stringify(store));
+    } catch {}
+  }
+
+  function buildAiContext(al, chosen) {
+    const av = (al.auditoria_pdf?.avaliacoes && al.auditoria_pdf.avaliacoes[0]) || null;
+    return {
+      doc_id: al.doc_id,
+      pag: al.pag,
+      nome: al.nome,
+      assunto: al.assunto,
+      tipo_subprocesso: al.tipo_subprocesso || null,
+      rotina: al.rotina || null,
+      etapa_anterior: al.etapa_anterior,
+      data_etapa_anterior: al.data_etapa_anterior,
+      etapa_anterior_despacho: al.etapa_anterior_despacho || null,
+      proxima_etapa: al.proxima_etapa,
+      nes_processo: al.nes_processo || [],
+      documentos_nomes: al.documentos_nomes || [],
+      motivos_bloqueio: al.motivos_bloqueio || [],
+      anexo_auditado: av ? { documento: av.documento, nes_pdf: av.nes_pdf, ne_divergente: av.ne_divergente, eh_email_valido: av.eh_email_valido } : null,
+      destino_escolhido: chosen ? (chosen.destino_label || chosen.destino_perfil || "") : "",
+    };
+  }
+
+  async function getAiEndpointAndHeaders() {
+    const cfg = window.SCONT_CONFIG || {};
+    const sessRes = await sb().auth.getSession();
+    const token = sessRes?.data?.session?.access_token;
+    if (!cfg.SUPABASE_URL || !token) throw new Error("Sessão autenticada indisponível.");
+    return {
+      url: `${cfg.SUPABASE_URL}/functions/v1/cockpit-ai`,
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`,
+        "apikey": cfg.SUPABASE_ANON_KEY || "",
+      },
+    };
+  }
+
+  async function runAiMeritAnalysis(al, chosen, btnEl) {
+    if (!isOwnerAiAllowed()) return;
+    const orig = btnEl ? btnEl.textContent : "";
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Analisando mérito…"; }
+    try {
+      const { url, headers } = await getAiEndpointAndHeaders();
+      const resp = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ mode: "analisar_merito", context: buildAiContext(al, chosen) }),
+      });
+      const json = await resp.json();
+      if (!resp.ok) throw new Error(json.error || `Erro HTTP ${resp.status}`);
+      saveAiMeritCache(al, json);
+      renderSheet();
+    } catch (err) {
+      toast(`IA: ${err.message || err}`);
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+    }
+  }
+
+  async function streamAiDespacho(al, chosen, taEl, btnEl) {
+    if (!isOwnerAiAllowed() || !taEl) return;
+    if (cs.sheet?.aiAbort) {
+      try { cs.sheet.aiAbort.abort(); } catch {}
+      cs.sheet.aiAbort = null;
+    }
+    const ac = new AbortController();
+    if (cs.sheet) cs.sheet.aiAbort = ac;
+    const origLabel = btnEl ? btnEl.textContent : "";
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Gerando…"; }
+    taEl.value = "";
+    if (cs.sheet) cs.sheet.draftDespacho = "";
+
+    try {
+      const { url, headers } = await getAiEndpointAndHeaders();
+      const resp = await fetch(url, {
+        method: "POST",
+        headers,
+        signal: ac.signal,
+        body: JSON.stringify({ mode: "stream_despacho", context: buildAiContext(al, chosen) }),
+      });
+      if (!resp.ok || !resp.body) {
+        let msg = `HTTP ${resp.status}`;
+        try { const j = await resp.json(); if (j.error) msg = j.error; } catch {}
+        throw new Error(msg);
+      }
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buf = "";
+      let full = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.startsWith("data:")) continue;
+          const raw = line.slice(5).trim();
+          if (!raw || raw === "[DONE]") continue;
+          try {
+            const parsed = JSON.parse(raw);
+            const parts = parsed?.candidates?.[0]?.content?.parts || [];
+            for (const pt of parts) {
+              if (pt.text) {
+                full += pt.text;
+                taEl.value = full;
+                taEl.scrollTop = taEl.scrollHeight;
+                if (cs.sheet) cs.sheet.draftDespacho = full;
+              }
+            }
+          } catch {}
+        }
+      }
+      taEl.value = full.trim();
+      if (cs.sheet) cs.sheet.draftDespacho = taEl.value;
+    } catch (err) {
+      if (err.name !== "AbortError") toast(`Streaming IA: ${err.message || err}`);
+    } finally {
+      if (cs.sheet && cs.sheet.aiAbort === ac) cs.sheet.aiAbort = null;
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLabel; }
+    }
+  }
   const esc = (v) => host().esc ? host().esc(String(v ?? "")) : String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmtDate = (iso) => !iso ? "—" : (host().fmtDateTimeBR ? host().fmtDateTimeBR(iso) : new Date(iso).toLocaleString("pt-BR"));
 
@@ -713,11 +866,16 @@
     const nePdf = av && Array.isArray(av.nes_pdf) && av.nes_pdf.length ? formatListPt(av.nes_pdf) : null;
     const motivoLimpo = cleanReasonText(al);
     const destLabel = chosen.destino_label || (chosen.destino_perfil === "CONTRATOS" ? "Célula / Subseção de Contratos" : chosen.destino_perfil) || "Próxima etapa";
+    const silomsUrl = getSilomsDirectUrl(al);
+    const aiMerit = isOwnerAiAllowed() ? loadAiMeritCache(al) : null;
 
     return `
-      <div>
-        <div style="font-size:16px;font-weight:600;color:var(--text-title);line-height:1.3;">${esc(cleanTitle(al.nome || `Subprocesso ${al.doc_id}`))}</div>
-        <div style="font-size:12px;color:var(--text-meta);margin-top:3px;" class="tabular">PAG ${esc(al.pag || "—")} · Subprocesso ${esc(al.doc_id || "—")}</div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+        <div>
+          <div style="font-size:16px;font-weight:600;color:var(--text-title);line-height:1.3;">${esc(cleanTitle(al.nome || `Subprocesso ${al.doc_id}`))}</div>
+          <div style="font-size:12px;color:var(--text-meta);margin-top:3px;" class="tabular">PAG ${esc(al.pag || "—")} · Subprocesso ${esc(al.doc_id || "—")}${al.tipo_subprocesso ? ` · ${esc(al.tipo_subprocesso.toUpperCase())}` : ""}</div>
+        </div>
+        ${silomsUrl ? `<a class="ck-btn" href="${esc(silomsUrl)}" target="_blank" rel="noopener noreferrer" style="white-space:nowrap;text-decoration:none;flex-shrink:0;">Abrir no SILOMS ↗</a>` : ""}
       </div>
 
       <div class="ck-callout">
@@ -752,8 +910,25 @@
           : `O processo avançará diretamente para <strong>${esc(destLabel)}</strong> com o despacho abaixo.`}
       </div>
 
+      ${isOwnerAiAllowed() ? `
+        <div class="ck-callout" style="border-left:3px solid var(--accent, #2563eb);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:${aiMerit ? "6px" : "0"};">
+            <strong>Análise de Mérito (IA)</strong>
+            <button type="button" class="ck-btn" id="ck-ai-merit-btn" style="padding:4px 10px;font-size:12px;">${aiMerit ? "Reanalisar" : "Analisar mérito"}</button>
+          </div>
+          ${aiMerit ? `
+            <div style="font-size:12.5px;line-height:1.45;">
+              <div style="margin-bottom:4px;"><strong>${aiMerit.tem_pendencia_real ? "Pendência real confirmada" : "Provável falso positivo / liberável"}:</strong> ${esc(aiMerit.resumo_merito || "")}</div>
+              ${aiMerit.acao_sugerida ? `<div style="color:var(--text-meta);">Sugestão: ${esc(aiMerit.acao_sugerida)}</div>` : ""}
+              ${aiMerit.despacho_saneador ? `<button type="button" class="ck-btn" id="ck-ai-use-merit-desp" style="margin-top:6px;padding:4px 10px;font-size:12px;">Usar despacho sugerido</button>` : ""}
+            </div>` : `<div style="font-size:12px;color:var(--text-meta);margin-top:4px;">Consulta sob demanda via Gemini (com cache por movimentação).</div>`}
+        </div>` : ""}
+
       <div class="ck-field">
-        <label class="ck-label" for="ck-draft-despacho">Despacho saneador (editável antes do envio)</label>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+          <label class="ck-label" for="ck-draft-despacho" style="margin:0;">Despacho saneador (editável antes do envio)</label>
+          ${isOwnerAiAllowed() ? `<button type="button" class="ck-btn" id="ck-ai-stream-btn" style="padding:4px 10px;font-size:12px;">✨ Gerar com IA</button>` : ""}
+        </div>
         <textarea id="ck-draft-despacho" class="ck-textarea">${esc(spec.draftDespacho ?? chosen.despacho ?? "")}</textarea>
       </div>
 
@@ -935,6 +1110,34 @@
 
       const disBtn = bodyEl.querySelector("#ck-dismiss-alert");
       if (disBtn) disBtn.onclick = () => dismissAlert(cs.sheet.data.key);
+
+      const aiMeritBtn = bodyEl.querySelector("#ck-ai-merit-btn");
+      if (aiMeritBtn) {
+        aiMeritBtn.onclick = () => {
+          const chosen = actions[cs.sheet.actionIdx || 0] || actions[0];
+          runAiMeritAnalysis(al, chosen, aiMeritBtn);
+        };
+      }
+
+      const aiUseDesp = bodyEl.querySelector("#ck-ai-use-merit-desp");
+      if (aiUseDesp && ta) {
+        aiUseDesp.onclick = () => {
+          const cached = loadAiMeritCache(al);
+          if (cached?.despacho_saneador) {
+            ta.value = cached.despacho_saneador;
+            cs.sheet.draftDespacho = cached.despacho_saneador;
+            toast("Despacho sugerido aplicado.");
+          }
+        };
+      }
+
+      const aiStreamBtn = bodyEl.querySelector("#ck-ai-stream-btn");
+      if (aiStreamBtn && ta) {
+        aiStreamBtn.onclick = () => {
+          const chosen = actions[cs.sheet.actionIdx || 0] || actions[0];
+          streamAiDespacho(al, chosen, ta, aiStreamBtn);
+        };
+      }
 
     } else if (cs.sheet.type === "job") {
       titleEl.textContent = "Resumo da Operação";
@@ -1410,6 +1613,7 @@
                     <span class="ck-tag ${isCtrl || isNeDiv ? "error" : "warn"}">${esc(isCtrl ? "Controle Interno" : (isNeDiv ? "NE divergente" : (al.alerta_sem_email ? "Ajuste de anexo" : "Retorno")))}</span>
                     ${al.pag ? `<span class="ck-tag tabular">PAG ${esc(al.pag)}</span>` : ""}
                     ${al.etapa_anterior ? `<span class="ck-tag">${esc(al.etapa_anterior)}</span>` : ""}
+                    ${getSilomsDirectUrl(al) ? `<a class="ck-tag" href="${esc(getSilomsDirectUrl(al))}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="text-decoration:none;font-weight:600;">Abrir no SILOMS ↗</a>` : ""}
                   </div>
                 </div>
                 <span class="ck-chevron">›</span>
