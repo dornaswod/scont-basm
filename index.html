@@ -1001,8 +1001,8 @@
     @media (min-width: 920px) {
       #detail-backdrop { align-items: center; justify-content: center; padding: 24px; }
       #detail-backdrop .sheet-panel {
-        max-width: 980px;
-        height: min(86dvh, 840px);
+        max-width: 1100px;
+        height: min(88dvh, 860px);
         max-height: 88dvh;
         border-radius: 22px;
         border: 1px solid rgba(255, 255, 255, 0.95);
@@ -1020,13 +1020,13 @@
         flex: 1;
         min-height: 0;
         display: grid;
-        grid-template-columns: minmax(0, 1.32fr) minmax(300px, 0.88fr);
+        grid-template-columns: minmax(0, 1.12fr) minmax(360px, 0.98fr);
         gap: 16px;
         align-items: stretch;
       }
       .detail-main-col { overflow-y: auto; padding-right: 4px; }
-      .detail-obs-col { min-height: 0; }
-      .detail-obs-card { height: 100%; min-height: 0; background: #ffffff; }
+      .detail-obs-col { min-height: 0; overflow-y: auto; padding-right: 4px; gap: 12px; }
+      .detail-obs-card { flex: 1; min-height: 240px; background: #ffffff; }
       .detail-obs-feed { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
     }
 
@@ -4174,7 +4174,8 @@
         ` : ''}
           </div>
 
-          <aside class="detail-obs-col" aria-label="Observações da Seção">
+          <aside class="detail-obs-col" aria-label="Encaminhamento e Observações da Seção">
+            ${window.SCONT_FWD ? window.SCONT_FWD.renderCard(p) : ""}
             <div class="sheet-card detail-obs-card">
               ${(() => {
                 const unified = [
@@ -4496,13 +4497,13 @@
             window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, switchTab, showToast, fmtDateTimeBR, renderAll };
             if (!document.getElementById('cockpit-css')) {
               const link = document.createElement('link');
-              link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=11';
+              link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=12';
               document.head.appendChild(link);
             }
             if (!window.SCONT_COCKPIT) {
               await new Promise((resolve, reject) => {
                 const s = document.createElement('script');
-                s.id = 'cockpit-js'; s.src = 'cockpit.js?v=13';
+                s.id = 'cockpit-js'; s.src = 'cockpit.js?v=14';
                 s.onload = resolve; s.onerror = reject;
                 document.body.appendChild(s);
               });
