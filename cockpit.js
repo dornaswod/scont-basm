@@ -1203,14 +1203,14 @@
           ${isFiscal && fiscalMail ? `
             <div class="ck-fiscal-mail">
               <div class="ck-fiscal-mail-head">
-                <span>Avisar Fiscal por e-mail</span>
+                <span class="ck-fiscal-mail-title"><span class="ck-fiscal-mail-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span><span>E-mail para o Fiscal</span></span>
                 <span class="ck-fiscal-badge">Zimbra direto na 10D</span>
               </div>
               <input type="email" id="ck-fiscal-mail-to" class="ck-input" style="height:34px;font-size:12.5px;" value="${esc(fiscalMail.para || "")}" placeholder="E-mail do fiscal (ex.: fulano@fab.mil.br)" />
               <input type="text" id="ck-fiscal-mail-subj" class="ck-input" style="height:32px;font-size:12px;" value="${esc(fiscalMail.assunto)}" />
               <textarea id="ck-fiscal-mail-body" class="ck-textarea" style="min-height:160px;">${esc(fiscalMail.corpo)}</textarea>
               <div class="ck-fiscal-mail-actions">
-                <button type="button" class="ck-btn primary" id="ck-send-fiscal-mail" style="flex:1;justify-content:center;">Encaminhar e-mail</button>
+                <button type="button" class="ck-btn mail-primary" id="ck-send-fiscal-mail" style="flex:1;justify-content:center;">Encaminhar e-mail</button>
                 <button type="button" class="ck-btn" id="ck-copy-fiscal-mail">Copiar</button>
               </div>
             </div>` : ""}
@@ -2334,64 +2334,69 @@
     const canAuto = !!(cs.authorized && g);
     const pm = getPerfilMap();
     return `
-      <div class="hub-fwd-card" id="hub-fwd-card-${esc(doc)}">
-        <div class="ck-dest-head">
-          <div>
-            <div class="ck-dest-title">Encaminhar no SILOMS</div>
-            <div class="ck-dest-sub">${canAuto ? "Envia via Estação (conferência prévia)" : "Prepara o despacho e abre no SILOMS"}</div>
+      <div class="hub-fwd-stack" id="hub-fwd-card-${esc(doc)}">
+        <div class="hub-fwd-card">
+          <div class="ck-dest-head">
+            <div>
+              <div class="ck-dest-title">Encaminhar no SILOMS</div>
+              <div class="ck-dest-sub">${canAuto ? "Envia via Estação (conferência prévia)" : "Prepara o despacho e abre no SILOMS"}</div>
+            </div>
+            <button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" onclick="window.SCONT_FWD.toggleRemap('${esc(doc)}')">Remapear caixas</button>
           </div>
-          <button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" onclick="window.SCONT_FWD.toggleRemap('${esc(doc)}')">Remapear caixas</button>
-        </div>
 
-        <div class="ck-dest-grid">
-          ${routes.map((r) => `
-            <button type="button" class="ck-dest-btn ${r.id === cur.id ? "active" : ""}" onclick="window.SCONT_FWD.select('${esc(doc)}','${r.id}')">
-              <span class="ck-dest-btn-label">${esc(r.label)}</span>
-              <span class="ck-dest-btn-hint">${esc(r.hint)}</span>
-            </button>`).join("")}
-        </div>
+          <div class="ck-dest-grid">
+            ${routes.map((r) => `
+              <button type="button" class="ck-dest-btn ${r.id === cur.id ? "active" : ""}" onclick="window.SCONT_FWD.select('${esc(doc)}','${r.id}')">
+                <span class="ck-dest-btn-label">${esc(r.label)}</span>
+                <span class="ck-dest-btn-hint">${esc(r.hint)}</span>
+              </button>`).join("")}
+          </div>
 
-        ${st.showRemap ? `
-          <div class="ck-remap-box">
-            <div><strong>Nomes exatos das caixas no SILOMS</strong></div>
-            <div class="ck-remap-grid">
-              <div class="ck-remap-field"><label>Subseção de Contratos</label><input type="text" id="hub-map-scont-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.scont)}" /></div>
-              <div class="ck-remap-field"><label>Gestor de Contratos</label><input type="text" id="hub-map-gestor-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.gestor)}" /></div>
-              <div class="ck-remap-field"><label>ACI-2</label><input type="text" id="hub-map-aci2-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.aci2)}" /></div>
-              <div class="ck-remap-field"><label>Fiscal de Contrato</label><input type="text" id="hub-map-fiscal-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.fiscal)}" /></div>
-            </div>
-            <div class="ck-remap-row">
-              <button type="button" class="ck-btn quiet" style="height:28px;font-size:11.5px;" onclick="window.SCONT_FWD.resetMap('${esc(doc)}')">Restaurar padrões</button>
-              <button type="button" class="ck-btn primary" style="height:28px;font-size:11.5px;" onclick="window.SCONT_FWD.saveMap('${esc(doc)}')">Salvar caixas</button>
-            </div>
-          </div>` : ""}
+          ${st.showRemap ? `
+            <div class="ck-remap-box">
+              <div><strong>Nomes exatos das caixas no SILOMS</strong></div>
+              <div class="ck-remap-grid">
+                <div class="ck-remap-field"><label>Subseção de Contratos</label><input type="text" id="hub-map-scont-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.scont)}" /></div>
+                <div class="ck-remap-field"><label>Gestor de Contratos</label><input type="text" id="hub-map-gestor-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.gestor)}" /></div>
+                <div class="ck-remap-field"><label>ACI-2</label><input type="text" id="hub-map-aci2-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.aci2)}" /></div>
+                <div class="ck-remap-field"><label>Fiscal de Contrato</label><input type="text" id="hub-map-fiscal-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.fiscal)}" /></div>
+              </div>
+              <div class="ck-remap-row">
+                <button type="button" class="ck-btn quiet" style="height:28px;font-size:11.5px;" onclick="window.SCONT_FWD.resetMap('${esc(doc)}')">Restaurar padrões</button>
+                <button type="button" class="ck-btn primary" style="height:28px;font-size:11.5px;" onclick="window.SCONT_FWD.saveMap('${esc(doc)}')">Salvar caixas</button>
+              </div>
+            </div>` : ""}
 
-        <div class="ck-field" style="gap:4px;">
-          <label class="ck-label" for="hub-fwd-desp-${esc(doc)}">Despacho</label>
-          <textarea id="hub-fwd-desp-${esc(doc)}" class="hub-fwd-textarea" oninput="window.SCONT_FWD.setDespacho('${esc(doc)}', this.value)">${esc(st.despacho)}</textarea>
+          <div class="ck-field" style="gap:4px;">
+            <label class="ck-label" for="hub-fwd-desp-${esc(doc)}">Despacho no SILOMS</label>
+            <textarea id="hub-fwd-desp-${esc(doc)}" class="hub-fwd-textarea" oninput="window.SCONT_FWD.setDespacho('${esc(doc)}', this.value)">${esc(st.despacho)}</textarea>
+          </div>
+
+          <div class="hub-fwd-actions">
+            <button type="button" class="ck-btn primary" style="flex:1;justify-content:center;" onclick="window.SCONT_FWD.submit('${esc(doc)}')">
+              ${canAuto ? `Encaminhar para ${esc(cur.label)}` : `Copiar e abrir SILOMS ↗`}
+            </button>
+            <button type="button" class="ck-btn" onclick="window.SCONT_FWD.copyDespacho('${esc(doc)}')">Copiar despacho</button>
+          </div>
         </div>
 
         ${cur.id === "fiscal" ? `
           <div class="ck-fiscal-mail">
             <div class="ck-fiscal-mail-head">
-              <span>E-mail para o Fiscal</span>
+              <span class="ck-fiscal-mail-title">
+                <span class="ck-fiscal-mail-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span>
+                <span>E-mail para o Fiscal</span>
+              </span>
               <span class="ck-fiscal-badge">Zimbra direto na 10D</span>
             </div>
             <input type="email" class="ck-input" style="height:34px;font-size:12.5px;" value="${esc(st.fiscalMail.para || "")}" placeholder="E-mail do fiscal (ex.: fulano@fab.mil.br)" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','para',this.value)" />
             <input type="text" class="ck-input" style="height:32px;font-size:12px;" value="${esc(st.fiscalMail.assunto || "")}" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','assunto',this.value)" />
             <textarea class="hub-fwd-textarea fiscal-body" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','corpo',this.value)">${esc(st.fiscalMail.corpo || "")}</textarea>
             <div class="ck-fiscal-mail-actions">
-              <button type="button" class="ck-btn primary" style="flex:1;justify-content:center;" onclick="window.SCONT_FWD.sendFiscalMail('${esc(doc)}')">Encaminhar e-mail</button>
+              <button type="button" class="ck-btn mail-primary" style="flex:1;justify-content:center;" onclick="window.SCONT_FWD.sendFiscalMail('${esc(doc)}')">Encaminhar e-mail</button>
               <button type="button" class="ck-btn" onclick="window.SCONT_FWD.copyFiscalMail('${esc(doc)}')">Copiar</button>
             </div>
           </div>` : ""}
-
-        <div class="hub-fwd-actions">
-          <button type="button" class="ck-btn primary" style="flex:1;justify-content:center;" onclick="window.SCONT_FWD.submit('${esc(doc)}')">
-            ${canAuto ? `Encaminhar para ${esc(cur.label)}` : `Copiar e abrir SILOMS ↗`}
-          </button>
-          <button type="button" class="ck-btn" onclick="window.SCONT_FWD.copyDespacho('${esc(doc)}')">Copiar despacho</button>
-        </div>
       </div>
     `;
   }
