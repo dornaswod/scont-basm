@@ -832,11 +832,18 @@
       spec.draftDespacho = actions[0]?.despacho || "";
     }
     cs.sheet = spec;
-    const bg = document.getElementById("ck-sheet-bg");
-    if (bg) bg.classList.add("open");
     renderSheet();
+    requestAnimationFrame(() => {
+      const bg = document.getElementById("ck-sheet-bg");
+      if (bg) bg.classList.add("open");
+    });
   }
-  function closeSheet() { cs.sheet = null; const bg = document.getElementById("ck-sheet-bg"); if (bg) bg.classList.remove("open"); }
+  function closeSheet() {
+    if (cs.sheet?.aiAbort) { try { cs.sheet.aiAbort.abort(); } catch {} }
+    cs.sheet = null;
+    const bg = document.getElementById("ck-sheet-bg");
+    if (bg) bg.classList.remove("open");
+  }
 
   function runDiagAction(actionId, job = null) {
     if (actionId === "siloms_auth") return enqueueJob("siloms", "auth", "read_only", {});
