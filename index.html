@@ -1848,17 +1848,111 @@
       showToast('Sessão encerrada');
     }
 
+    const SCONT_HUB_SWR_KEY = 'scont_hub_swr_v1';
+    let _refreshAllInFlight = null;
+    const _handoffsFetchedAt = {};
+    const _handoffsInFlight = {};
+    const _scrollByTab = {};
+    let _renderedTab = null;
+
+    function applyHydratedPayload(payload) {
+      if (!payload) return;
+      if (payload.settingsData) state.settings = { ...state.settings, ...payload.settingsData };
+      state.holidays = new Set((payload.holidaysData || []).map(h => h.data));
+      state.dispatchLogs = payload.logsData || [];
+      const logsByMember = {};
+      state.dispatchLogs.forEach(l => {
+        if (!l.militar_id) return;
+        logsByMember[l.militar_id] = logsByMember[l.militar_id] || [];
+        logsByMember[l.militar_id].push(Number(l.dias_uteis) || 0);
+      });
+      state.team = (payload.profilesData || []).map(m => {
+        const displayName = `${m.posto_grad || ''} ${m.nome_guerra || m.nome_completo || 'Militar'}`.trim();
+        return {
+          id: m.id,
+          name: displayName,
+          shortName: displayName,
+          initials: computeInitials(m.nome_guerra || displayName),
+          role: m.role || 'efetivo',
+          color: m.cor_avatar || '#0A2E5C',
+          themeId: m.tema_id || localStorage.getItem(`scont_theme_${m.id}`) || 'basm',
+          photo: m.foto_url || localStorage.getItem(`scont_photo_${m.id}`) || null,
+          onLeave: Boolean(m.em_ferias),
+          completedDays: logsByMember[m.id] || []
+        };
+      });
+      const uid = state.session?.user?.id;
+      state.userProfile = state.team.find(m => m.id === uid) || {
+        id: uid || 'anon',
+        name: state.session?.user?.email?.split('@')[0] || 'Usuário',
+        shortName: state.session?.user?.email?.split('@')[0] || 'Usuário',
+        initials: 'SC',
+        role: 'efetivo',
+        color: '#0A2E5C',
+        themeId: localStorage.getItem('scont_theme_fallback') || 'basm',
+        photo: null,
+        onLeave: false,
+        completedDays: []
+      };
+      state.processes = (payload.processesData || []).map(mapProcessRow);
+      state.movements = (payload.movementsData || []).map(mapMovementRow);
+    }
+
+    function hydrateHubFromCache() {
+      try {
+        const raw = localStorage.getItem(SCONT_HUB_SWR_KEY);
+        if (!raw) return false;
+        const snap = JSON.parse(raw);
+        if (!snap || !Array.isArray(snap.processesData)) return false;
+        applyHydratedPayload(snap);
+        renderAll();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    function bindSpeculativeProcessPrefetch() {
+      const c = document.getElementById('app-content');
+      if (!c || c.dataset.prefetchBound) return;
+      c.dataset.prefetchBound = '1';
+      const trigger = (ev) => {
+        const el = ev.target && ev.target.closest ? ev.target.closest('[onclick*="openDetailSheet("]') : null;
+        if (!el) return;
+        const attr = el.getAttribute('onclick') || '';
+        const m = attr.match(/openDetailSheet\(['"]([^'"]+)['"]\)/);
+        if (m && m[1]) prefetchHandoffsForProcess(m[1]);
+      };
+      c.addEventListener('pointerenter', trigger, true);
+      c.addEventListener('focusin', trigger, true);
+    }
+
+    function scheduleIdlePrefetchTopProcesses() {
+      const run = () => {
+        if (document.hidden || !state.processes?.length) return;
+        state.processes.slice(0, 3).forEach(p => {
+          if (p && p.doc) prefetchHandoffsForProcess(p.doc);
+        });
+      };
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 2500 });
+      else setTimeout(run, 1200);
+    }
+
     async function enterApp() {
       document.getElementById('auth-screen').style.display = 'none';
       document.getElementById('app-shell').style.display = 'flex';
+      bindSpeculativeProcessPrefetch();
+      hydrateHubFromCache();
       await refreshAllData(true);
       if (typeof window.__ensureCockpit === 'function') window.__ensureCockpit(state.session);
     }
 
     async function refreshAllData(silent = false) {
       if (!sb) return;
+      if (_refreshAllInFlight) return _refreshAllInFlight;
       const btn = document.getElementById('refresh-btn');
       if (btn) btn.classList.add('spinning');
+      _refreshAllInFlight = (async () => {
 
       try {
         const [
@@ -1925,9 +2019,22 @@
         state.processes = (processesData || []).map(mapProcessRow);
         state.movements = (movementsData || []).map(mapMovementRow);
 
+        try {
+          localStorage.setItem(SCONT_HUB_SWR_KEY, JSON.stringify({
+            ts: Date.now(),
+            settingsData,
+            holidaysData,
+            profilesData,
+            processesData,
+            movementsData,
+            logsData
+          }));
+        } catch {}
+
         renderAll();
+        scheduleIdlePrefetchTopProcesses();
         if (ui.detailDoc) {
-          await loadHandoffsForProcess(ui.detailDoc);
+          await loadHandoffsForProcess(ui.detailDoc, true);
           renderDetailSheet();
         }
         if (!silent) showToast('Dados atualizados');
@@ -1936,7 +2043,10 @@
         showToast('Erro ao carregar dados do Supabase');
       } finally {
         if (btn) btn.classList.remove('spinning');
+        _refreshAllInFlight = null;
       }
+      })();
+      return _refreshAllInFlight;
     }
 
     function mapColFromDB(col) {
@@ -2011,16 +2121,34 @@
       };
     }
 
-    async function loadHandoffsForProcess(doc) {
+    async function loadHandoffsForProcess(doc, force = false) {
       const p = state.processes.find(x => x.doc === doc);
       if (!p || !sb) return;
-      const { data } = await sb
-        .from('internal_handoffs')
-        .select('*')
-        .eq('process_id', p.id)
-        .order('criado_em', { ascending: false })
-        .limit(20);
-      state.handoffsByProc[p.id] = data || [];
+      const now = Date.now();
+      if (!force && _handoffsFetchedAt[p.id] && (now - _handoffsFetchedAt[p.id] < 30000) && state.handoffsByProc[p.id]) {
+        return;
+      }
+      if (_handoffsInFlight[p.id]) return _handoffsInFlight[p.id];
+      _handoffsInFlight[p.id] = (async () => {
+        try {
+          const { data } = await sb
+            .from('internal_handoffs')
+            .select('*')
+            .eq('process_id', p.id)
+            .order('criado_em', { ascending: false })
+            .limit(20);
+          state.handoffsByProc[p.id] = data || [];
+          _handoffsFetchedAt[p.id] = Date.now();
+        } finally {
+          delete _handoffsInFlight[p.id];
+        }
+      })();
+      return _handoffsInFlight[p.id];
+    }
+
+    function prefetchHandoffsForProcess(doc) {
+      if (!doc || !sb) return;
+      loadHandoffsForProcess(doc, false).catch(() => {});
     }
 
     /* ==========================================================================
@@ -2513,7 +2641,26 @@
     /* ==========================================================================
        NAVEGAÇÃO E RENDERIZAÇÃO
        ========================================================================== */
+    function saveCurrentTabScroll() {
+      const c = document.getElementById('app-content');
+      const s = c ? c.querySelector('.scroll-view') : null;
+      if (s && _renderedTab) _scrollByTab[_renderedTab] = s.scrollTop;
+    }
+
+    function restoreCurrentTabScroll() {
+      const top = _scrollByTab[ui.tab] || 0;
+      if (top <= 0) return;
+      const apply = () => {
+        const c = document.getElementById('app-content');
+        const s = c ? c.querySelector('.scroll-view') : null;
+        if (s) s.scrollTop = top;
+      };
+      apply();
+      requestAnimationFrame(() => requestAnimationFrame(apply));
+    }
+
     function switchTab(tab, opts = {}) {
+      saveCurrentTabScroll();
       ui.tab = tab;
       if (opts.clearFilters) {
         ui.kanbanMember = 'all';
@@ -2581,13 +2728,17 @@
       if (pdfShell) pdfShell.style.display = 'none';
       if (container) container.style.display = 'flex';
 
+      saveCurrentTabScroll();
+      _renderedTab = ui.tab;
       if (ui.tab === 'overview') {
         container.innerHTML = `<div class="scroll-view"><div class="view-inner">${renderOverview()}</div></div>`;
+        restoreCurrentTabScroll();
       } else if (ui.tab === 'movements') {
         container.innerHTML = `<div class="scroll-view"><div class="view-inner">${renderMovements()}</div></div>`;
+        restoreCurrentTabScroll();
       } else if (ui.tab === 'cockpit' && window.SCONT_COCKPIT && window.SCONT_COCKPIT.isAuthorized()) {
         container.innerHTML = `<div class=\"scroll-view\"><div class=\"view-inner\">${window.SCONT_COCKPIT.render()}</div></div>`;
-        requestAnimationFrame(() => window.SCONT_COCKPIT.afterRender());
+        requestAnimationFrame(() => { window.SCONT_COCKPIT.afterRender(); restoreCurrentTabScroll(); });
       } else {
         container.innerHTML = renderKanban();
         requestAnimationFrame(() => {

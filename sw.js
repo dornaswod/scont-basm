@@ -1,5 +1,15 @@
-const CACHE_NAME = "scont-basm-shell-v14";
-const SHELL_ASSETS = ["./", "./index.html", "./config.js", "./manifest.webmanifest", "./icon.svg", "./basm-banner.png", "./basm-brasao.png"];
+const CACHE_NAME = "scont-basm-shell-v15";
+const SHELL_ASSETS = [
+  "./",
+  "./index.html",
+  "./cockpit.js",
+  "./cockpit.css",
+  "./config.js",
+  "./manifest.webmanifest",
+  "./icon.svg",
+  "./basm-banner.png",
+  "./basm-brasao.png"
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -9,9 +19,9 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
 
@@ -20,13 +30,20 @@ self.addEventListener("fetch", (event) => {
   if (url.hostname.includes("supabase.co") || event.request.method !== "GET") {
     return;
   }
+  // Stale-While-Revalidate para o shell estático
   event.respondWith(
-    fetch(event.request)
-      .then((res) => {
-        const clone = res.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        return res;
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(event.request).then((cached) => {
+        const networkFetch = fetch(event.request)
+          .then((res) => {
+            if (res && res.status === 200 && res.type === "basic") {
+              cache.put(event.request, res.clone());
+            }
+            return res;
+          })
+          .catch(() => cached);
+        return cached || networkFetch;
       })
-      .catch(() => caches.match(event.request))
+    )
   );
 });

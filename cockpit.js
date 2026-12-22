@@ -548,41 +548,111 @@
     });
   }
 
-  async function refresh(silent = true) {
-    if (!cs.authorized || !sb()) return;
+  const SCONT_COCKPIT_SWR_KEY = "scont_cockpit_swr_v1";
+  let _refreshInFlight = null;
+  let _refreshDebounceTimer = null;
+  let _lastRefreshAt = 0;
+  let _lastRenderHtml = "";
+
+  function hydrateCockpitCache() {
     try {
-      const [a, j, l, i] = await Promise.all([
-        sb().from("cockpit_agent_status").select("*").order("last_heartbeat_at", { ascending: false }).limit(1),
-        sb().from("cockpit_jobs").select("*").order("created_at", { ascending: false }).limit(25),
-        sb().from("cockpit_logs").select("*").order("created_at", { ascending: false }).limit(80),
-        sb().from("cockpit_inbox").select("*").order("received_at", { ascending: false, nullsFirst: false }).limit(40),
-      ]);
-      if (!a.error) cs.agent = (a.data && a.data[0]) || null;
-      if (!j.error) cs.jobs = j.data || [];
-      if (!l.error) cs.logs = l.data || [];
-      if (!i.error) cs.inbox = i.data || [];
+      const raw = localStorage.getItem(SCONT_COCKPIT_SWR_KEY);
+      if (!raw) return false;
+      const snap = JSON.parse(raw);
+      if (!snap || typeof snap !== "object") return false;
+      if (snap.agent) cs.agent = snap.agent;
+      if (Array.isArray(snap.jobs)) cs.jobs = snap.jobs;
+      if (Array.isArray(snap.logs)) cs.logs = snap.logs;
+      if (Array.isArray(snap.inbox)) cs.inbox = snap.inbox;
       cs.jobs.forEach((job) => {
         if (job.status === "awaiting_approval" && Array.isArray(job.preview_items) && !cs.selectedIdsByJob[job.id]) {
           cs.selectedIdsByJob[job.id] = new Set(job.preview_items.map((x) => String(x.doc_id || x.nr_documento || "")).filter(Boolean));
         }
       });
-      updateTabDot();
-      // Evita sobrescrever textarea enquanto o oficial está editando despacho
-      if (cs.sheet && cs.sheet.type !== "alert") renderSheet();
-      rerender();
-      if (!silent) toast("Atualizado");
-    } catch (err) {
-      if (!silent) toast("Não foi possível atualizar");
-      console.error("[cockpit]", err);
+      return true;
+    } catch {
+      return false;
     }
+  }
+
+  function persistCockpitCache() {
+    try {
+      localStorage.setItem(SCONT_COCKPIT_SWR_KEY, JSON.stringify({
+        ts: Date.now(),
+        agent: cs.agent,
+        jobs: (cs.jobs || []).slice(0, 25),
+        logs: (cs.logs || []).slice(0, 40),
+        inbox: (cs.inbox || []).slice(0, 40),
+      }));
+    } catch {}
+  }
+
+  function scheduleRefresh(delayMs = 450) {
+    if (_refreshDebounceTimer) clearTimeout(_refreshDebounceTimer);
+    _refreshDebounceTimer = setTimeout(() => {
+      _refreshDebounceTimer = null;
+      refresh(true);
+    }, delayMs);
+  }
+
+  function bindSpeculativeTabPrefetch() {
+    const btn = document.querySelector('.tab-btn[data-tab="cockpit"]');
+    if (!btn || btn.dataset.prefetchBound) return;
+    btn.dataset.prefetchBound = "1";
+    const prefetch = () => {
+      if (!cs.authorized || document.hidden) return;
+      if (Date.now() - _lastRefreshAt > 15000) refresh(true);
+    };
+    btn.addEventListener("pointerenter", prefetch, { passive: true });
+    btn.addEventListener("focus", prefetch, { passive: true });
+  }
+
+  async function refresh(silent = true) {
+    if (!cs.authorized || !sb()) return;
+    if (_refreshInFlight) return _refreshInFlight;
+    _refreshInFlight = (async () => {
+      try {
+        const [a, j, l, i] = await Promise.all([
+          sb().from("cockpit_agent_status").select("*").order("last_heartbeat_at", { ascending: false }).limit(1),
+          sb().from("cockpit_jobs").select("*").order("created_at", { ascending: false }).limit(25),
+          sb().from("cockpit_logs").select("*").order("created_at", { ascending: false }).limit(80),
+          sb().from("cockpit_inbox").select("*").order("received_at", { ascending: false, nullsFirst: false }).limit(40),
+        ]);
+        if (!a.error) cs.agent = (a.data && a.data[0]) || null;
+        if (!j.error) cs.jobs = j.data || [];
+        if (!l.error) cs.logs = l.data || [];
+        if (!i.error) cs.inbox = i.data || [];
+        cs.jobs.forEach((job) => {
+          if (job.status === "awaiting_approval" && Array.isArray(job.preview_items) && !cs.selectedIdsByJob[job.id]) {
+            cs.selectedIdsByJob[job.id] = new Set(job.preview_items.map((x) => String(x.doc_id || x.nr_documento || "")).filter(Boolean));
+          }
+        });
+        _lastRefreshAt = Date.now();
+        persistCockpitCache();
+        updateTabDot();
+        // Evita sobrescrever textarea enquanto o oficial está editando despacho
+        if (cs.sheet && cs.sheet.type !== "alert") renderSheet();
+        rerender();
+        if (!silent) toast("Atualizado");
+      } catch (err) {
+        if (!silent) toast("Não foi possível atualizar");
+        console.error("[cockpit]", err);
+      } finally {
+        _refreshInFlight = null;
+      }
+    })();
+    return _refreshInFlight;
   }
 
   function rerender() {
     if (host().ui?.tab !== "cockpit") return;
     const c = document.getElementById("app-content");
     if (!c) return;
+    const html = render();
+    if (html === _lastRenderHtml && c.querySelector("#ck-root")) return;
+    _lastRenderHtml = html;
     const s = c.querySelector(".scroll-view"), top = s ? s.scrollTop : 0;
-    c.innerHTML = `<div class="scroll-view"><div class="view-inner">${render()}</div></div>`;
+    c.innerHTML = `<div class="scroll-view"><div class="view-inner">${html}</div></div>`;
     afterRender();
     const s2 = c.querySelector(".scroll-view");
     if (s2 && top > 0) s2.scrollTop = top;
@@ -591,12 +661,12 @@
   function subscribe() {
     if (cs.channel || !sb()) return;
     cs.channel = sb().channel("cockpit-live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_agent_status" }, () => refresh(true))
-      .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_jobs" }, () => refresh(true))
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "cockpit_logs" }, () => refresh(true))
-      .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_inbox" }, () => refresh(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_agent_status" }, () => scheduleRefresh(450))
+      .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_jobs" }, () => scheduleRefresh(350))
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "cockpit_logs" }, () => scheduleRefresh(600))
+      .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_inbox" }, () => scheduleRefresh(450))
       .subscribe();
-    if (!cs.pollTimer) cs.pollTimer = setInterval(() => { if (cs.authorized && !document.hidden && (host().ui?.tab === "cockpit" || cs.sheet)) refresh(true); }, 8000);
+    if (!cs.pollTimer) cs.pollTimer = setInterval(() => { if (cs.authorized && !document.hidden && (host().ui?.tab === "cockpit" || cs.sheet)) refresh(true); }, 12000);
     if (!cs.tickTimer) cs.tickTimer = setInterval(updateTabDot, 15000);
   }
 
@@ -944,7 +1014,8 @@
     const { data, error } = await sb().rpc("is_cockpit_owner");
     if (error || data !== true) { teardown(); return false; }
     cs.authorized = true; cs.userId = userId;
-    ensureTabMounted(); ensureOverlays(); bindKeys(); subscribe();
+    ensureTabMounted(); bindSpeculativeTabPrefetch(); ensureOverlays(); bindKeys(); subscribe();
+    if (hydrateCockpitCache()) { updateTabDot(); rerender(); }
     await refresh(true);
     return true;
   }
