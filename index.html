@@ -1049,6 +1049,22 @@
       font-size: 12px;
       font-weight: 500;
     }
+    /* Pré-carregamento do PAG · PDF sem descarte de pintura do iframe */
+    #pdf-app-shell.pdf-preload-hidden {
+      display: flex !important;
+      position: fixed !important;
+      left: -200vw !important;
+      top: 0 !important;
+      width: 100vw !important;
+      height: calc(100dvh - 120px) !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+      z-index: -1 !important;
+    }
+    #pag-pdf-iframe {
+      background: var(--bg-base, #eef3f9);
+    }
+
     .dev-sim-bar button {
       border: none;
       background: #ffffff;
@@ -2898,12 +2914,32 @@
     }
 
     const PAG_APP_URL = 'https://dornaswod.github.io/pag-basm-app/';
+    let _pdfPreloadScheduled = false;
 
     function ensurePdfAppLoaded() {
       const iframe = document.getElementById('pag-pdf-iframe');
+      const pdfShell = document.getElementById('pdf-app-shell');
+      if (pdfShell && ui.tab !== 'pdf') {
+        pdfShell.classList.add('pdf-preload-hidden');
+        pdfShell.style.display = 'flex';
+      }
       if (iframe && !iframe.dataset.loaded) {
         iframe.src = PAG_APP_URL;
         iframe.dataset.loaded = '1';
+      }
+    }
+
+    function schedulePdfPreload() {
+      if (_pdfPreloadScheduled) return;
+      _pdfPreloadScheduled = true;
+      const run = () => {
+        if (!state.session) { _pdfPreloadScheduled = false; return; }
+        ensurePdfAppLoaded();
+      };
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(run, { timeout: 1200 });
+      } else {
+        setTimeout(run, 600);
       }
     }
 
@@ -2941,11 +2977,14 @@
       const prevTab = _renderedTab;
       const animCls = getTabAnimClass(prevTab, ui.tab);
 
+      if (state.session) schedulePdfPreload();
+
       if (ui.tab === 'pdf') {
         saveCurrentTabScroll();
         _renderedTab = 'pdf';
         if (container) container.style.display = 'none';
         if (pdfShell) {
+          pdfShell.classList.remove('pdf-preload-hidden');
           pdfShell.style.display = 'flex';
           if (animCls) {
             pdfShell.classList.remove('tab-enter-left', 'tab-enter-right');
@@ -2957,7 +2996,11 @@
         return;
       }
 
-      if (pdfShell) pdfShell.style.display = 'none';
+      if (pdfShell) {
+        pdfShell.classList.remove('tab-enter-left', 'tab-enter-right');
+        pdfShell.classList.add('pdf-preload-hidden');
+        pdfShell.style.display = 'flex';
+      }
       if (container) container.style.display = 'flex';
 
       saveCurrentTabScroll();
