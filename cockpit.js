@@ -307,9 +307,91 @@
     return out;
   }
 
+  const SCONT_ACI2_KEY = "scont_aci2_perfil_override_v1";
+  const DEFAULT_ACI2_PERFIL = "ACI-2 - Conf. Contratos";
+
+  function getAci2Perfil() {
+    try { return (localStorage.getItem(SCONT_ACI2_KEY) || "").trim() || DEFAULT_ACI2_PERFIL; }
+    catch { return DEFAULT_ACI2_PERFIL; }
+  }
+  function setAci2Perfil(nome) {
+    try {
+      const v = String(nome || "").trim();
+      if (v) localStorage.setItem(SCONT_ACI2_KEY, v);
+      else localStorage.removeItem(SCONT_ACI2_KEY);
+    } catch {}
+  }
+
+  function parsePerfilNaoEncontrado(msg) {
+    const s = String(msg || "");
+    const m = s.match(/PERFIL_NAO_ENCONTRADO::(\{[\s\S]*?\})(?:\s*\||$)/);
+    if (!m) return null;
+    try { return JSON.parse(m[1]); } catch { return null; }
+  }
+
+  function buildFiscalEmailDraft(al) {
+    const doc = al.doc_id || "subprocesso";
+    const obj = (al.objeto || al.titulo || "").trim();
+    const nes = Array.isArray(al.nes_processo) && al.nes_processo.length ? al.nes_processo.join(", ") : "";
+    const pend = (al.motivo_curto || al.pendencia || "").trim();
+    const assunto = `Subprocesso ${doc}${nes ? ` (${nes})` : ""} — acompanhamento no SILOMS`;
+    const linhas = [
+      "Bom dia,",
+      "",
+      `Acabei de encaminhar o subprocesso ${doc}${obj ? ` (${obj})` : ""}${nes ? `, referente à NE ${nes},` : ""} para a sua caixa no SILOMS.`,
+    ];
+    if (pend) {
+      linhas.push(`Quando conseguir dar uma olhada, o ponto principal é: ${pend.replace(/\.$/, "")}.`);
+    } else {
+      linhas.push("Quando conseguir dar uma olhada, peço a gentileza de conferir e seguir com as providências por aí para não travar o andamento.");
+    }
+    linhas.push("", "Se precisar de algum documento ou esclarecimento da nossa parte, é só chamar.", "", "Um abraço,", "Subseção de Contratos — BASM");
+    return { assunto, corpo: linhas.join("\n") };
+  }
+
+  function appendSmartRouteActions(baseActions, al) {
+    const list = Array.isArray(baseActions) ? baseActions.slice() : [];
+    const aciPerfil = getAci2Perfil();
+    const hasTipo = (t) => list.some((a) => a.tipo === t);
+    if (!hasTipo("smart_aci2")) {
+      list.push({
+        tipo: "smart_aci2",
+        titulo: "Mandar para ACI-2",
+        subtitulo: `Encaminha para ${aciPerfil} (insere etapa se necessário)`,
+        destino_perfil: aciPerfil,
+        destino_label: aciPerfil,
+        precisa_inserir_etapa: true,
+        despacho: "Encaminho à ACI-2 para conferência de contratos e prosseguimento.",
+      });
+    }
+    if (!hasTipo("smart_gestor")) {
+      list.push({
+        tipo: "smart_gestor",
+        titulo: "Gestor de Contratos",
+        subtitulo: "Verifica automaticamente se precisa inserir etapa e encaminha ao Gestor",
+        destino_perfil: "GESTOR DE CONTRATOS",
+        destino_label: "Gestor de Contratos",
+        precisa_inserir_etapa: true,
+        despacho: "Encaminho ao Gestor de Contratos para ciência, conferência e deliberação.",
+      });
+    }
+    if (!hasTipo("smart_fiscal")) {
+      list.push({
+        tipo: "smart_fiscal",
+        titulo: "Fiscal de Contrato",
+        subtitulo: "Encaminha ao Fiscal e prepara e-mail de lembrete",
+        destino_perfil: "FISCAL DE CONTRATO",
+        destino_label: "Fiscal de Contrato",
+        precisa_inserir_etapa: true,
+        despacho: "Encaminho ao Fiscal de Contrato para ciência e adoção das providências pertinentes.",
+      });
+    }
+    return list;
+  }
+
   function buildCleanFallbackActions(al) {
-    if (Array.isArray(al.acoes_sugeridas) && al.acoes_sugeridas.length) return al.acoes_sugeridas;
-    if (al.plano_acao) return [al.plano_acao];
+    if (Array.isArray(al.acoes_sugeridas) && al.acoes_sugeridas.length) return appendSmartRouteActions(al.acoes_sugeridas, al);
+    if (al.plano_acao) return appendSmartRouteActions([al.plano_acao], al);
     const av = (al.auditoria_pdf?.avaliacoes && al.auditoria_pdf.avaliacoes[0]) || {};
     const nesProc = formatListPt(al.nes_processo || []);
     const nesPdf = formatListPt(av.nes_pdf || []);
@@ -321,7 +403,7 @@
         ? `Encaminho para correção do comprovante de e-mail anexado, pois o arquivo juntado refere-se à nota de empenho ${nesPdf}, divergindo da nota de empenho ${nesProc} deste subprocesso.`
         : "Encaminho para correção do comprovante de e-mail anexado, pois o arquivo juntado refere-se a nota de empenho diversa da deste subprocesso.";
     }
-    return [{
+    return appendSmartRouteActions([{
       tipo: "devolver_secao",
       titulo,
       subtitulo: "Inserir Contratos no fluxo e devolver para correção",
@@ -330,7 +412,7 @@
       precisa_inserir_etapa: true,
       despacho,
       alegacao_origem: al.etapa_anterior_despacho || null,
-    }];
+    }], al);
   }
 
   function cleanReasonText(al) {
@@ -968,6 +1050,50 @@
         <textarea id="ck-draft-despacho" class="ck-textarea" placeholder="Escreva o despacho de retorno ou clique em Gerar com IA...">${esc(spec.draftDespacho ?? chosen.despacho ?? "")}</textarea>
       </div>
 
+      <div class="ck-smart-routes">
+        <div class="ck-smart-routes-head">
+          <span class="ck-smart-routes-title">Atalhos rápidos de fluxo</span>
+          <button type="button" class="ck-btn quiet" id="ck-toggle-aci-remap" style="height:24px;font-size:11px;">Remapear ACI-2</button>
+        </div>
+        <div class="ck-smart-route-btns">
+          ${actions.map((a, idx) => {
+            if (!String(a.tipo || "").startsWith("smart_")) return "";
+            const active = idx === (spec.actionIdx || 0);
+            return `<button type="button" class="ck-route-chip ${active ? "active" : ""}" data-smart-act-idx="${idx}">${esc(a.titulo)}</button>`;
+          }).join("")}
+        </div>
+        ${spec.showAciRemap ? `
+          <div class="ck-remap-box">
+            <div><strong>Perfil da ACI-2 no SILOMS</strong> (atual: <code>${esc(getAci2Perfil())}</code>)</div>
+            ${Array.isArray(spec.aciPerfisDisponiveis) && spec.aciPerfisDisponiveis.length ? `
+              <div class="ck-remap-row">
+                <select id="ck-aci-remap-select" class="ck-input" style="flex:1;min-width:200px;height:32px;">
+                  ${spec.aciPerfisDisponiveis.map((p) => `<option value="${esc(p)}" ${p === getAci2Perfil() ? "selected" : ""}>${esc(p)}</option>`).join("")}
+                </select>
+                <button type="button" class="ck-btn primary" id="ck-aci-remap-save-sel" style="height:32px;">Usar selecionado</button>
+              </div>` : ""}
+            <div class="ck-remap-row">
+              <input type="text" id="ck-aci-remap-input" class="ck-input" style="flex:1;min-width:200px;height:32px;" value="${esc(getAci2Perfil())}" placeholder="Ex.: ACI-2 - Conf. Contratos" />
+              <button type="button" class="ck-btn" id="ck-aci-remap-save" style="height:32px;">Salvar nome</button>
+            </div>
+          </div>` : ""}
+        ${chosen.tipo === "smart_fiscal" ? (() => {
+          const mail = spec.fiscalMail || buildFiscalEmailDraft(al);
+          return `
+            <div class="ck-fiscal-mail">
+              <div class="ck-fiscal-mail-head">
+                <span>E-mail de lembrete para o Fiscal</span>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="ck-btn" id="ck-copy-fiscal-mail" style="height:26px;font-size:11.5px;">Copiar e-mail</button>
+                  <a class="ck-btn quiet" id="ck-mailto-fiscal" href="mailto:?subject=${encodeURIComponent(mail.assunto)}&body=${encodeURIComponent(mail.corpo)}" style="height:26px;font-size:11.5px;text-decoration:none;">Abrir no Mail ↗</a>
+                </div>
+              </div>
+              <input type="text" id="ck-fiscal-mail-subj" class="ck-input" style="height:32px;font-size:12px;" value="${esc(mail.assunto)}" />
+              <textarea id="ck-fiscal-mail-body" class="ck-textarea">${esc(mail.corpo)}</textarea>
+            </div>`;
+        })() : ""}
+      </div>
+
       <div class="ck-sheet-footer">
         <div class="ck-as-route-line">
           ${chosen.precisa_inserir_etapa
@@ -1220,6 +1346,68 @@
             cs.sheet.draftDespacho = cached.despacho_saneador;
             toast("Despacho sugerido aplicado.");
           }
+        };
+      }
+
+      bodyEl.querySelectorAll("[data-smart-act-idx]").forEach((btn) => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.smartActIdx);
+          if (!Number.isNaN(idx) && actions[idx]) {
+            cs.sheet.actionIdx = idx;
+            cs.sheet.draftDespacho = actions[idx].despacho || "";
+            if (actions[idx].tipo === "smart_fiscal" && !cs.sheet.fiscalMail) {
+              cs.sheet.fiscalMail = buildFiscalEmailDraft(al);
+            }
+            renderSheet();
+          }
+        };
+      });
+      const remapToggle = bodyEl.querySelector("#ck-toggle-aci-remap");
+      if (remapToggle) {
+        remapToggle.onclick = () => {
+          cs.sheet.showAciRemap = !cs.sheet.showAciRemap;
+          renderSheet();
+        };
+      }
+      const remapSave = bodyEl.querySelector("#ck-aci-remap-save");
+      if (remapSave) {
+        remapSave.onclick = () => {
+          const val = (bodyEl.querySelector("#ck-aci-remap-input")?.value || "").trim();
+          if (!val) return toast("Informe o nome do perfil no SILOMS.");
+          setAci2Perfil(val);
+          cs.sheet.showAciRemap = false;
+          toast(`Perfil ACI-2 atualizado para: ${val}`);
+          renderSheet();
+        };
+      }
+      const remapSaveSel = bodyEl.querySelector("#ck-aci-remap-save-sel");
+      if (remapSaveSel) {
+        remapSaveSel.onclick = () => {
+          const val = (bodyEl.querySelector("#ck-aci-remap-select")?.value || "").trim();
+          if (!val) return;
+          setAci2Perfil(val);
+          cs.sheet.showAciRemap = false;
+          toast(`Perfil ACI-2 remapeado para: ${val}`);
+          renderSheet();
+        };
+      }
+      const fSubj = bodyEl.querySelector("#ck-fiscal-mail-subj");
+      const fBody = bodyEl.querySelector("#ck-fiscal-mail-body");
+      const syncFiscalMail = () => {
+        if (!cs.sheet.fiscalMail) cs.sheet.fiscalMail = buildFiscalEmailDraft(al);
+        if (fSubj) cs.sheet.fiscalMail.assunto = fSubj.value;
+        if (fBody) cs.sheet.fiscalMail.corpo = fBody.value;
+        const ml = bodyEl.querySelector("#ck-mailto-fiscal");
+        if (ml) ml.href = `mailto:?subject=${encodeURIComponent(cs.sheet.fiscalMail.assunto)}&body=${encodeURIComponent(cs.sheet.fiscalMail.corpo)}`;
+      };
+      if (fSubj) fSubj.oninput = syncFiscalMail;
+      if (fBody) fBody.oninput = syncFiscalMail;
+      const copyFiscalBtn = bodyEl.querySelector("#ck-copy-fiscal-mail");
+      if (copyFiscalBtn) {
+        copyFiscalBtn.onclick = () => {
+          syncFiscalMail();
+          const m = cs.sheet.fiscalMail || buildFiscalEmailDraft(al);
+          copyText(`Assunto: ${m.assunto}\n\n${m.corpo}`, "E-mail para o Fiscal copiado");
         };
       }
 
