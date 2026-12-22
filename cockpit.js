@@ -326,7 +326,7 @@
       titulo,
       subtitulo: "Inserir Contratos no fluxo e devolver para correção",
       destino_perfil: "CONTRATOS",
-      destino_label: "Célula / Subseção de Contratos",
+      destino_label: "Subseção de Contratos",
       precisa_inserir_etapa: true,
       despacho,
       alegacao_origem: al.etapa_anterior_despacho || null,
@@ -865,7 +865,7 @@
     const neProc = formatListPt(al.nes_processo || []) || "—";
     const nePdf = av && Array.isArray(av.nes_pdf) && av.nes_pdf.length ? formatListPt(av.nes_pdf) : null;
     const motivoLimpo = cleanReasonText(al);
-    const destLabel = chosen.destino_label || (chosen.destino_perfil === "CONTRATOS" ? "Célula / Subseção de Contratos" : chosen.destino_perfil) || "Próxima etapa";
+    const destLabel = chosen.destino_label || (chosen.destino_perfil === "CONTRATOS" ? "Subseção de Contratos" : chosen.destino_perfil) || "Próxima etapa";
     const silomsUrl = getSilomsDirectUrl(al);
     const aiMerit = isOwnerAiAllowed() ? loadAiMeritCache(al) : null;
 
@@ -1019,46 +1019,90 @@
   function renderStationSheet() {
     const a = cs.agent, st = agentStatus();
     const sh = a?.session_health?.siloms || {};
-    const sessTxt = !sh.session_exists ? "Ausente" : (sh.session_age_hours < 1 ? "Ativa (recente)" : `Salva há ${sh.session_age_hours}h`);
-    return `
-      <div class="ck-kv">
-        <div class="ck-kv-row"><span class="ck-kv-k">Estação da Base</span><span class="ck-kv-v">${esc(st.label)}</span></div>
-        <div class="ck-kv-row"><span class="ck-kv-k">Último contato</span><span class="ck-kv-v tabular">${esc(relAge(a?.last_heartbeat_at))}</span></div>
-        <div class="ck-kv-row"><span class="ck-kv-k">Sessão SILOMS</span><span class="ck-kv-v">${esc(sessTxt)}</span></div>
-        <div class="ck-kv-row"><span class="ck-kv-k">Ambiente</span><span class="ck-kv-v">${esc(a?.os_version || "macOS Ventura")}</span></div>
-      </div>
+    const sessOk = !!sh.session_exists && (sh.session_age_hours == null || sh.session_age_hours < 8);
+    const sessWarn = !!sh.session_exists && !sessOk;
+    const sessTone = sessOk ? "ok" : (sessWarn ? "warn" : "error");
+    const sessTxt = !sh.session_exists ? "Sessão ausente" : (sh.session_age_hours < 1 ? "SILOMS ativo" : `SILOMS há ${sh.session_age_hours}h`);
+    const dotTone = st.tone || (st.online ? "online" : "offline");
+    const cleanLogs = cs.logs.slice(0, 12);
 
-      <div style="display:flex;flex-wrap:wrap;gap:8px;">
-        <button type="button" class="ck-btn primary" data-st-act="siloms_auth">Renovar login SILOMS</button>
-        <button type="button" class="ck-btn" data-st-act="collector_sync">Atualizar painel SCONT</button>
-        <button type="button" class="ck-btn" data-st-act="ping">Testar conexão</button>
-        <button type="button" class="ck-btn" data-st-act="self_update">Atualizar agente</button>
+    return `
+      <div class="ck-st-hero">
+        <div class="ck-st-hero-top">
+          <div class="ck-st-id">
+            <span class="ck-dot ${esc(dotTone)}" style="width:9px;height:9px;"></span>
+            <div>
+              <div class="ck-st-name">${esc(st.label || "Estação da Base")}</div>
+              <div class="ck-st-meta">${esc(a?.os_version || "macOS Ventura")} · contato ${esc(relAge(a?.last_heartbeat_at))}</div>
+            </div>
+          </div>
+          <span class="ck-st-badge ${sessTone}">${esc(sessTxt)}</span>
+        </div>
       </div>
 
       <div class="ck-group">
-        <div class="ck-group-label">Preferências da verificação SILOMS</div>
-        <div class="ck-kv" style="padding:12px 13px;display:flex;flex-direction:column;gap:10px;">
-          <div class="ck-field">
-            <label class="ck-label" for="ck-sh-despacho">Despacho personalizado em lote (vazio = padrão)</label>
-            <input id="ck-sh-despacho" class="ck-input" type="text" placeholder="Ex.: Encaminho para providências..." value="${esc(cs.form.despacho)}" />
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end;">
-            <div class="ck-field">
-              <label class="ck-label" for="ck-sh-limit">Limitar quantidade</label>
-              <input id="ck-sh-limit" class="ck-input tabular" type="number" min="1" max="50" placeholder="Todos" value="${esc(cs.form.limit)}" />
+        <div class="ck-group-label">Ações rápidas</div>
+        <div class="ck-st-grid">
+          <button type="button" class="ck-st-tile primary" data-st-act="siloms_auth">
+            <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+            <span class="ck-st-tile-title">Renovar SILOMS</span>
+            <span class="ck-st-tile-sub">Login manual no iMac</span>
+          </button>
+          <button type="button" class="ck-st-tile" data-st-act="collector_sync">
+            <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></span>
+            <span class="ck-st-tile-title">Atualizar SCONT</span>
+            <span class="ck-st-tile-sub">Sincronizar painel</span>
+          </button>
+          <button type="button" class="ck-st-tile" data-st-act="ping">
+            <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
+            <span class="ck-st-tile-title">Testar conexão</span>
+            <span class="ck-st-tile-sub">Ping na estação</span>
+          </button>
+          <button type="button" class="ck-st-tile" data-st-act="self_update">
+            <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></span>
+            <span class="ck-st-tile-title">Atualizar agente</span>
+            <span class="ck-st-tile-sub">Baixar última versão</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="ck-group">
+        <div class="ck-group-label">Preferências da verificação</div>
+        <div class="ck-st-card">
+          <div class="ck-st-row">
+            <div>
+              <div class="ck-st-row-title">Executar em segundo plano</div>
+              <div class="ck-st-row-sub">Mantém o navegador oculto durante a varredura</div>
             </div>
-            <label style="display:flex;align-items:center;gap:7px;height:36px;font-size:12.5px;color:var(--text-body);cursor:pointer;">
-              <input id="ck-sh-headless" type="checkbox" ${cs.form.headless ? "checked" : ""} style="accent-color:var(--accent);" />
-              <span>Segundo plano</span>
+            <label class="ck-switch">
+              <input id="ck-sh-headless" type="checkbox" ${cs.form.headless ? "checked" : ""} />
+              <span class="ck-switch-track"></span>
             </label>
+          </div>
+          <div class="ck-st-row">
+            <div>
+              <div class="ck-st-row-title">Limite por varredura</div>
+              <div class="ck-st-row-sub">Deixe vazio para verificar toda a caixa</div>
+            </div>
+            <input id="ck-sh-limit" class="ck-input tabular" style="width:84px;text-align:center;" type="number" min="1" max="50" placeholder="Todos" value="${esc(cs.form.limit)}" />
+          </div>
+          <div class="ck-st-row col">
+            <label class="ck-st-row-title" for="ck-sh-despacho">Despacho padrão em lote</label>
+            <input id="ck-sh-despacho" class="ck-input" type="text" placeholder="Vazio = usa o texto automático de cada rotina" value="${esc(cs.form.despacho)}" />
           </div>
         </div>
       </div>
 
       <details class="ck-debug-box">
-        <summary>Diagnóstico técnico (debug · ${cs.logs.length} registros)</summary>
-        <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
-          ${cs.logs.slice(0, 25).map((l) => `<div class="ck-log-line ${esc(l.level)}"><div class="ck-log-meta"><span>${esc((l.plugin || "estação").toUpperCase())}</span><span class="tabular">${esc(fmtDate(l.created_at))}</span></div><div class="ck-log-msg">${esc(l.message)}</div></div>`).join("") || `<div class="ck-empty" style="padding:14px;">Sem registros.</div>`}
+        <summary>Atividade técnica (${cs.logs.length})</summary>
+        <div class="ck-st-log-list">
+          ${cleanLogs.map((l) => {
+            const msg = String(l.message || "").replace(/^Executando\s+siloms_cli\.py\s+/i, "SILOMS · ");
+            return `<div class="ck-st-log-item ${esc(l.level || "info")}">
+              <div class="ck-st-log-top"><span>${esc((l.plugin || "estação").toUpperCase())}</span><span class="tabular">${esc(fmtDate(l.created_at))}</span></div>
+              <div class="ck-st-log-text">${esc(msg.length > 140 ? msg.slice(0, 140) + "…" : msg)}</div>
+            </div>`;
+          }).join("") || `<div class="ck-st-row-sub" style="padding:8px 2px;">Sem eventos recentes.</div>`}
         </div>
       </details>
     `;
@@ -1547,7 +1591,7 @@
           ${items.map((it) => {
             const id = String(it.doc_id || it.nr_documento || "");
             const checked = sel.has(id);
-            const destLabel = it.destino_perfil === "CONTRATOS" ? "Célula / Subseção de Contratos" : (it.destino_perfil || it.proxima_etapa || it.etapa_atual || "");
+            const destLabel = it.destino_perfil === "CONTRATOS" ? "Subseção de Contratos" : (it.destino_perfil || it.proxima_etapa || it.etapa_atual || "");
             return `<label class="ck-mail-row ${checked ? "checked-row" : ""}">
               <input type="checkbox" data-ck-job="${esc(job.id)}" data-ck-id="${esc(id)}" ${checked ? "checked" : ""} style="margin-top:4px;accent-color:var(--accent);width:15px;height:15px;flex-shrink:0;" />
               <div class="ck-mail-body">
@@ -1613,10 +1657,12 @@
                     <span class="ck-tag ${isCtrl || isNeDiv ? "error" : "warn"}">${esc(isCtrl ? "Controle Interno" : (isNeDiv ? "NE divergente" : (al.alerta_sem_email ? "Ajuste de anexo" : "Retorno")))}</span>
                     ${al.pag ? `<span class="ck-tag tabular">PAG ${esc(al.pag)}</span>` : ""}
                     ${al.etapa_anterior ? `<span class="ck-tag">${esc(al.etapa_anterior)}</span>` : ""}
-                    ${getSilomsDirectUrl(al) ? `<a class="ck-tag" href="${esc(getSilomsDirectUrl(al))}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" style="text-decoration:none;font-weight:600;">Abrir no SILOMS ↗</a>` : ""}
                   </div>
                 </div>
-                <span class="ck-chevron">›</span>
+                <div class="ck-mail-aside">
+                  ${getSilomsDirectUrl(al) ? `<a class="ck-siloms-pill" href="${esc(getSilomsDirectUrl(al))}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Abrir subprocesso direto no SILOMS"><span>SILOMS</span><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3.5 8.5L8.5 3.5M8.5 3.5H4.25M8.5 3.5V7.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>` : ""}
+                  <span class="ck-chevron">›</span>
+                </div>
               </div>`;
             }).join("")}
           </div>
