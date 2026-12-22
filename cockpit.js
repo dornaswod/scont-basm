@@ -308,20 +308,63 @@
   }
 
   const SCONT_ACI2_KEY = "scont_aci2_perfil_override_v1";
+  const SCONT_PERFIL_MAP_KEY = "scont_siloms_perfis_v1";
   const FISCAL_EMAIL_MAP_KEY = "scont_fiscal_email_by_doc_v1";
-  const DEFAULT_ACI2_PERFIL = "ACI-2 - Conf. Contratos";
+  const DEFAULT_PERFIL_MAP = {
+    scont: "CONTRATOS",
+    gestor: "GESTOR DE CONTRATOS",
+    aci2: "ACI-2 - Conf. Contratos",
+    fiscal: "FISCAL DE CONTRATO",
+  };
 
-  function getAci2Perfil() {
-    try { return (localStorage.getItem(SCONT_ACI2_KEY) || "").trim() || DEFAULT_ACI2_PERFIL; }
-    catch { return DEFAULT_ACI2_PERFIL; }
-  }
-  function setAci2Perfil(nome) {
+  function syncDeviceAttribute() {
     try {
-      const v = String(nome || "").trim();
-      if (v) localStorage.setItem(SCONT_ACI2_KEY, v);
-      else localStorage.removeItem(SCONT_ACI2_KEY);
+      const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+      const uaMobile = /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent || "");
+      const narrow = window.innerWidth < 860;
+      const isMobile = narrow || (coarse && uaMobile && window.innerWidth < 1024);
+      document.documentElement.dataset.device = isMobile ? "mobile" : "desktop";
     } catch {}
   }
+  syncDeviceAttribute();
+  window.addEventListener("resize", syncDeviceAttribute, { passive: true });
+
+  function getPerfilMap() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(SCONT_PERFIL_MAP_KEY) || "{}"); } catch {}
+    // Migrar override antigo da ACI-2 se existir
+    try {
+      const legacyAci = (localStorage.getItem(SCONT_ACI2_KEY) || "").trim();
+      if (legacyAci && !saved.aci2) saved.aci2 = legacyAci;
+    } catch {}
+    return {
+      scont: String(saved.scont || "").trim() || DEFAULT_PERFIL_MAP.scont,
+      gestor: String(saved.gestor || "").trim() || DEFAULT_PERFIL_MAP.gestor,
+      aci2: String(saved.aci2 || "").trim() || DEFAULT_PERFIL_MAP.aci2,
+      fiscal: String(saved.fiscal || "").trim() || DEFAULT_PERFIL_MAP.fiscal,
+    };
+  }
+  function savePerfilMap(next) {
+    try {
+      const cur = getPerfilMap();
+      const merged = {
+        scont: String(next?.scont ?? cur.scont).trim() || DEFAULT_PERFIL_MAP.scont,
+        gestor: String(next?.gestor ?? cur.gestor).trim() || DEFAULT_PERFIL_MAP.gestor,
+        aci2: String(next?.aci2 ?? cur.aci2).trim() || DEFAULT_PERFIL_MAP.aci2,
+        fiscal: String(next?.fiscal ?? cur.fiscal).trim() || DEFAULT_PERFIL_MAP.fiscal,
+      };
+      localStorage.setItem(SCONT_PERFIL_MAP_KEY, JSON.stringify(merged));
+      localStorage.setItem(SCONT_ACI2_KEY, merged.aci2);
+    } catch {}
+  }
+  function resetPerfilMap() {
+    try {
+      localStorage.removeItem(SCONT_PERFIL_MAP_KEY);
+      localStorage.removeItem(SCONT_ACI2_KEY);
+    } catch {}
+  }
+  function getAci2Perfil() { return getPerfilMap().aci2; }
+
   function getSavedFiscalEmail(docId) {
     try {
       const map = JSON.parse(localStorage.getItem(FISCAL_EMAIL_MAP_KEY) || "{}");
@@ -385,60 +428,77 @@
   }
 
   function appendSmartRouteActions(baseActions, al) {
+    // Cabine é a tela do Gestor: destinos = Subseção de Contratos, ACI-2 e Fiscal de Contrato
+    const pmap = getPerfilMap();
     const list = [];
-    const seenKeys = new Set();
-    const normKey = (p) => String(p || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const seen = new Set();
+    const bucket = (a) => {
+      const p = String(a.destino_perfil || a.destino_label || "").toUpperCase();
+      if (a.tipo === "smart_aci2" || /ACI/.test(p)) return "aci2";
+      if (a.tipo === "smart_fiscal" || /FISCAL/.test(p)) return "fiscal";
+      if (a.tipo === "smart_scont" || (/CONTRATOS|SCONT/.test(p) && !/GESTOR/.test(p))) return "scont";
+      if (/GESTOR/.test(p)) return "gestor_skip";
+      return a.tipo || p;
+    };
     for (const raw of (Array.isArray(baseActions) ? baseActions : [])) {
       const a = { ...raw };
-      if (/ACI/i.test(a.destino_perfil || a.destino_label || "")) {
+      const b = bucket(a);
+      if (b === "gestor_skip") continue;
+      if (b === "aci2") {
         a.despacho = "Encaminho para conferência";
-        a.destino_perfil = getAci2Perfil();
-        a.destino_label = getAci2Perfil();
+        a.destino_perfil = pmap.aci2;
+        a.destino_label = pmap.aci2;
         a.short_label = "ACI-2";
+      } else if (b === "scont") {
+        a.destino_perfil = pmap.scont;
+        a.destino_label = "Subseção de Contratos";
+        a.short_label = "Subseção de Contratos";
+      } else if (b === "fiscal") {
+        a.destino_perfil = pmap.fiscal;
+        a.destino_label = pmap.fiscal;
+        a.short_label = "Fiscal de Contrato";
       }
-      const k = a.tipo || normKey(a.destino_perfil);
-      if (!seenKeys.has(k)) {
-        seenKeys.add(k);
+      if (!seen.has(b)) {
+        seen.add(b);
         list.push(a);
       }
     }
-    const aciPerfil = getAci2Perfil();
-    const ensure = (item) => {
-      const k = normKey(item.destino_perfil);
-      if (!list.some((x) => x.tipo === item.tipo || normKey(x.destino_perfil) === k)) {
-        list.push(item);
-      }
-    };
-    ensure({
-      tipo: "smart_aci2",
-      short_label: "ACI-2",
-      titulo: "ACI-2",
-      subtitulo: "Conferência de Contratos",
-      destino_perfil: aciPerfil,
-      destino_label: aciPerfil,
-      precisa_inserir_etapa: true,
-      despacho: "Encaminho para conferência",
-    });
-    ensure({
-      tipo: "smart_gestor",
-      short_label: "Gestor de Contratos",
-      titulo: "Gestor de Contratos",
-      subtitulo: "Insere etapa se necessário",
-      destino_perfil: "GESTOR DE CONTRATOS",
-      destino_label: "Gestor de Contratos",
-      precisa_inserir_etapa: true,
-      despacho: "Encaminho ao Gestor de Contratos para conferência e deliberação.",
-    });
-    ensure({
-      tipo: "smart_fiscal",
-      short_label: "Fiscal de Contrato",
-      titulo: "Fiscal de Contrato",
-      subtitulo: "Trâmite + e-mail de lembrete",
-      destino_perfil: "FISCAL DE CONTRATO",
-      destino_label: "Fiscal de Contrato",
-      precisa_inserir_etapa: true,
-      despacho: "Encaminho ao Fiscal de Contrato para ciência e providências.",
-    });
+    if (!seen.has("scont")) {
+      list.unshift({
+        tipo: "smart_scont",
+        short_label: "Subseção de Contratos",
+        titulo: "Subseção de Contratos",
+        subtitulo: pmap.scont,
+        destino_perfil: pmap.scont,
+        destino_label: "Subseção de Contratos",
+        precisa_inserir_etapa: true,
+        despacho: "Encaminho à Subseção de Contratos para providências.",
+      });
+    }
+    if (!seen.has("aci2")) {
+      list.push({
+        tipo: "smart_aci2",
+        short_label: "ACI-2",
+        titulo: "ACI-2",
+        subtitulo: pmap.aci2,
+        destino_perfil: pmap.aci2,
+        destino_label: pmap.aci2,
+        precisa_inserir_etapa: true,
+        despacho: "Encaminho para conferência",
+      });
+    }
+    if (!seen.has("fiscal")) {
+      list.push({
+        tipo: "smart_fiscal",
+        short_label: "Fiscal de Contrato",
+        titulo: "Fiscal de Contrato",
+        subtitulo: "SILOMS + E-mail",
+        destino_perfil: pmap.fiscal,
+        destino_label: pmap.fiscal,
+        precisa_inserir_etapa: true,
+        despacho: "Encaminho ao Fiscal de Contrato para ciência e providências.",
+      });
+    }
     return list;
   }
 
@@ -1104,7 +1164,7 @@
           <div class="ck-dest-box">
             <div class="ck-dest-head">
               <span class="ck-dest-title">Encaminhar para</span>
-              <button type="button" class="ck-btn quiet" id="ck-toggle-aci-remap" style="height:24px;font-size:11px;">Remapear ACI-2</button>
+              <button type="button" class="ck-btn quiet" id="ck-toggle-aci-remap" style="height:24px;font-size:11px;">Remapear caixas</button>
             </div>
             <div class="ck-dest-grid">
               ${actions.map((act, i) => `
@@ -1113,21 +1173,23 @@
                   <span class="ck-dest-btn-hint">${esc(btnHint(act))}</span>
                 </button>`).join("")}
             </div>
-            ${spec.showAciRemap ? `
+            ${spec.showAciRemap ? (() => {
+              const pm = getPerfilMap();
+              return `
               <div class="ck-remap-box">
-                <div><strong>Perfil ACI-2 no SILOMS:</strong> <code>${esc(getAci2Perfil())}</code></div>
-                ${Array.isArray(spec.aciPerfisDisponiveis) && spec.aciPerfisDisponiveis.length ? `
-                  <div class="ck-remap-row">
-                    <select id="ck-aci-remap-select" class="ck-input" style="flex:1;min-width:180px;height:32px;">
-                      ${spec.aciPerfisDisponiveis.map((p) => `<option value="${esc(p)}" ${p === getAci2Perfil() ? "selected" : ""}>${esc(p)}</option>`).join("")}
-                    </select>
-                    <button type="button" class="ck-btn primary" id="ck-aci-remap-save-sel" style="height:32px;">Usar</button>
-                  </div>` : ""}
-                <div class="ck-remap-row">
-                  <input type="text" id="ck-aci-remap-input" class="ck-input" style="flex:1;min-width:180px;height:32px;" value="${esc(getAci2Perfil())}" placeholder="Ex.: ACI-2 - Conf. Contratos" />
-                  <button type="button" class="ck-btn" id="ck-aci-remap-save" style="height:32px;">Salvar</button>
+                <div><strong>Nomes exatos das caixas no SILOMS</strong> (edite qualquer uma se mudar):</div>
+                <div class="ck-remap-grid">
+                  <div class="ck-remap-field"><label>Subseção de Contratos</label><input type="text" id="ck-map-scont" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.scont)}" /></div>
+                  <div class="ck-remap-field"><label>Gestor de Contratos</label><input type="text" id="ck-map-gestor" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.gestor)}" /></div>
+                  <div class="ck-remap-field"><label>ACI-2</label><input type="text" id="ck-map-aci2" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.aci2)}" /></div>
+                  <div class="ck-remap-field"><label>Fiscal de Contrato</label><input type="text" id="ck-map-fiscal" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.fiscal)}" /></div>
                 </div>
-              </div>` : ""}
+                <div class="ck-remap-row">
+                  <button type="button" class="ck-btn quiet" id="ck-map-reset" style="height:28px;font-size:11.5px;">Restaurar padrões</button>
+                  <button type="button" class="ck-btn primary" id="ck-aci-remap-save" style="height:28px;font-size:11.5px;">Salvar caixas</button>
+                </div>
+              </div>`;
+            })() : ""}
           </div>
 
           <div class="ck-field">
@@ -1146,7 +1208,7 @@
               </div>
               <input type="email" id="ck-fiscal-mail-to" class="ck-input" style="height:34px;font-size:12.5px;" value="${esc(fiscalMail.para || "")}" placeholder="E-mail do fiscal (ex.: fulano@fab.mil.br)" />
               <input type="text" id="ck-fiscal-mail-subj" class="ck-input" style="height:32px;font-size:12px;" value="${esc(fiscalMail.assunto)}" />
-              <textarea id="ck-fiscal-mail-body" class="ck-textarea" style="min-height:110px;">${esc(fiscalMail.corpo)}</textarea>
+              <textarea id="ck-fiscal-mail-body" class="ck-textarea" style="min-height:160px;">${esc(fiscalMail.corpo)}</textarea>
               <div class="ck-fiscal-mail-actions">
                 <button type="button" class="ck-btn primary" id="ck-send-fiscal-mail" style="flex:1;justify-content:center;">Encaminhar e-mail</button>
                 <button type="button" class="ck-btn" id="ck-copy-fiscal-mail">Copiar</button>
@@ -1423,22 +1485,22 @@
       const remapSave = bodyEl.querySelector("#ck-aci-remap-save");
       if (remapSave) {
         remapSave.onclick = () => {
-          const val = (bodyEl.querySelector("#ck-aci-remap-input")?.value || "").trim();
-          if (!val) return toast("Informe o nome do perfil no SILOMS.");
-          setAci2Perfil(val);
+          savePerfilMap({
+            scont: bodyEl.querySelector("#ck-map-scont")?.value,
+            gestor: bodyEl.querySelector("#ck-map-gestor")?.value,
+            aci2: bodyEl.querySelector("#ck-map-aci2")?.value,
+            fiscal: bodyEl.querySelector("#ck-map-fiscal")?.value,
+          });
           cs.sheet.showAciRemap = false;
-          toast(`Perfil ACI-2 atualizado para: ${val}`);
+          toast("Mapeamento de caixas do SILOMS atualizado.");
           renderSheet();
         };
       }
-      const remapSaveSel = bodyEl.querySelector("#ck-aci-remap-save-sel");
-      if (remapSaveSel) {
-        remapSaveSel.onclick = () => {
-          const val = (bodyEl.querySelector("#ck-aci-remap-select")?.value || "").trim();
-          if (!val) return;
-          setAci2Perfil(val);
-          cs.sheet.showAciRemap = false;
-          toast(`Perfil ACI-2 remapeado para: ${val}`);
+      const mapReset = bodyEl.querySelector("#ck-map-reset");
+      if (mapReset) {
+        mapReset.onclick = () => {
+          resetPerfilMap();
+          toast("Caixas restauradas para o padrão.");
           renderSheet();
         };
       }
@@ -2206,43 +2268,55 @@
   // Módulo unificado de Encaminhamento nos Cards do Hub (Efetivo + Gestor)
   // ============================================================================
   const hubFwdState = {};
-  function getHubFwdRoutes() {
-    const aci = getAci2Perfil();
+
+  function getHubFwdRoutes(isGestor) {
+    const pm = getPerfilMap();
+    const primary = isGestor
+      ? {
+          id: "scont",
+          label: "Subseção de Contratos",
+          hint: pm.scont,
+          perfil: pm.scont,
+          despacho: "Encaminho à Subseção de Contratos para providências.",
+        }
+      : {
+          id: "gestor",
+          label: "Gestor de Contratos",
+          hint: pm.gestor,
+          perfil: pm.gestor,
+          despacho: "Encaminho ao Gestor de Contratos para conferência e deliberação.",
+        };
     return [
-      {
-        id: "gestor",
-        label: "Gestor de Contratos",
-        hint: "Verifica etapa auto",
-        perfil: "GESTOR DE CONTRATOS",
-        despacho: "Encaminho ao Gestor de Contratos para conferência e deliberação.",
-      },
+      primary,
       {
         id: "aci2",
         label: "ACI-2",
-        hint: aci,
-        perfil: aci,
+        hint: pm.aci2,
+        perfil: pm.aci2,
         despacho: "Encaminho para conferência",
       },
       {
         id: "fiscal",
         label: "Fiscal de Contrato",
         hint: "SILOMS + E-mail",
-        perfil: "FISCAL DE CONTRATO",
+        perfil: pm.fiscal,
         despacho: "Encaminho ao Fiscal de Contrato para ciência e providências.",
       },
     ];
   }
 
-  function ensureHubState(p) {
+  function ensureHubState(p, isGestor) {
     const doc = String(p?.doc || p?.doc_id || "");
-    const routes = getHubFwdRoutes();
-    if (!hubFwdState[doc]) {
+    const routes = getHubFwdRoutes(!!isGestor);
+    if (!hubFwdState[doc] || hubFwdState[doc].isGestor !== !!isGestor) {
+      const prevMail = hubFwdState[doc]?.fiscalMail;
       hubFwdState[doc] = {
         proc: p,
-        routeId: "gestor",
+        isGestor: !!isGestor,
+        routeId: routes[0].id,
         despacho: routes[0].despacho,
         showRemap: false,
-        fiscalMail: buildFiscalEmailDraft({ doc_id: doc, objeto: p?.objeto || p?.titulo || p?.assunto || "" }),
+        fiscalMail: prevMail || buildFiscalEmailDraft({ doc_id: doc, objeto: p?.objeto || p?.titulo || p?.assunto || "" }),
       };
     } else {
       hubFwdState[doc].proc = p;
@@ -2250,21 +2324,23 @@
     return hubFwdState[doc];
   }
 
-  function renderHubFwdCard(p) {
+  function renderHubFwdCard(p, isGestor) {
     const doc = String(p?.doc || p?.doc_id || "");
     if (!doc) return "";
-    const st = ensureHubState(p);
-    const routes = getHubFwdRoutes();
+    const g = !!isGestor;
+    const st = ensureHubState(p, g);
+    const routes = getHubFwdRoutes(g);
     const cur = routes.find((r) => r.id === st.routeId) || routes[0];
-    const canAuto = !!cs.authorized;
+    const canAuto = !!(cs.authorized && g);
+    const pm = getPerfilMap();
     return `
       <div class="hub-fwd-card" id="hub-fwd-card-${esc(doc)}">
         <div class="ck-dest-head">
           <div>
             <div class="ck-dest-title">Encaminhar no SILOMS</div>
-            <div class="ck-dest-sub">${canAuto ? "Envia via Estação (com conferência prévia)" : "Prepara o despacho e abre o processo no SILOMS"}</div>
+            <div class="ck-dest-sub">${canAuto ? "Envia via Estação (conferência prévia)" : "Prepara o despacho e abre no SILOMS"}</div>
           </div>
-          <button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" onclick="window.SCONT_FWD.toggleRemap('${esc(doc)}')">Remapear ACI-2</button>
+          <button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" onclick="window.SCONT_FWD.toggleRemap('${esc(doc)}')">Remapear caixas</button>
         </div>
 
         <div class="ck-dest-grid">
@@ -2277,10 +2353,16 @@
 
         ${st.showRemap ? `
           <div class="ck-remap-box">
-            <div><strong>Perfil ACI-2 no SILOMS:</strong> <code>${esc(getAci2Perfil())}</code></div>
+            <div><strong>Nomes exatos das caixas no SILOMS</strong></div>
+            <div class="ck-remap-grid">
+              <div class="ck-remap-field"><label>Subseção de Contratos</label><input type="text" id="hub-map-scont-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.scont)}" /></div>
+              <div class="ck-remap-field"><label>Gestor de Contratos</label><input type="text" id="hub-map-gestor-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.gestor)}" /></div>
+              <div class="ck-remap-field"><label>ACI-2</label><input type="text" id="hub-map-aci2-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.aci2)}" /></div>
+              <div class="ck-remap-field"><label>Fiscal de Contrato</label><input type="text" id="hub-map-fiscal-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.fiscal)}" /></div>
+            </div>
             <div class="ck-remap-row">
-              <input type="text" id="hub-aci-remap-${esc(doc)}" class="ck-input" style="flex:1;min-width:160px;height:32px;" value="${esc(getAci2Perfil())}" placeholder="Ex.: ACI-2 - Conf. Contratos" />
-              <button type="button" class="ck-btn primary" style="height:32px;" onclick="window.SCONT_FWD.saveAci('${esc(doc)}')">Salvar</button>
+              <button type="button" class="ck-btn quiet" style="height:28px;font-size:11.5px;" onclick="window.SCONT_FWD.resetMap('${esc(doc)}')">Restaurar padrões</button>
+              <button type="button" class="ck-btn primary" style="height:28px;font-size:11.5px;" onclick="window.SCONT_FWD.saveMap('${esc(doc)}')">Salvar caixas</button>
             </div>
           </div>` : ""}
 
@@ -2295,9 +2377,9 @@
               <span>E-mail para o Fiscal</span>
               <span class="ck-fiscal-badge">Zimbra direto na 10D</span>
             </div>
-            <input type="email" class="ck-input" style="height:32px;font-size:12px;" value="${esc(st.fiscalMail.para || "")}" placeholder="E-mail do fiscal (ex.: fulano@fab.mil.br)" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','para',this.value)" />
-            <input type="text" class="ck-input" style="height:30px;font-size:11.5px;" value="${esc(st.fiscalMail.assunto || "")}" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','assunto',this.value)" />
-            <textarea class="hub-fwd-textarea" style="min-height:94px;" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','corpo',this.value)">${esc(st.fiscalMail.corpo || "")}</textarea>
+            <input type="email" class="ck-input" style="height:34px;font-size:12.5px;" value="${esc(st.fiscalMail.para || "")}" placeholder="E-mail do fiscal (ex.: fulano@fab.mil.br)" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','para',this.value)" />
+            <input type="text" class="ck-input" style="height:32px;font-size:12px;" value="${esc(st.fiscalMail.assunto || "")}" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','assunto',this.value)" />
+            <textarea class="hub-fwd-textarea fiscal-body" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','corpo',this.value)">${esc(st.fiscalMail.corpo || "")}</textarea>
             <div class="ck-fiscal-mail-actions">
               <button type="button" class="ck-btn primary" style="flex:1;justify-content:center;" onclick="window.SCONT_FWD.sendFiscalMail('${esc(doc)}')">Encaminhar e-mail</button>
               <button type="button" class="ck-btn" onclick="window.SCONT_FWD.copyFiscalMail('${esc(doc)}')">Copiar</button>
@@ -2317,7 +2399,7 @@
   function rerenderHubCard(doc) {
     const st = hubFwdState[String(doc)];
     const el = document.getElementById(`hub-fwd-card-${doc}`);
-    if (st && el) el.outerHTML = renderHubFwdCard(st.proc);
+    if (st && el) el.outerHTML = renderHubFwdCard(st.proc, st.isGestor);
   }
 
   window.SCONT_FWD = {
@@ -2325,7 +2407,7 @@
     select(doc, routeId) {
       const st = hubFwdState[String(doc)];
       if (!st) return;
-      const r = getHubFwdRoutes().find((x) => x.id === routeId);
+      const r = getHubFwdRoutes(st.isGestor).find((x) => x.id === routeId);
       if (!r) return;
       st.routeId = r.id;
       st.despacho = r.despacho;
@@ -2341,14 +2423,21 @@
       st.showRemap = !st.showRemap;
       rerenderHubCard(doc);
     },
-    saveAci(doc) {
-      const inp = document.getElementById(`hub-aci-remap-${doc}`);
-      const val = (inp?.value || "").trim();
-      if (!val) return toast("Informe o nome do perfil ACI-2 no SILOMS.");
-      setAci2Perfil(val);
+    saveMap(doc) {
+      savePerfilMap({
+        scont: document.getElementById(`hub-map-scont-${doc}`)?.value,
+        gestor: document.getElementById(`hub-map-gestor-${doc}`)?.value,
+        aci2: document.getElementById(`hub-map-aci2-${doc}`)?.value,
+        fiscal: document.getElementById(`hub-map-fiscal-${doc}`)?.value,
+      });
       const st = hubFwdState[String(doc)];
       if (st) st.showRemap = false;
-      toast(`Perfil ACI-2 salvo: ${val}`);
+      toast("Mapeamento de caixas do SILOMS atualizado.");
+      rerenderHubCard(doc);
+    },
+    resetMap(doc) {
+      resetPerfilMap();
+      toast("Caixas restauradas para o padrão.");
       rerenderHubCard(doc);
     },
     setFiscalField(doc, field, val) {
@@ -2374,10 +2463,10 @@
     submit(doc) {
       const st = hubFwdState[String(doc)];
       if (!st) return;
-      const r = getHubFwdRoutes().find((x) => x.id === st.routeId) || getHubFwdRoutes()[0];
+      const r = getHubFwdRoutes(st.isGestor).find((x) => x.id === st.routeId) || getHubFwdRoutes(st.isGestor)[0];
       const despacho = (st.despacho || "").trim();
       if (!despacho) return toast("Escreva o despacho antes de encaminhar.");
-      if (cs.authorized) {
+      if (cs.authorized && st.isGestor) {
         enqueueJob("siloms", "dispatch", "dry_run", {
           doc_id: String(doc),
           despacho,

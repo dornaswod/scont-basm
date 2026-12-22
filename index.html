@@ -4175,7 +4175,7 @@
           </div>
 
           <aside class="detail-obs-col" aria-label="Encaminhamento e Observações da Seção">
-            ${window.SCONT_FWD ? window.SCONT_FWD.renderCard(p) : ""}
+            ${window.SCONT_FWD ? window.SCONT_FWD.renderCard(p, typeof gestor !== "undefined" ? !!gestor : false) : ""}
             <div class="sheet-card detail-obs-card">
               ${(() => {
                 const unified = [
@@ -4497,13 +4497,13 @@
             window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, switchTab, showToast, fmtDateTimeBR, renderAll };
             if (!document.getElementById('cockpit-css')) {
               const link = document.createElement('link');
-              link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=12';
+              link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=13';
               document.head.appendChild(link);
             }
             if (!window.SCONT_COCKPIT) {
               await new Promise((resolve, reject) => {
                 const s = document.createElement('script');
-                s.id = 'cockpit-js'; s.src = 'cockpit.js?v=14';
+                s.id = 'cockpit-js'; s.src = 'cockpit.js?v=15';
                 s.onload = resolve; s.onerror = reject;
                 document.body.appendChild(s);
               });
