@@ -862,39 +862,71 @@
     const actions = buildCleanFallbackActions(al);
     const idx = Math.min(spec.actionIdx || 0, Math.max(0, actions.length - 1));
     const chosen = actions[idx] || actions[0];
-    const neProc = formatListPt(al.nes_processo || []) || "—";
-    const nePdf = av && Array.isArray(av.nes_pdf) && av.nes_pdf.length ? formatListPt(av.nes_pdf) : null;
+    const neProc = formatListPt(al.nes_processo || []) || "";
+    const nePdf = av && Array.isArray(av.nes_pdf) && av.nes_pdf.length ? formatListPt(av.nes_pdf) : "";
+    const isNeDiv = !!(av && av.ne_divergente && neProc && nePdf);
+    const isCtrl = al.remetente_categoria === "controle_interno";
     const motivoLimpo = cleanReasonText(al);
     const destLabel = chosen.destino_label || (chosen.destino_perfil === "CONTRATOS" ? "Subseção de Contratos" : chosen.destino_perfil) || "Próxima etapa";
     const silomsUrl = getSilomsDirectUrl(al);
     const aiMerit = isOwnerAiAllowed() ? loadAiMeritCache(al) : null;
+    const tipoLabel = al.tipo_subprocesso ? String(al.tipo_subprocesso).replace("_", " ").toUpperCase() : "";
 
     return `
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
-        <div>
-          <div style="font-size:16px;font-weight:600;color:var(--text-title);line-height:1.3;">${esc(cleanTitle(al.nome || `Subprocesso ${al.doc_id}`))}</div>
-          <div style="font-size:12px;color:var(--text-meta);margin-top:3px;" class="tabular">PAG ${esc(al.pag || "—")} · Subprocesso ${esc(al.doc_id || "—")}${al.tipo_subprocesso ? ` · ${esc(al.tipo_subprocesso.toUpperCase())}` : ""}</div>
+      <div class="ck-as-head">
+        <div class="ck-as-title">${esc(cleanTitle(al.nome || `Subprocesso ${al.doc_id}`))}</div>
+        <div class="ck-as-meta-bar">
+          <div class="ck-as-chips">
+            ${tipoLabel ? `<span class="ck-as-chip type">${esc(tipoLabel)}</span>` : ""}
+            <span class="ck-as-chip tabular">PAG ${esc(al.pag || "—")}</span>
+            <span class="ck-as-chip tabular">#${esc(al.doc_id || "—")}</span>
+          </div>
+          ${silomsUrl ? `<a class="ck-siloms-pill" href="${esc(silomsUrl)}" target="_blank" rel="noopener noreferrer"><span>Abrir no SILOMS</span><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3.5 8.5L8.5 3.5M8.5 3.5H4.25M8.5 3.5V7.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>` : ""}
         </div>
-        ${silomsUrl ? `<a class="ck-btn" href="${esc(silomsUrl)}" target="_blank" rel="noopener noreferrer" style="white-space:nowrap;text-decoration:none;flex-shrink:0;">Abrir no SILOMS ↗</a>` : ""}
       </div>
 
-      <div class="ck-callout">
-        <strong>${esc(chosen.titulo || "Atenção necessária")}</strong><br>
-        ${esc(motivoLimpo)}
+      <div class="ck-as-alert ${isNeDiv || isCtrl ? "error" : "warn"}">
+        <div class="ck-as-alert-title">${esc(chosen.titulo || "Atenção necessária")}</div>
+        <div class="ck-as-alert-desc">${esc(motivoLimpo)}</div>
+        ${isNeDiv ? `
+          <div class="ck-as-diff">
+            <div class="ck-as-diff-item"><span>No processo</span><strong class="tabular">${esc(neProc)}</strong></div>
+            <span class="ck-as-diff-sep">≠</span>
+            <div class="ck-as-diff-item bad"><span>No anexo</span><strong class="tabular">${esc(nePdf)}</strong></div>
+          </div>` : ""}
       </div>
 
-      <div class="ck-kv">
-        <div class="ck-kv-row"><span class="ck-kv-k">Recebido de</span><span class="ck-kv-v">${esc(al.etapa_anterior || "—")}</span></div>
-        ${al.data_etapa_anterior ? `<div class="ck-kv-row"><span class="ck-kv-k">Movimentado em</span><span class="ck-kv-v tabular">${esc(al.data_etapa_anterior)}</span></div>` : ""}
-        ${al.nes_processo?.length ? `<div class="ck-kv-row"><span class="ck-kv-k">Nota de empenho</span><span class="ck-kv-v tabular">${esc(neProc)}</span></div>` : ""}
-        ${av?.documento ? `<div class="ck-kv-row"><span class="ck-kv-k">Anexo conferido</span><span class="ck-kv-v">${esc(av.documento)}</span></div>` : ""}
-        ${nePdf ? `<div class="ck-kv-row"><span class="ck-kv-k">NE citada no anexo</span><span class="ck-kv-v tabular" style="color:${av.ne_divergente ? "var(--red)" : "var(--text-title)"};">${esc(nePdf)}</span></div>` : ""}
-        ${al.etapa_anterior_despacho ? `<div class="ck-kv-row"><span class="ck-kv-k">Despacho recebido</span><span class="ck-kv-v">${esc(al.etapa_anterior_despacho)}</span></div>` : ""}
+      <div class="ck-as-card">
+        <div class="ck-as-grid">
+          <div class="ck-as-cell">
+            <span class="ck-as-k">Recebido de</span>
+            <span class="ck-as-v">${esc(al.etapa_anterior || "—")}</span>
+          </div>
+          <div class="ck-as-cell">
+            <span class="ck-as-k">Movimentado em</span>
+            <span class="ck-as-v tabular">${esc(al.data_etapa_anterior || "—")}</span>
+          </div>
+          ${av?.documento ? `
+            <div class="ck-as-cell">
+              <span class="ck-as-k">Anexo conferido</span>
+              <span class="ck-as-v">${esc(av.documento)}</span>
+            </div>` : ""}
+          ${neProc ? `
+            <div class="ck-as-cell">
+              <span class="ck-as-k">Nota de empenho</span>
+              <span class="ck-as-v tabular">${esc(neProc)}</span>
+            </div>` : ""}
+        </div>
+        ${al.etapa_anterior_despacho ? `
+          <div class="ck-as-quote">
+            <span class="ck-as-k">Despacho recebido</span>
+            <p>“${esc(al.etapa_anterior_despacho)}”</p>
+          </div>` : ""}
       </div>
 
       ${actions.length > 1 ? `
         <div class="ck-group">
-          <div class="ck-group-label">Como encaminhar</div>
+          <div class="ck-group-label">Destino do encaminhamento</div>
           <div class="ck-option-list">
             ${actions.map((act, i) => `
               <button type="button" class="ck-option-card ${i === idx ? "active" : ""}" data-pick-action="${i}">
@@ -904,38 +936,42 @@
           </div>
         </div>` : ""}
 
-      <div class="ck-flow-note">
-        ${chosen.precisa_inserir_etapa
-          ? `O agente vai <strong>inserir ${esc(destLabel)}</strong> no fluxo após Gestor de Contratos e avançar com o despacho abaixo.`
-          : `O processo avançará diretamente para <strong>${esc(destLabel)}</strong> com o despacho abaixo.`}
-      </div>
-
       ${isOwnerAiAllowed() ? `
-        <div class="ck-callout" style="border-left:3px solid var(--accent, #2563eb);">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:${aiMerit ? "6px" : "0"};">
-            <strong>Análise de Mérito (IA)</strong>
-            <button type="button" class="ck-btn" id="ck-ai-merit-btn" style="padding:4px 10px;font-size:12px;">${aiMerit ? "Reanalisar" : "Analisar mérito"}</button>
+        <div class="ck-ai-card">
+          <div class="ck-ai-head">
+            <div class="ck-ai-title-wrap">
+              <span class="ck-ai-dot"></span>
+              <span class="ck-ai-title">Análise de Mérito</span>
+              ${aiMerit ? `<span class="ck-ai-pill ${aiMerit.tem_pendencia_real ? "error" : "ok"}">${aiMerit.tem_pendencia_real ? "Pendência real" : "Liberável"}</span>` : ""}
+            </div>
+            <button type="button" class="ck-btn quiet" id="ck-ai-merit-btn" style="height:26px;font-size:12px;">${aiMerit ? "Reanalisar" : "Analisar com IA"}</button>
           </div>
           ${aiMerit ? `
-            <div style="font-size:12.5px;line-height:1.45;">
-              <div style="margin-bottom:4px;"><strong>${aiMerit.tem_pendencia_real ? "Pendência real confirmada" : "Provável falso positivo / liberável"}:</strong> ${esc(aiMerit.resumo_merito || "")}</div>
-              ${aiMerit.acao_sugerida ? `<div style="color:var(--text-meta);">Sugestão: ${esc(aiMerit.acao_sugerida)}</div>` : ""}
-              ${aiMerit.despacho_saneador ? `<button type="button" class="ck-btn" id="ck-ai-use-merit-desp" style="margin-top:6px;padding:4px 10px;font-size:12px;">Usar despacho sugerido</button>` : ""}
-            </div>` : `<div style="font-size:12px;color:var(--text-meta);margin-top:4px;">Consulta sob demanda via Gemini (com cache por movimentação).</div>`}
+            <div class="ck-ai-body">${esc(aiMerit.resumo_merito || "")}</div>
+            ${aiMerit.acao_sugerida ? `<div class="ck-ai-sug"><strong>Ação:</strong> ${esc(aiMerit.acao_sugerida)}</div>` : ""}
+            ${aiMerit.despacho_saneador ? `<div style="margin-top:8px;"><button type="button" class="ck-btn" id="ck-ai-use-merit-desp" style="height:28px;font-size:12px;">Aplicar despacho sugerido</button></div>` : ""}
+          ` : `<div class="ck-ai-hint">Avalia o mérito do processo sob demanda (com cache por movimentação).</div>`}
         </div>` : ""}
 
       <div class="ck-field">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
-          <label class="ck-label" for="ck-draft-despacho" style="margin:0;">Despacho saneador (editável antes do envio)</label>
-          ${isOwnerAiAllowed() ? `<button type="button" class="ck-btn" id="ck-ai-stream-btn" style="padding:4px 10px;font-size:12px;">✨ Gerar com IA</button>` : ""}
+        <div class="ck-as-field-head">
+          <label class="ck-label" for="ck-draft-despacho" style="margin:0;">Despacho saneador</label>
+          ${isOwnerAiAllowed() ? `<button type="button" class="ck-ai-gen-btn" id="ck-ai-stream-btn">✨ Gerar com IA</button>` : ""}
         </div>
-        <textarea id="ck-draft-despacho" class="ck-textarea">${esc(spec.draftDespacho ?? chosen.despacho ?? "")}</textarea>
+        <textarea id="ck-draft-despacho" class="ck-textarea" placeholder="Escreva o despacho de retorno ou clique em Gerar com IA...">${esc(spec.draftDespacho ?? chosen.despacho ?? "")}</textarea>
       </div>
 
-      <div style="display:flex;flex-wrap:wrap;gap:8px;">
-        <button type="button" class="ck-btn primary" id="ck-prep-dispatch">Preparar encaminhamento</button>
-        <button type="button" class="ck-btn" id="ck-copy-dispatch">Copiar despacho</button>
-        <button type="button" class="ck-btn quiet" id="ck-dismiss-alert">Arquivar</button>
+      <div class="ck-sheet-footer">
+        <div class="ck-as-route-line">
+          ${chosen.precisa_inserir_etapa
+            ? `Insere <strong>${esc(destLabel)}</strong> após Gestor de Contratos e avança o processo.`
+            : `Avança diretamente para <strong>${esc(destLabel)}</strong>.`}
+        </div>
+        <div class="ck-as-actions">
+          <button type="button" class="ck-btn primary" id="ck-prep-dispatch" style="flex:1;justify-content:center;">Preparar encaminhamento</button>
+          <button type="button" class="ck-btn" id="ck-copy-dispatch">Copiar</button>
+          <button type="button" class="ck-btn quiet" id="ck-dismiss-alert">Arquivar</button>
+        </div>
       </div>
     `;
   }
