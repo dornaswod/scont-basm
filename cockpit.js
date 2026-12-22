@@ -1150,6 +1150,11 @@
     const bodyEl = document.getElementById("ck-sheet-body");
     if (!titleEl || !bodyEl) return;
 
+    const closeHeaderBtn = document.querySelector(".ck-sheet-close-btn");
+    if (closeHeaderBtn) {
+      closeHeaderBtn.onclick = () => closeSheet();
+    }
+
     if (cs.sheet.type === "alert") {
       const al = cs.sheet.data.alert || {};
       const actions = buildCleanFallbackActions(al);

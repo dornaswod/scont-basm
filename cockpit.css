@@ -316,3 +316,88 @@
 .ck-as-route-line { font-size: 11.5px; color: var(--text-meta); line-height: 1.35; }
 .ck-as-route-line strong { color: var(--text-title); font-weight: 600; }
 .ck-as-actions { display: flex; align-items: center; gap: 8px; }
+
+/* 10A-MODAL-EXPANDIDO */
+.ck-sheet-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  background: rgba(11, 24, 44, 0.42);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.ck-sheet-bg.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+.ck-sheet {
+  width: 100%;
+  max-width: 720px;
+  max-height: 90vh;
+  height: auto;
+  background: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 24px;
+  box-shadow: 0 24px 60px rgba(8, 22, 44, 0.28), 0 0 1px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform: scale(0.93) translate3d(0, 16px, 0);
+  transition: transform 0.28s cubic-bezier(0.175, 0.885, 0.32, 1.15), opacity 0.24s ease;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.ck-sheet-bg.open .ck-sheet {
+  transform: scale(1) translate3d(0, 0, 0);
+  opacity: 1;
+}
+@media (max-width: 768px) {
+  .ck-sheet-bg { padding: 12px; align-items: flex-end; }
+  .ck-sheet { max-height: 88vh; border-radius: 24px 24px 0 0; }
+}
+.ck-sheet-head {
+  padding: 18px 22px 14px;
+  border-bottom: 0.5px solid var(--hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #fff;
+}
+.ck-sheet-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-title);
+  letter-spacing: -0.01em;
+}
+.ck-sheet-body {
+  padding: 20px 22px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ck-sheet-close-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(11, 42, 82, 0.05);
+  color: var(--text-meta);
+  font-size: 16px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.ck-sheet-close-btn:hover {
+  background: rgba(11, 42, 82, 0.12);
+  color: var(--text-title);
+}
