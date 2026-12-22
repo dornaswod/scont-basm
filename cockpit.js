@@ -9,7 +9,7 @@
     authorized: false, userId: null, agent: null, jobs: [], logs: [], inbox: [],
     loadedOnce: false,
     view: "inbox",
-    form: { rotina: "todas", allFlows: false, limit: "", despacho: "", headless: true },
+    form: { rotina: "todas", allFlows: true, limit: "", despacho: "", headless: true },
     selectedIdsByJob: {},
     dismissed: new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) || "[]")),
     sheet: null,
@@ -490,14 +490,20 @@
   }
 
   function getWaitingJobs() {
-    const seen = new Set();
+    const byKey = new Map();
     const list = [];
     cs.jobs.filter((j) => j.status === "awaiting_approval").forEach((j) => {
       const sig = j.action === "dispatch"
         ? `dispatch:${j.params?.doc_id || j.id}`
-        : `${j.plugin}:${j.action}:${j.params?.rotina || "todas"}:${!!j.params?.all_flows}`;
-      if (seen.has(sig)) return;
-      seen.add(sig);
+        : `batch:${j.plugin}`;
+      if (byKey.has(sig)) {
+        const kept = byKey.get(sig);
+        kept._supersededIds = kept._supersededIds || [];
+        kept._supersededIds.push(j.id);
+        return;
+      }
+      j._supersededIds = [];
+      byKey.set(sig, j);
       list.push(j);
     });
     return list.sort((a, b) => {
@@ -636,10 +642,7 @@
 
   function cmdItems() {
     return [
-      { label: "Verificar caixa do SILOMS (empenhos)", cat: "SILOMS", run: () => enqueueJob("siloms", "run", "dry_run", { rotina: "todas", all_flows: false, headless: cs.form.headless }) },
-      { label: "Verificar todos os fluxos (inclui Controle Interno)", cat: "SILOMS", run: () => enqueueJob("siloms", "run", "dry_run", { rotina: "todas", all_flows: true, headless: cs.form.headless }) },
-      { label: "Verificar Remessa inicial", cat: "SILOMS", run: () => enqueueJob("siloms", "run", "dry_run", { rotina: "remessa", all_flows: false, headless: cs.form.headless }) },
-      { label: "Verificar Autuação (ACI-2)", cat: "SILOMS", run: () => enqueueJob("siloms", "run", "dry_run", { rotina: "autuacao", all_flows: false, headless: cs.form.headless }) },
+      { label: "Verificar caixa completa do SILOMS", cat: "SILOMS", run: () => enqueueJob("siloms", "run", "dry_run", { rotina: "todas", all_flows: true, headless: cs.form.headless }) },
       { label: "Abrir login do SILOMS no iMac", cat: "SILOMS", run: () => enqueueJob("siloms", "auth", "read_only", {}) },
       { label: "Atualizar painel da seção agora", cat: "Painel", run: () => enqueueJob("collector", "sync", "read_only", {}) },
       { label: "Abrir Estação & Preferências", cat: "Sistema", run: () => openSheet({ type: "station" }) },
@@ -693,7 +696,7 @@
       return enqueueJob(job.plugin, job.action, mode, job.params || {});
     }
     if (actionId === "verify") {
-      const p = { rotina: cs.form.rotina, all_flows: cs.form.allFlows, headless: cs.form.headless };
+      const p = { rotina: "todas", all_flows: true, headless: cs.form.headless };
       if (cs.form.limit) p.limit = Number(cs.form.limit);
       if (cs.form.despacho.trim()) p.despacho = cs.form.despacho.trim();
       return enqueueJob("siloms", "run", "dry_run", p);
@@ -1225,6 +1228,8 @@
     try {
       const { error } = await sb().rpc("cockpit_approve_and_enqueue_execute", { p_dry_run_job_id: jobId, p_selected_ids: selected });
       if (error) throw error;
+      const dupIds = (getWaitingJobs().find((x) => x.id === jobId)?._supersededIds) || [];
+      for (const oldId of dupIds) { try { await sb().rpc("cockpit_cancel_job", { p_job_id: oldId }); } catch {} }
       pushToast({ group: "subprocess_dispatching", count: selected.length, title: `Encaminhando ${selected.length} processo(s) no SILOMS`, detail: "Acompanhe o progresso na barra superior.", level: "info" });
       await refresh(true);
     } catch (err) {
@@ -1236,8 +1241,10 @@
     if (!cs.authorized || cs.busy) return;
     cs.busy = true;
     try {
+      const dupIds = (getWaitingJobs().find((x) => x.id === jobId)?._supersededIds) || [];
       const { error } = await sb().rpc("cockpit_cancel_job", { p_job_id: jobId });
       if (error) throw error;
+      for (const oldId of dupIds) { try { await sb().rpc("cockpit_cancel_job", { p_job_id: oldId }); } catch {} }
       pushToast({ group: "stop_job", title: "Parada solicitada", detail: "A estação interromperá a operação atual.", level: "warn" });
       await refresh(true);
     } catch (err) {
@@ -1513,12 +1520,6 @@
         <button type="button" class="ck-seg-btn ${cs.view === "history" ? "active" : ""}" data-ck-view="history">Atividade</button>
       </div>
       <div class="ck-action-bar">
-        <select id="ck-scope" class="ck-select-quiet" aria-label="Escopo da verificação">
-          <option value="todas" ${scopeVal === "todas" ? "selected" : ""}>Empenhos</option>
-          <option value="remessa" ${scopeVal === "remessa" ? "selected" : ""}>Remessa</option>
-          <option value="autuacao" ${scopeVal === "autuacao" ? "selected" : ""}>Autuação</option>
-          <option value="all_flows" ${scopeVal === "all_flows" ? "selected" : ""}>Todos os fluxos</option>
-        </select>
         <button type="button" class="ck-btn primary" data-ck-act="verify">Verificar SILOMS</button>
       </div>
     </div>`;
