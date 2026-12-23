@@ -1185,7 +1185,82 @@
       min-width: 0;
     }
 
-    .sheet-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .sheet-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .sheet-top-right { display: inline-flex; align-items: center; gap: 6px; position: relative; flex-wrap: wrap; }
+    .sheet-icon-bar { display: inline-flex; align-items: center; gap: 6px; position: relative; }
+    .sheet-icon-btn {
+      position: relative;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid var(--hairline);
+      background: rgba(255, 255, 255, 0.94);
+      color: var(--text-meta);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+    }
+    .sheet-icon-btn:hover { background: #edf3fb; color: var(--accent); border-color: rgba(var(--accent-rgb), 0.28); transform: translateY(-1px); }
+    .sheet-icon-btn.open { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .sheet-icon-btn.has-val { border-color: rgba(var(--accent-rgb), 0.34); color: var(--accent); }
+    .sheet-icon-btn.has-val.open { color: #fff; }
+    .sheet-icon-btn .ico-badge {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 1.5px solid #fff;
+    }
+    .sheet-icon-btn.warn-val .ico-badge { background: var(--amber); }
+    .sheet-more-menu {
+      position: absolute;
+      top: 40px;
+      right: 0;
+      z-index: 30;
+      min-width: 215px;
+      background: rgba(255, 255, 255, 0.98);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--hairline);
+      border-radius: 14px;
+      box-shadow: 0 12px 32px rgba(10, 35, 70, 0.16);
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .sheet-more-item {
+      width: 100%;
+      border: none;
+      background: transparent;
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-title);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .sheet-more-item:hover { background: rgba(var(--accent-rgb), 0.08); color: var(--accent); }
+    .detail-tool-panel {
+      background: #ffffff;
+      border: 1px solid rgba(var(--accent-rgb), 0.22);
+      border-radius: 16px;
+      padding: 13px 15px;
+      box-shadow: 0 6px 20px rgba(10, 35, 70, 0.07);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
 
     .close-circle {
       width: 30px;
@@ -1841,6 +1916,8 @@
       detailDoc: null,
       detailHistoryExpanded: false,
       detailShowHandoffForm: false,
+      detailActionPanel: null,
+      detailMoreMenuOpen: false,
       redistMemberId: null,
       chargeClosing: 'Atenciosamente',
       showPauseForm: false
@@ -3619,6 +3696,8 @@
       ui.detailDoc = doc;
       ui.detailHistoryExpanded = false;
       ui.detailShowHandoffForm = false;
+      ui.detailActionPanel = null;
+      ui.detailMoreMenuOpen = false;
       ui.showPauseForm = false;
       ui.chargeClosing = p.coluna === 'externo' ? 'Respeitosamente' : 'Atenciosamente';
       renderDetailSheet();
@@ -3912,6 +3991,190 @@
       copyText(`Acompanhar ${p.doc}, ${p.nome.split(' — ')[0]} | Prazo: ${fmtDateBR(due)} | PAG: ${p.pag || '-'}`, 'Copiado para Atalho iOS');
     }
 
+    function toggleDetailPanel(panelName) {
+      ui.detailMoreMenuOpen = false;
+      ui.detailActionPanel = ui.detailActionPanel === panelName ? null : panelName;
+      renderDetailSheet();
+    }
+
+    function renderDetailToolPanel(p, gestor, assignee, handoffs, chargeMsg) {
+      const panel = ui.detailActionPanel;
+      if (!panel) return '';
+      const closeBtn = `<button type="button" class="mini-copy-link" onclick="toggleDetailPanel(null)">Fechar ×</button>`;
+
+      if (panel === 'handoff') {
+        return `
+          <div class="detail-tool-panel">
+            <div class="sheet-section-label" style="margin-bottom:0;">
+              <span>Tramitação interna · SCONT ${p.etapaInterna ? `· ${esc(p.etapaInterna)}` : ''}</span>
+              ${closeBtn}
+            </div>
+            <div class="helper-text" style="margin-bottom:2px;">
+              <strong>Com:</strong> ${assignee ? esc(assignee.name) : 'Sem responsável'}
+              ${p.proximoPasso ? ` · <strong>Próximo passo:</strong> ${esc(p.proximoPasso)}` : ''}
+            </div>
+            ${gestor ? `
+              <div class="assign-chips">
+                <button type="button" class="assign-chip ${!p.assigneeId ? 'selected' : ''}" onclick="assignMemberQuick('${esc(p.doc)}','')">Sem dono</button>
+                ${state.team.map(m => `
+                  <button type="button" class="assign-chip ${p.assigneeId === m.id ? 'selected' : ''}" onclick="assignMemberQuick('${esc(p.doc)}','${m.id}')">${esc(m.shortName)}</button>
+                `).join('')}
+              </div>` : ''}
+            ${!ui.detailShowHandoffForm ? `
+              <button type="button" class="sheet-btn primary" onclick="ui.detailShowHandoffForm=true;renderDetailSheet()">Passar bastão / atualizar etapa</button>
+            ` : `
+              <div class="stacked-fields" style="margin-top:2px;">
+                <div>
+                  <label class="field-label" for="handoff-target">Encaminhar para</label>
+                  <select id="handoff-target" class="select-input">
+                    <option value="">Selecione o militar...</option>
+                    ${state.team.map(m => `<option value="${m.id}" ${p.assigneeId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label" for="handoff-stage">Etapa interna</label>
+                  <select id="handoff-stage" class="select-input">
+                    ${INTERNAL_STAGES.map(s => `<option value="${s}" ${p.etapaInterna === s ? 'selected' : ''}>${s}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label" for="handoff-done">O que foi feito</label>
+                  <input id="handoff-done" type="text" class="text-input" placeholder="Ex: Minuta conferida e certidões juntadas" />
+                </div>
+                <div>
+                  <label class="field-label" for="handoff-next">O que falta / próximo passo</label>
+                  <input id="handoff-next" type="text" class="text-input" placeholder="Ex: Revisão final e despacho à ACI" />
+                </div>
+                <div class="actions-grid">
+                  <button type="button" class="sheet-btn" onclick="ui.detailShowHandoffForm=false;renderDetailSheet()">Cancelar</button>
+                  <button type="button" class="sheet-btn primary" onclick="submitInternalHandoff('${esc(p.doc)}')">Registrar passagem</button>
+                </div>
+              </div>`}
+          </div>`;
+      }
+
+      if (panel === 'sigad') {
+        return `
+          <div class="detail-tool-panel">
+            <div class="sheet-section-label" style="margin-bottom:0;">
+              <span>SIGAD / Ofício SIGADAER</span>
+              ${closeBtn}
+            </div>
+            <div class="inline-row">
+              <input id="sigad-input" type="text" class="text-input" placeholder="Ex: Ofício nº 142/SCONT/BASM" value="${esc(p.sigad)}" />
+              <button type="button" class="btn-sm primary" onclick="saveSigad('${esc(p.doc)}')">Salvar</button>
+            </div>
+          </div>`;
+      }
+
+      if (panel === 'cju') {
+        return `
+          <div class="detail-tool-panel">
+            <div class="sheet-section-label" style="margin-bottom:0;">
+              <span>Trâmite Jurídico (CJU)</span>
+              ${closeBtn}
+            </div>
+            <select class="select-input" onchange="updateCjuStatus('${esc(p.doc)}', this.value)">
+              ${Object.entries(CJU_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}" ${p.cjuStatus === k ? 'selected' : ''}>${lbl}</option>`).join('')}
+            </select>
+            ${p.cjuStatus !== 'nao_necessita' ? `
+              <div class="actions-grid">
+                <div>
+                  <label class="field-label">Data de envio</label>
+                  <input type="date" class="text-input tabular" value="${esc(p.cjuEnviadoEm || p.dataUltimaMovISO)}" onchange="updateCjuDate('${esc(p.doc)}','envio',this.value)" />
+                </div>
+                <div>
+                  <label class="field-label">Previsão (+15d úteis)</label>
+                  <input type="date" class="text-input tabular" value="${esc(p.cjuExpectedDate || addBusinessDays(p.cjuEnviadoEm || p.dataUltimaMovISO, 15))}" onchange="updateCjuDate('${esc(p.doc)}','previsao',this.value)" />
+                </div>
+              </div>` : ''}
+          </div>`;
+      }
+
+      if (panel === 'pause' && gestor) {
+        return `
+          <div class="detail-tool-panel">
+            <div class="sheet-section-label" style="margin-bottom:0;">
+              <span>Pausar alerta (Snooze)</span>
+              <span style="display:inline-flex;gap:10px;align-items:center;">
+                ${isSnoozed(p) ? `<button type="button" class="mini-copy-link" onclick="resumeAlert('${esc(p.doc)}')">Reativar</button>` : ''}
+                ${closeBtn}
+              </span>
+            </div>
+            ${isSnoozed(p) ? `
+              <div class="note-item" style="margin-bottom:0;">
+                <div class="note-head"><strong>Lembrar em ${fmtDateBR(p.pauseUntil)}</strong></div>
+                <div class="note-body">${esc(p.pauseReason)}</div>
+              </div>
+            ` : `
+              <div class="inline-row" style="flex-wrap:wrap;">
+                <input id="pause-date-input" type="date" class="text-input tabular" style="max-width:165px;" value="${addDaysISO(7)}" />
+                <input id="pause-reason-input" type="text" class="text-input" style="flex:1;min-width:160px;" placeholder="Motivo da pausa" />
+                <button type="button" class="btn-sm primary" onclick="savePause('${esc(p.doc)}')">Pausar</button>
+              </div>`}
+          </div>`;
+      }
+
+      if (panel === 'reminders' && gestor) {
+        return `
+          <div class="detail-tool-panel">
+            <div class="sheet-section-label" style="margin-bottom:0;">
+              <span>Apple Lembretes (iPhone e Mac)</span>
+              ${closeBtn}
+            </div>
+            <div class="actions-grid">
+              <button type="button" class="sheet-btn primary" onclick="downloadICS('${esc(p.doc)}')">Exportar (.ics)</button>
+              <button type="button" class="sheet-btn" onclick="copyForShortcut('${esc(p.doc)}')">Copiar Atalho iOS</button>
+            </div>
+          </div>`;
+      }
+
+      if (panel === 'charge' && gestor) {
+        return `
+          <div class="detail-tool-panel">
+            <div class="sheet-section-label" style="margin-bottom:0;">
+              <span>Mensagem de cobrança</span>
+              <span style="display:inline-flex;gap:8px;align-items:center;">
+                <div class="closing-switch">
+                  <button type="button" class="closing-btn ${ui.chargeClosing === 'Atenciosamente' ? 'active' : ''}" onclick="ui.chargeClosing='Atenciosamente';renderDetailSheet()">Atenciosamente</button>
+                  <button type="button" class="closing-btn ${ui.chargeClosing === 'Respeitosamente' ? 'active' : ''}" onclick="ui.chargeClosing='Respeitosamente';renderDetailSheet()">Respeitosamente</button>
+                </div>
+                ${closeBtn}
+              </span>
+            </div>
+            <textarea id="charge-textarea" class="charge-textarea">${esc(chargeMsg)}</textarea>
+            <button type="button" class="sheet-btn primary" onclick="copyText(document.getElementById('charge-textarea').value,'Mensagem copiada')">Copiar mensagem</button>
+          </div>`;
+      }
+
+      if (panel === 'prio' && gestor) {
+        return `
+          <div class="detail-tool-panel">
+            <div class="sheet-section-label" style="margin-bottom:0;">
+              <span>Prioridade e catalogação</span>
+              ${closeBtn}
+            </div>
+            <div class="prio-switch">
+              <button type="button" class="prio-opt-btn ${p.prioridade === 'normal' ? 'active-normal' : ''}" onclick="setProcessPriority('${esc(p.doc)}','normal')">Normal</button>
+              <button type="button" class="prio-opt-btn ${p.prioridade === 'alta' ? 'active-alta' : ''}" onclick="setProcessPriority('${esc(p.doc)}','alta')">Alta</button>
+              <button type="button" class="prio-opt-btn ${p.prioridade === 'urgente' ? 'active-urgente' : ''}" onclick="setProcessPriority('${esc(p.doc)}','urgente')">Urgente</button>
+            </div>
+            ${p.prioridade !== 'normal' ? `
+              <div class="inline-row">
+                <input id="prio-motivo-input" type="text" class="text-input" placeholder="Motivo / prazo da prioridade" value="${esc(p.prioridadeMotivo)}" />
+                <button type="button" class="btn-sm primary" onclick="savePriorityReason('${esc(p.doc)}')">Salvar</button>
+              </div>` : ''}
+            <div>
+              <label class="field-label" for="cat-manual-select">Tipo de demanda</label>
+              <select id="cat-manual-select" class="select-input" onchange="updateProcessCategory('${esc(p.doc)}', this.value)">
+                ${TYPE_LIST.map(t => `<option value="${esc(t)}" ${p.tipo === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+              </select>
+            </div>
+          </div>`;
+      }
+      return '';
+    }
+
     function renderDetailSheet() {
       const p = state.processes.find(x => x.doc === ui.detailDoc);
       if (!p) return;
@@ -3924,16 +4187,62 @@
       const [tituloCurto, ...assuntoParts] = (p.nome || '').split(' — ');
       const assuntoTexto = assuntoParts.join(' — ').trim();
       const chargeMsg = buildChargeMessage(p);
+      const hasSigad = Boolean((p.sigad || '').trim());
+      const hasCju = p.cjuStatus && p.cjuStatus !== 'nao_necessita';
+      const snoozed = isSnoozed(p);
+      const hasPrio = p.prioridade && p.prioridade !== 'normal';
 
       document.getElementById('detail-body').innerHTML = `
         <div class="sheet-top">
           <span class="subtle-tag">${esc(p.tipo)} · ${esc(p.fluxo)}</span>
-          <button type="button" class="close-circle" onclick="closeSheet('detail')" aria-label="Fechar">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
+          <div class="sheet-top-right">
+            <div class="sheet-icon-bar" role="toolbar" aria-label="Ações rápidas do processo">
+              <button type="button" class="sheet-icon-btn ${assignee ? 'has-val' : ''} ${ui.detailActionPanel === 'handoff' ? 'open' : ''}" onclick="toggleDetailPanel('handoff')" title="Tramitação interna${assignee ? ` · Com ${assignee.shortName}` : ''}" aria-label="Tramitação interna">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                ${assignee ? '<span class="ico-badge"></span>' : ''}
+              </button>
+              <button type="button" class="sheet-icon-btn ${hasSigad ? 'has-val' : ''} ${ui.detailActionPanel === 'sigad' ? 'open' : ''}" onclick="toggleDetailPanel('sigad')" title="SIGAD / Ofício${hasSigad ? ` · ${p.sigad}` : ''}" aria-label="SIGAD">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                ${hasSigad ? '<span class="ico-badge"></span>' : ''}
+              </button>
+              <button type="button" class="sheet-icon-btn ${hasCju ? 'has-val' : ''} ${ui.detailActionPanel === 'cju' ? 'open' : ''}" onclick="toggleDetailPanel('cju')" title="Trâmite Jurídico (CJU)" aria-label="CJU">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M5 7h14"/><path d="M5 7l-2 7a4 4 0 0 0 4 0l-2-7z"/><path d="M19 7l-2 7a4 4 0 0 0 4 0l-2-7z"/><path d="M8 21h8"/></svg>
+                ${hasCju ? '<span class="ico-badge"></span>' : ''}
+              </button>
+              ${gestor ? `
+                <button type="button" class="sheet-icon-btn ${snoozed ? 'has-val warn-val' : ''} ${ui.detailActionPanel === 'pause' ? 'open' : ''}" onclick="toggleDetailPanel('pause')" title="${snoozed ? `Pausado até ${fmtDateBR(p.pauseUntil)}` : 'Pausar alerta (Snooze)'}" aria-label="Pausar alerta">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+                  ${snoozed ? '<span class="ico-badge"></span>' : ''}
+                </button>
+                <button type="button" class="sheet-icon-btn ${ui.detailActionPanel === 'charge' ? 'open' : ''}" onclick="toggleDetailPanel('charge')" title="Mensagem de cobrança" aria-label="Mensagem de cobrança">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                </button>
+                <button type="button" class="sheet-icon-btn ${ui.detailActionPanel === 'reminders' ? 'open' : ''}" onclick="toggleDetailPanel('reminders')" title="Apple Lembretes (.ics / iOS)" aria-label="Apple Lembretes">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                </button>
+                <button type="button" class="sheet-icon-btn ${hasPrio ? 'has-val warn-val' : ''} ${ui.detailMoreMenuOpen || ui.detailActionPanel === 'prio' ? 'open' : ''}" onclick="ui.detailMoreMenuOpen=!ui.detailMoreMenuOpen;renderDetailSheet()" title="Mais opções" aria-label="Mais opções">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+                  ${hasPrio ? '<span class="ico-badge"></span>' : ''}
+                </button>
+              ` : ''}
+              ${ui.detailMoreMenuOpen ? `
+                <div class="sheet-more-menu">
+                  <button type="button" class="sheet-more-item" onclick="toggleDetailPanel('prio')"><span>Prioridade e catalogação</span><span class="row-meta">${esc(p.prioridade || 'normal')}</span></button>
+                  <button type="button" class="sheet-more-item" onclick="ui.detailMoreMenuOpen=false;downloadICS('${esc(p.doc)}');renderDetailSheet()"><span>Exportar Apple Lembretes (.ics)</span></button>
+                  <button type="button" class="sheet-more-item" onclick="ui.detailMoreMenuOpen=false;copyForShortcut('${esc(p.doc)}');renderDetailSheet()"><span>Copiar Atalho iOS</span></button>
+                  ${p.silomsDetailUrl ? `<a class="sheet-more-item" style="text-decoration:none;" href="${esc(p.silomsDetailUrl)}" target="_blank" rel="noopener" onclick="ui.detailMoreMenuOpen=false"><span>Abrir direto no SILOMS</span><span>↗</span></a>` : ''}
+                </div>
+              ` : ''}
+            </div>
+            <button type="button" class="close-circle" onclick="closeSheet('detail')" aria-label="Fechar">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
         </div>
 
         <h2 class="sheet-title">${esc(tituloCurto || p.nome)}</h2>
+
+        ${renderDetailToolPanel(p, gestor, assignee, handoffs, chargeMsg)}
 
         <div class="detail-split">
           <div class="detail-main-col">
@@ -4000,186 +4309,6 @@
             <div style="font-size:13px;color:var(--text-body);">${esc(p.despachoTexto)}</div>
           `}
         </div>
-
-        ${gestor ? `
-          <div class="sheet-card">
-            <div class="sheet-section-label">
-              <span>Prioridade e catalogação</span>
-              ${p.categoriaManual ? `<span class="subtle-tag">Catalogado</span>` : ''}
-            </div>
-            <label class="field-label">Nível de prioridade</label>
-            <div class="prio-switch" style="margin-bottom:10px;">
-              <button type="button" class="prio-opt-btn ${p.prioridade === 'normal' ? 'active-normal' : ''}" onclick="setProcessPriority('${esc(p.doc)}','normal')">Normal</button>
-              <button type="button" class="prio-opt-btn ${p.prioridade === 'alta' ? 'active-alta' : ''}" onclick="setProcessPriority('${esc(p.doc)}','alta')">Alta</button>
-              <button type="button" class="prio-opt-btn ${p.prioridade === 'urgente' ? 'active-urgente' : ''}" onclick="setProcessPriority('${esc(p.doc)}','urgente')">Urgente</button>
-            </div>
-            ${p.prioridade !== 'normal' ? `
-              <div style="margin-bottom:10px;">
-                <label class="field-label" for="prio-motivo-input">Motivo / prazo da prioridade (visível no card)</label>
-                <div class="inline-row">
-                  <input id="prio-motivo-input" type="text" class="text-input" placeholder="Ex: Vence em 20/01 — assinatura OD" value="${esc(p.prioridadeMotivo)}" />
-                  <button type="button" class="btn-sm primary" onclick="savePriorityReason('${esc(p.doc)}')">Salvar</button>
-                </div>
-              </div>
-            ` : ''}
-            <div>
-              <label class="field-label" for="cat-manual-select">Catalogar tipo de demanda</label>
-              <select id="cat-manual-select" class="select-input" onchange="updateProcessCategory('${esc(p.doc)}', this.value)">
-                ${TYPE_LIST.map(t => `<option value="${esc(t)}" ${p.tipo === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
-              </select>
-            </div>
-          </div>
-        ` : ''}
-
-        <!-- Tramitação Interna (Passagem de Bastão) -->
-        <div class="sheet-card">
-          <div class="sheet-section-label">
-            <span>Tramitação interna · SCONT</span>
-            ${p.etapaInterna ? `<span class="subtle-tag stage">${esc(p.etapaInterna)}</span>` : ''}
-          </div>
-          <div class="helper-text" style="margin-bottom:8px;">
-            <strong>Com:</strong> ${assignee ? esc(assignee.name) : 'Sem responsável'}
-            ${p.proximoPasso ? `<br/><strong>Próximo passo:</strong> ${esc(p.proximoPasso)}` : ''}
-          </div>
-
-          ${gestor ? `
-            <div class="assign-chips">
-              <button type="button" class="assign-chip ${!p.assigneeId ? 'selected' : ''}" onclick="assignMemberQuick('${esc(p.doc)}','')">Sem dono</button>
-              ${state.team.map(m => `
-                <button type="button" class="assign-chip ${p.assigneeId === m.id ? 'selected' : ''}" onclick="assignMemberQuick('${esc(p.doc)}','${m.id}')">${esc(m.shortName)}</button>
-              `).join('')}
-            </div>
-          ` : ''}
-
-          ${!ui.detailShowHandoffForm ? `
-            <button type="button" class="sheet-btn primary" onclick="ui.detailShowHandoffForm=true;renderDetailSheet()">Passar bastão / atualizar etapa</button>
-          ` : `
-            <div class="stacked-fields" style="margin-top:4px;">
-              <div>
-                <label class="field-label" for="handoff-target">Encaminhar para</label>
-                <select id="handoff-target" class="select-input">
-                  <option value="">Selecione o militar...</option>
-                  ${state.team.map(m => `<option value="${m.id}" ${p.assigneeId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
-                </select>
-              </div>
-              <div>
-                <label class="field-label" for="handoff-stage">Etapa interna</label>
-                <select id="handoff-stage" class="select-input">
-                  ${INTERNAL_STAGES.map(s => `<option value="${s}" ${p.etapaInterna === s ? 'selected' : ''}>${s}</option>`).join('')}
-                </select>
-              </div>
-              <div>
-                <label class="field-label" for="handoff-done">O que foi feito</label>
-                <input id="handoff-done" type="text" class="text-input" placeholder="Ex: Minuta conferida e certidões juntadas" />
-              </div>
-              <div>
-                <label class="field-label" for="handoff-next">O que falta / próximo passo</label>
-                <input id="handoff-next" type="text" class="text-input" placeholder="Ex: Revisão final e despacho à ACI" />
-              </div>
-              <div class="actions-grid">
-                <button type="button" class="sheet-btn" onclick="ui.detailShowHandoffForm=false;renderDetailSheet()">Cancelar</button>
-                <button type="button" class="sheet-btn primary" onclick="submitInternalHandoff('${esc(p.doc)}')">Registrar passagem</button>
-              </div>
-            </div>
-          `}
-
-          ${handoffs.length ? `
-            <div class="timeline-list" style="margin-top:12px;max-height:170px;">
-              ${handoffs.slice(0, 6).map(h => {
-                const de = getMember(h.de_militar_id);
-                const para = getMember(h.para_militar_id);
-                return `
-                  <div class="timeline-item">
-                    <span class="timeline-dot muted"></span>
-                    <div class="timeline-head">
-                      <strong>${esc(de ? de.shortName : 'SCONT')} → ${esc(para ? para.shortName : 'Militar')}</strong>
-                      <span>${fmtDateTimeBR(h.criado_em)}</span>
-                    </div>
-                    <div class="timeline-route">${esc(h.etapa_interna || '')}${h.dias_uteis_na_etapa != null ? ` · ${h.dias_uteis_na_etapa}d na etapa` : ''}</div>
-                    <div class="timeline-text">${esc(h.o_que_falta || h.o_que_foi_feito || '')}</div>
-                  </div>
-                `;
-              }).join('')}
-            </div>
-          ` : ''}
-        </div>
-
-        <!-- SIGAD -->
-        <div class="sheet-card">
-          <div class="sheet-section-label">SIGAD / Ofício SIGADAER</div>
-          <div class="inline-row">
-            <input id="sigad-input" type="text" class="text-input" placeholder="Ex: Ofício nº 142/SCONT/BASM" value="${esc(p.sigad)}" />
-            <button type="button" class="btn-sm primary" onclick="saveSigad('${esc(p.doc)}')">Salvar</button>
-          </div>
-        </div>
-
-        <!-- Trâmite CJU -->
-        <div class="sheet-card">
-          <div class="sheet-section-label">Trâmite Jurídico (CJU)</div>
-          <select class="select-input" onchange="updateCjuStatus('${esc(p.doc)}', this.value)">
-            ${Object.entries(CJU_STATUS_LABELS).map(([k, lbl]) => `<option value="${k}" ${p.cjuStatus === k ? 'selected' : ''}>${lbl}</option>`).join('')}
-          </select>
-          ${p.cjuStatus !== 'nao_necessita' ? `
-            <div class="stacked-fields">
-              <div>
-                <label class="field-label">Data de envio / autuação</label>
-                <input type="date" class="text-input tabular" value="${esc(p.cjuEnviadoEm || p.dataUltimaMovISO)}" onchange="updateCjuDate('${esc(p.doc)}','envio',this.value)" />
-              </div>
-              <div>
-                <label class="field-label">Previsão de retorno (+15 dias úteis)</label>
-                <input type="date" class="text-input tabular" value="${esc(p.cjuExpectedDate || addBusinessDays(p.cjuEnviadoEm || p.dataUltimaMovISO, 15))}" onchange="updateCjuDate('${esc(p.doc)}','previsao',this.value)" />
-              </div>
-            </div>
-          ` : ''}
-        </div>
-
-
-
-        ${gestor ? `
-          <div class="sheet-card">
-            <div class="sheet-section-label">
-              <span>Pausar alerta (Snooze)</span>
-              ${isSnoozed(p) ? `<button type="button" class="mini-copy-link" onclick="resumeAlert('${esc(p.doc)}')">Reativar</button>` : ''}
-            </div>
-            ${isSnoozed(p) ? `
-              <div class="note-item" style="margin-bottom:0;">
-                <div class="note-head"><strong>Lembrar em ${fmtDateBR(p.pauseUntil)}</strong></div>
-                <div class="note-body">${esc(p.pauseReason)}</div>
-              </div>
-            ` : (!ui.showPauseForm ? `
-              <button type="button" class="sheet-btn" onclick="ui.showPauseForm=true;renderDetailSheet()">Pausar alerta com data e motivo</button>
-            ` : `
-              <div class="stacked-fields" style="margin-top:0;">
-                <input id="pause-date-input" type="date" class="text-input tabular" value="${addDaysISO(7)}" />
-                <input id="pause-reason-input" type="text" class="text-input" placeholder="Motivo da pausa" />
-                <div class="actions-grid">
-                  <button type="button" class="sheet-btn" onclick="ui.showPauseForm=false;renderDetailSheet()">Cancelar</button>
-                  <button type="button" class="sheet-btn primary" onclick="savePause('${esc(p.doc)}')">Confirmar</button>
-                </div>
-              </div>
-            `)}
-          </div>
-
-          <div class="sheet-card">
-            <div class="sheet-section-label">Apple Lembretes (iPhone e Mac)</div>
-            <div class="actions-grid">
-              <button type="button" class="sheet-btn primary" onclick="downloadICS('${esc(p.doc)}')">Exportar (.ics)</button>
-              <button type="button" class="sheet-btn" onclick="copyForShortcut('${esc(p.doc)}')">Copiar Atalho iOS</button>
-            </div>
-          </div>
-
-          <div class="sheet-card">
-            <div class="sheet-section-label">
-              <span>Mensagem de cobrança</span>
-              <div class="closing-switch">
-                <button type="button" class="closing-btn ${ui.chargeClosing === 'Atenciosamente' ? 'active' : ''}" onclick="ui.chargeClosing='Atenciosamente';renderDetailSheet()">Atenciosamente</button>
-                <button type="button" class="closing-btn ${ui.chargeClosing === 'Respeitosamente' ? 'active' : ''}" onclick="ui.chargeClosing='Respeitosamente';renderDetailSheet()">Respeitosamente</button>
-              </div>
-            </div>
-            <textarea id="charge-textarea" class="charge-textarea">${esc(chargeMsg)}</textarea>
-            <button type="button" class="sheet-btn primary" onclick="copyText(document.getElementById('charge-textarea').value,'Mensagem copiada')">Copiar mensagem</button>
-          </div>
-        ` : ''}
           </div>
 
           <aside class="detail-obs-col" aria-label="Encaminhamento e Observações da Seção">

@@ -17,8 +17,11 @@
     channel: null, pollTimer: null, tickTimer: null, missionTimer: null, keyBound: false, busy: false,
     lastDecoded: {},
     knownJobStates: {},
+    maxPctByJob: {},
+    dismissedBgIds: new Set(),
+    bgPollCounter: 0,
     toasts: [],
-    slotCache: { topbar: "", banner: "", toolbar: "", body: "" },
+    slotCache: { topbar: "", banner: "", toolbar: "", bg: "", body: "" },
   };
 
   const host = () => window.SCONT_COCKPIT_HOST || {};
@@ -574,6 +577,12 @@
       if (j.action === "run" && j.mode === "execute") return `Envio no SILOMS${suf}`;
       if (j.action === "forward") return `Encaminhamento SILOMS${suf}`;
       if (j.action === "scan") return `Consulta SILOMS${suf}`;
+      if (j.action === "flows") return "Sincronização de fluxos SILOMS";
+      if (j.action === "list_docs") return `Lista de anexos · Doc ${j.params?.doc_id || ""}`;
+      if (j.action === "download_all") return `Download de anexos (.zip) · Doc ${j.params?.doc_id || ""}`;
+      if (j.action === "audit_pdfs") return "Auditoria de anexos (2º plano)";
+      if (j.action === "audit_pdf_single") return `Auditoria rápida do anexo · Doc ${j.params?.doc_id || ""}`;
+      if (j.action === "netcheck") return "Diagnóstico de rede SILOMS";
       if (j.action === "auth") return "Renovação de login SILOMS";
       if (j.action === "session_check") return "Checagem de sessão SILOMS";
     }
@@ -631,30 +640,97 @@
     };
   }
 
+  function isBackgroundJob(j) {
+    if (!j) return false;
+    return j.action === "audit_pdfs"
+      || ((j.action === "profiles" || j.action === "flows") && Boolean(j.params?.background));
+  }
+
+  function getPrimaryActiveJob() {
+    return cs.jobs.find((j) => ["pending", "claimed", "running"].includes(j.status) && !isBackgroundJob(j)) || null;
+  }
+
+  function getBackgroundActiveJob() {
+    return cs.jobs.find((j) => ["pending", "claimed", "running"].includes(j.status) && isBackgroundJob(j)) || null;
+  }
+
   function getMissionModel(job, jobLogs) {
-    const elapsedSec = Math.max(0, (Date.now() - new Date(job.created_at).getTime()) / 1000);
+    const nowMs = Date.now();
+    const elapsedSec = Math.max(0, (nowMs - new Date(job.created_at).getTime()) / 1000);
     const logsText = jobLogs.map((l) => String(l.message || "").toLowerCase()).join(" | ");
     const sum = job.preview_summary || {};
     const isAuth = job.action === "auth" || job.action === "session_check";
     const isDispatch = job.action === "dispatch" || job.action === "forward" || (job.action === "run" && job.mode === "execute");
+    const isPdfAudit = job.action === "audit_pdfs" || job.action === "audit_pdf_single";
+    const isProfiles = job.action === "profiles" || job.action === "flows";
+
+    // Última atividade real nos logs (para detectar travamento com precisão)
+    const lastLogIso = jobLogs[0]?.created_at || job.started_at || job.created_at;
+    const idleSec = Math.max(0, Math.round((nowMs - new Date(lastLogIso).getTime()) / 1000));
+    const stalled = job.status === "running" && !isAuth && idleSec >= 45;
 
     // 1. Etapas amigáveis (sem nenhum texto técnico de CLI)
     const steps = isAuth
       ? ["Conexão", "Login", "Validação"]
       : isDispatch
         ? ["Conexão", "Fluxo", "Despacho", "Confirmação"]
-        : ["Conexão", "Caixa", "Anexos", "Resumo"];
+        : isPdfAudit
+          ? ["Conexão", "Anexos", "Cache"]
+          : isProfiles
+            ? ["Conexão", "Catálogo", "Sincronia"]
+            : ["Conexão", "Caixa", "Processos", "Resumo"];
 
     let stageKey = "scan";
     let stepIdx = 0;
-    let title = "Verificando caixa no SILOMS";
+    let title = isPdfAudit
+      ? (job.action === "audit_pdf_single" ? `Conferindo anexo · Doc ${job.params?.doc_id || ""}` : "Conferindo anexos em segundo plano")
+      : isProfiles
+        ? (job.action === "flows" ? "Sincronizando catálogo de fluxos" : "Sincronizando catálogo de perfis")
+        : "Verificando caixa no SILOMS";
     let subtitle = "Conectando com a estação da base…";
+
+    // Extrai progresso estruturado (meta.progress) ou contagem X de Y nos logs
+    let parsedCount = null;
+    let faseAtual = "";
+    let hostAtivo = "";
+    for (const l of jobLogs) {
+      const pMeta = l.meta?.progress;
+      if (!faseAtual && pMeta?.fase) faseAtual = String(pMeta.fase);
+      if (!hostAtivo && /servidor siloms em uso:\s*(\S+)/i.test(String(l.message || ""))) {
+        hostAtivo = String(l.message).match(/servidor siloms em uso:\s*(\S+)/i)[1];
+      }
+      if (!parsedCount && pMeta && Number(pMeta.tot) > 0 && Number(pMeta.cur) >= 0) {
+        const cur = Math.min(Number(pMeta.cur), Number(pMeta.tot));
+        const tot = Number(pMeta.tot);
+        parsedCount = { cur, tot };
+      }
+      if (!parsedCount) {
+        const msg = String(l.message || "");
+        const m = msg.match(/\b(\d{1,3})\s*(?:\/|de)\s*(\d{1,3})\b/i);
+        if (m && Number(m[2]) > 0 && Number(m[1]) <= Number(m[2]) && !/min|seg/i.test(msg)) {
+          parsedCount = { cur: Number(m[1]), tot: Number(m[2]) };
+        }
+      }
+      if (parsedCount && faseAtual && hostAtivo) break;
+    }
 
     if (job.status === "pending") {
       stageKey = "auth";
       stepIdx = 0;
-      title = isDispatch ? "Preparando encaminhamento" : "Iniciando verificação";
+      title = isDispatch ? "Preparando encaminhamento" : (isPdfAudit || isProfiles ? title : "Iniciando verificação");
       subtitle = "Aguardando a estação da base assumir a solicitação…";
+    } else if (isPdfAudit) {
+      stageKey = "scan";
+      stepIdx = parsedCount ? 1 : (job.status === "claimed" || elapsedSec < 3 ? 0 : 1);
+      subtitle = parsedCount
+        ? `${parsedCount.cur} de ${parsedCount.tot} anexo(s) conferido(s)`
+        : (job.action === "audit_pdf_single"
+          ? "Prioridade máxima · lendo comprovante de e-mail…"
+          : "Lendo comprovantes inéditos em segundo plano…");
+    } else if (isProfiles) {
+      stageKey = "scan";
+      stepIdx = job.status === "claimed" || elapsedSec < 3 ? 0 : 1;
+      subtitle = "Consultando apenas alterações nos perfis do SILOMS…";
     } else if (isAuth) {
       stageKey = "auth";
       stepIdx = elapsedSec < 4 ? 0 : 1;
@@ -678,64 +754,82 @@
         subtitle = job.mode === "execute" ? "Registrando o despacho e avançando a etapa…" : "Validando o roteiro e a etapa de destino…";
       }
     } else {
-      // Varredura / Auditoria
-      if (job.status === "claimed" || elapsedSec < 4) {
-        stageKey = "auth";
-        stepIdx = 0;
-        title = "Conectando ao SILOMS";
-        subtitle = "Validando a sessão segura na INTRAER…";
-      } else if (/pdf|ocr|anexo|auditoria|comprovante/.test(logsText) || Number(sum.inspecionados) > 0 || elapsedSec >= 18) {
+      // Varredura principal (scan/run)
+      if (faseAtual === "consolidando" || /consolidando/.test(logsText)) {
+        stageKey = "scan";
+        stepIdx = 3;
+        title = "Finalizando verificação";
+        subtitle = "Consolidando processos e pendências da caixa…";
+      } else if (parsedCount || Number(sum.inspecionados) > 0) {
         stageKey = "scan";
         stepIdx = 2;
-        title = "Conferindo anexos e empenhos";
-        subtitle = "Verificando comprovantes de e-mail e pendências na caixa…";
-      } else {
+        title = "Verificando processos da caixa";
+        subtitle = parsedCount
+          ? `${parsedCount.cur} de ${parsedCount.tot} processos conferidos${hostAtivo ? ` · ${hostAtivo}` : ""}`
+          : "Conferindo processos e histórico de tramitação…";
+      } else if (faseAtual === "caixa" || /consultando a caixa/.test(logsText)) {
         stageKey = "scan";
         stepIdx = 1;
         title = "Consultando a caixa de processos";
-        subtitle = "Lendo os subprocessos disponíveis no SILOMS…";
+        subtitle = hostAtivo ? `Lendo subprocessos em ${hostAtivo}…` : "Lendo os subprocessos disponíveis no SILOMS…";
+      } else {
+        stageKey = "auth";
+        stepIdx = 0;
+        title = "Conectando ao SILOMS";
+        subtitle = hostAtivo ? `Sessão validada em ${hostAtivo}…` : "Validando sessão e servidor saudável na INTRAER…";
       }
     }
 
-    // 2. Progresso real (usa contagem exata quando existir; caso contrário avança suavemente por etapa real)
-    let pct = 8;
-    let statusText = "";
-
-    if (Number(sum.total_na_grid) > 0 && sum.inspecionados != null) {
+    // 2. Progresso por faixas contínuas + trava estritamente monotônica (NUNCA regride!)
+    let pct = 6;
+    if (faseAtual === "consolidando" || /consolidando/.test(logsText)) {
+      pct = 96;
+    } else if (Number(sum.total_na_grid) > 0 && sum.inspecionados != null) {
       const cur = Math.min(Number(sum.inspecionados), Number(sum.total_na_grid));
       const tot = Number(sum.total_na_grid);
-      pct = Math.min(96, Math.max(15, Math.round((cur / tot) * 92)));
-      statusText = `${cur} de ${tot} processos conferidos`;
+      pct = Math.min(95, Math.round(25 + (cur / tot) * 69));
+      subtitle = `${cur} de ${tot} processos conferidos`;
+    } else if (parsedCount) {
+      const base = isPdfAudit ? 22 : 25;
+      const span = isPdfAudit ? 72 : 69;
+      pct = Math.min(95, Math.round(base + (parsedCount.cur / parsedCount.tot) * span));
+    } else if (job.status === "pending") {
+      pct = Math.min(9, Math.round(4 + elapsedSec * 0.8));
+    } else if (job.status === "claimed") {
+      pct = Math.min(14, Math.round(9 + elapsedSec * 0.9));
+    } else if (isDispatch || isAuth || isProfiles) {
+      const expectedSec = isDispatch ? 24 : 20;
+      const norm = 1 - Math.exp(-elapsedSec / (expectedSec * 0.6));
+      pct = Math.min(90, Math.max(15, Math.round(15 + norm * 75)));
     } else {
-      let parsed = null;
-      for (const l of jobLogs) {
-        const msg = String(l.message || "");
-        const m = msg.match(/\b(\d{1,3})\s*(?:\/|de)\s*(\d{1,3})\b/i);
-        if (m && Number(m[2]) > 0 && Number(m[1]) <= Number(m[2])) {
-          const cur = Number(m[1]), tot = Number(m[2]);
-          parsed = { pct: Math.min(95, Math.max(15, Math.round((cur / tot) * 92))), text: `${cur} de ${tot} processos conferidos` };
-          break;
-        }
-      }
-      if (parsed) {
-        pct = parsed.pct;
-        statusText = parsed.text;
-      } else if (job.status === "pending") {
-        pct = Math.min(14, Math.round(6 + elapsedSec * 1.5));
-      } else if (job.status === "claimed") {
-        pct = Math.min(22, Math.round(14 + elapsedSec * 1.6));
-      } else {
-        // Curva real assintótica suave (20% -> 92% conforme duração típica da INTRAER)
-        const expectedSec = isDispatch ? 24 : 38;
-        const norm = 1 - Math.exp(-elapsedSec / (expectedSec * 0.55));
-        pct = Math.min(92, Math.max(18, Math.round(18 + norm * 74)));
-      }
+      // Antes do 1º item do scan/audit_pdfs, mantém teto em 22% para nunca despencar quando entrar no 1/N
+      const cap = (faseAtual === "caixa" || /consultando a caixa/.test(logsText)) ? 22 : 17;
+      const norm = 1 - Math.exp(-elapsedSec / 14);
+      pct = Math.min(cap, Math.max(12, Math.round(12 + norm * (cap - 12))));
     }
 
-    if (pct >= 84 && stepIdx < steps.length - 1) stepIdx = steps.length - 1;
-    if (statusText) subtitle = statusText;
+    const prevMax = cs.maxPctByJob[job.id] || 0;
+    if (pct < prevMax) pct = prevMax;
+    cs.maxPctByJob[job.id] = pct;
 
-    return { stageKey, title, subtitle, steps, stepIdx, pct, elapsed: relAge(job.created_at) };
+    if (pct >= 94 && stepIdx < steps.length - 1) stepIdx = steps.length - 1;
+    if (stalled) {
+      subtitle = `Sem avanço há ${idleSec}s — SILOMS lento ou travado (clique em Parar se necessário)`;
+    }
+
+    return {
+      stageKey,
+      title,
+      subtitle,
+      steps,
+      stepIdx,
+      pct,
+      elapsed: relAge(job.created_at),
+      idleSec,
+      stalled,
+      parsedCount,
+      hostAtivo,
+    };
   }
 
   function stageIconHtml(stageKey) {
@@ -809,6 +903,7 @@
   }
 
   function alertPriorityScore(al) {
+    if (al.auditoria_pendente) return 20;
     const av = (al.auditoria_pdf?.avaliacoes && al.auditoria_pdf.avaliacoes[0]) || {};
     if (al.remetente_categoria === "controle_interno") return 300;
     if (av.ne_divergente) return 220;
@@ -920,13 +1015,44 @@
         if (j.action === "upload" && typeof handleUploadDryRunUpdate === "function") handleUploadDryRunUpdate(j);
       } else if (j.status === "completed" && j.action === "profiles") {
         if (typeof loadProfilesCatalog === "function") loadProfilesCatalog(true);
+        const isBgProf = Boolean(j.params?.background);
+        const semMud = Boolean(j.preview_summary?.sem_mudancas);
+        if (!isBgProf || !semMud) {
+          pushToast({
+            group: "profiles_synced",
+            level: "ok",
+            title: "Catálogo de perfis SILOMS atualizado",
+            detail: semMud
+              ? `${j.preview_summary?.total ?? 0} perfil(is) conferido(s) — sem alterações.`
+              : `${j.preview_summary?.sincronizados ?? j.preview_summary?.total ?? 0} perfil(is) atualizado(s).`,
+          });
+        }
+      } else if (j.status === "completed" && (j.action === "audit_pdfs" || j.action === "audit_pdf_single")) {
+        const totAud = Number(j.preview_summary?.total_auditados || 0);
         pushToast({
-          group: "profiles_synced",
+          group: "pdf_audit_done",
           level: "ok",
-          title: "Catálogo de perfis SILOMS atualizado",
-          detail: `${j.preview_summary?.sincronizados ?? j.preview_summary?.total ?? 0} perfil(is) sincronizado(s).`,
+          title: j.action === "audit_pdf_single" ? `Anexo conferido · Doc ${j.params?.doc_id || ""}` : "Anexos conferidos em segundo plano",
+          detail: totAud > 0 ? `${totAud} anexo(s) auditado(s) — Caixa atualizada automaticamente.` : "Caixa atualizada automaticamente.",
+          ttl: 3800,
         });
-      } else if (j.status === "completed" && j.action === "download") {
+      } else if (j.status === "completed" && j.action === "flows") {
+        if (typeof loadFlowsCatalog === "function") loadFlowsCatalog(true);
+        const isBgFlw = Boolean(j.params?.background);
+        const semMud = Boolean(j.preview_summary?.sem_mudancas);
+        if (!isBgFlw || !semMud) {
+          pushToast({
+            group: "flows_synced",
+            level: "ok",
+            title: "Catálogo de fluxos SILOMS atualizado",
+            detail: `${j.preview_summary?.total ?? 0} fluxo(s) disponível(is).`,
+          });
+        }
+      } else if (j.status === "completed" && j.action === "list_docs") {
+        const did = String(j.params?.doc_id || "");
+        const docs = Array.isArray(j.preview_items) ? j.preview_items : (j.preview_summary?.documentos || []);
+        if (did && typeof handleListDocsCompleted === "function") handleListDocsCompleted(did, docs);
+      } else if (j.status === "completed" && (j.action === "download" || j.action === "download_all")) {
         const url = j.preview_summary?.download_url || j.result_summary?.download_url || "";
         if (url && typeof handleDownloadCompleted === "function") handleDownloadCompleted(j, url);
       } else if (j.status === "completed" && j.action === "validate_pdf") {
@@ -1068,6 +1194,90 @@
   }
   function closeCmd() { cs.cmdOpen = false; const el = document.getElementById("ck-cmd-bg"); if (el) el.classList.remove("open"); }
 
+  async function triggerOnDemandPdfAudit(spec) {
+    const al = spec?.data?.alert;
+    const scanJob = spec?.data?.job;
+    if (!al || !al.auditoria_pendente || !al.doc_id) return;
+    const docId = String(al.doc_id);
+    const pends = Array.isArray(al.pendentes_auditoria_pdf) ? al.pendentes_auditoria_pdf : [];
+
+    // 1. Tenta ler resultado já pré-carregado no cache SQL (siloms_pdf_audits) antes de acionar o iMac
+    try {
+      const nids = pends.map((p) => String(p?.nuxeo_id || "").trim()).filter(Boolean);
+      if (nids.length && sb()) {
+        const { data, error } = await sb()
+          .from("siloms_pdf_audits")
+          .select("nuxeo_id,status,metodo_extracao,erro_extracao,estrutura_email_ok,parece_ne_siafi,nes_pdf,cabecalhos_encontrados,sinais_webmail")
+          .in("nuxeo_id", nids)
+          .eq("status", "completed");
+        if (!error && Array.isArray(data) && data.length > 0) {
+          const nesProc = (al.nes_processo || []).map((x) => String(x).toUpperCase());
+          const byNid = new Map(data.map((r) => [String(r.nuxeo_id), r]));
+          const avs = [];
+          let emailOk = false;
+          let neDivMsg = null;
+          for (const p of pends) {
+            const hit = byNid.get(String(p.nuxeo_id || ""));
+            if (!hit) continue;
+            const nesPdf = (hit.nes_pdf || []).map((x) => String(x).toUpperCase());
+            const neDiv = !!(nesProc.length && nesPdf.length && !nesProc.some((n) => nesPdf.includes(n)));
+            const ok = !!(hit.estrutura_email_ok && !neDiv);
+            avs.push({
+              seq: p.seq,
+              documento: p.documento,
+              nuxeo_id: p.nuxeo_id,
+              metodo_extracao: `sql:${hit.metodo_extracao || "pdf"}`,
+              estrutura_email_ok: !!hit.estrutura_email_ok,
+              parece_ne_siafi: !!hit.parece_ne_siafi,
+              ne_divergente: neDiv,
+              eh_email_valido: ok,
+              nes_processo: nesProc,
+              nes_pdf: nesPdf,
+            });
+            if (ok) { emailOk = true; break; }
+            if (neDiv) neDivMsg = `O comprovante anexado cita ${nesPdf.join(", ")}, mas este processo trata de ${nesProc.join(", ")}.`;
+          }
+          if (emailOk || avs.length >= nids.length) {
+            al.auditoria_pendente = false;
+            al.auditoria_pdf = { ...(al.auditoria_pdf || {}), pendente: false, avaliacoes: avs };
+            al.email_anexado = emailOk;
+            al.alerta_sem_email = !emailOk;
+            al.elegivel = emailOk;
+            al.motivos_bloqueio = emailOk ? [] : [neDivMsg || "Documento anexado não comprovou estrutura de e-mail na auditoria PDF/OCR."];
+            if (cs.sheet === spec) renderSheet();
+            return;
+          }
+        }
+      }
+    } catch { /* tabela opcional */ }
+
+    // 2. Se não está no SQL, dispara auditoria sob demanda com prioridade máxima na fila
+    const jaRodando = cs.jobs.some(
+      (j) => j.plugin === "siloms"
+        && j.action === "audit_pdf_single"
+        && ["pending", "claimed", "running"].includes(j.status)
+        && String(j.params?.doc_id || "") === docId
+    );
+    if (jaRodando) return;
+    spec.onDemandAuditing = true;
+    if (cs.sheet === spec) renderSheet();
+    await enqueueJob(
+      "siloms",
+      "audit_pdf_single",
+      "read_only",
+      {
+        doc_id: docId,
+        parent_scan_job_id: scanJob?.id || null,
+        pendentes: pends,
+        headless: cs.form.headless,
+      },
+      {
+        toastTitle: `Conferindo anexo · Doc ${docId}`,
+        toastDetail: "Auditoria priorizada na fila da estação.",
+      }
+    );
+  }
+
   function openSheet(spec) {
     if (!cs.authorized) return;
     ensureOverlays();
@@ -1082,6 +1292,9 @@
       const bg = document.getElementById("ck-sheet-bg");
       if (bg) bg.classList.add("open");
     });
+    if (spec.type === "alert" && spec.data?.alert?.auditoria_pendente) {
+      triggerOnDemandPdfAudit(spec);
+    }
   }
   function closeSheet() {
     if (cs.sheet?.aiAbort) { try { cs.sheet.aiAbort.abort(); } catch {} }
@@ -1153,6 +1366,15 @@
 
       <div class="ck-modal-split">
         <div class="ck-modal-col">
+          ${al.auditoria_pendente ? `
+          <div class="ck-as-alert warn">
+            <div class="ck-as-alert-title">Conferindo comprovante de e-mail agora…</div>
+            <div class="ck-as-alert-desc">Este processo foi priorizado automaticamente na estação da base. O resultado aparecerá aqui assim que a leitura do anexo concluir.</div>
+          </div>` : (al.elegivel ? `
+          <div class="ck-as-alert ok">
+            <div class="ck-as-alert-title">Comprovante de e-mail validado</div>
+            <div class="ck-as-alert-desc">O anexo foi conferido e o processo está liberado para encaminhamento na Caixa.</div>
+          </div>` : `
           <div class="ck-as-alert ${isNeDiv || isCtrl ? "error" : "warn"}">
             <div class="ck-as-alert-title">${esc(chosen.titulo || "Atenção necessária")}</div>
             <div class="ck-as-alert-desc">${esc(motivoLimpo)}</div>
@@ -1162,7 +1384,7 @@
                 <span class="ck-as-diff-sep">≠</span>
                 <div class="ck-as-diff-item bad"><span>No anexo</span><strong class="tabular">${esc(nePdf)}</strong></div>
               </div>` : ""}
-          </div>
+          </div>`)}
 
           <div class="ck-as-card">
             <div class="ck-as-grid">
@@ -1745,6 +1967,15 @@
         if (!j.error) cs.jobs = j.data || [];
         if (!l.error) cs.logs = l.data || [];
         if (!i.error) cs.inbox = i.data || [];
+        if (!profilesState.loaded && !profilesState.loading && typeof loadProfilesCatalog === "function") {
+          loadProfilesCatalog(false);
+        }
+        if (!flowsState.loaded && !flowsState.loading && typeof loadFlowsCatalog === "function") {
+          loadFlowsCatalog(false);
+        }
+        if (!docsSqlState.loaded && !docsSqlState.loading && typeof loadSubprocessDocsIndex === "function") {
+          loadSubprocessDocsIndex(false);
+        }
         cs.loadedOnce = true;
         notifyJobTransitions(cs.jobs);
         cs.jobs.forEach((job) => {
@@ -1755,7 +1986,27 @@
         _lastRefreshAt = Date.now();
         persistCockpitCache();
         updateTabDot();
-        if (cs.sheet && cs.sheet.type !== "alert") renderSheet();
+        if (cs.sheet && cs.sheet.type !== "alert") {
+          renderSheet();
+        } else if (cs.sheet && cs.sheet.type === "alert" && cs.sheet.data?.alert?.auditoria_pendente) {
+          const openDocId = String(cs.sheet.data.alert.doc_id || "");
+          const scanId = cs.sheet.data.job?.id;
+          const updatedJob = cs.jobs.find((x) => x.id === scanId) || cs.jobs.find((x) => x.plugin === "siloms" && x.preview_summary);
+          if (updatedJob && openDocId) {
+            const pends = updatedJob.preview_summary?.pendencias_acao || updatedJob.preview_summary?.alertas || [];
+            const foundAl = pends.find((x) => String(x?.doc_id || "") === openDocId);
+            const foundEl = (updatedJob.preview_items || []).find((x) => String(x?.doc_id || "") === openDocId);
+            const nextRec = foundAl || foundEl;
+            if (nextRec && !nextRec.auditoria_pendente) {
+              cs.sheet.data.alert = nextRec;
+              cs.sheet.data.job = updatedJob;
+              cs.sheet.onDemandAuditing = false;
+              const acts = buildCleanFallbackActions(nextRec);
+              cs.sheet.draftDespacho = acts[0]?.despacho || cs.sheet.draftDespacho;
+              renderSheet();
+            }
+          }
+        }
         rerender();
         if (!silent) toast("Atualizado");
       } catch (err) {
@@ -1771,11 +2022,16 @@
 
   function syncMissionTimer() {
     const hasActive = cs.jobs.some((j) => ["pending", "claimed", "running"].includes(j.status));
-    if (hasActive && host().ui?.tab === "cockpit") {
+    if (hasActive && (host().ui?.tab === "cockpit" || cs.sheet)) {
       if (!cs.missionTimer) {
+        cs.bgPollCounter = 0;
         cs.missionTimer = setInterval(() => {
-          if (host().ui?.tab !== "cockpit") { clearInterval(cs.missionTimer); cs.missionTimer = null; return; }
+          if (host().ui?.tab !== "cockpit" && !cs.sheet) { clearInterval(cs.missionTimer); cs.missionTimer = null; return; }
           patchActiveMissionBanner();
+          patchBgStrip();
+          // Polling leve de garantia a cada ~3.6s enquanto houver tarefa ativa (principal ou 2º plano)
+          cs.bgPollCounter = (cs.bgPollCounter + 1) % 4;
+          if (cs.bgPollCounter === 0 && !document.hidden) refresh(true);
         }, 900);
       }
     } else if (cs.missionTimer) {
@@ -1785,13 +2041,14 @@
   }
 
   function patchActiveMissionBanner() {
-    const active = cs.jobs.find((j) => ["pending", "claimed", "running"].includes(j.status));
+    const active = getPrimaryActiveJob();
     const banner = document.getElementById("ck-mission-banner");
     if (!active || !banner || banner.dataset.jobId !== String(active.id)) return false;
 
     const jobLogs = cs.logs.filter((l) => l.job_id === active.id);
     const m = getMissionModel(active, jobLogs);
 
+    banner.classList.toggle("stalled", Boolean(m.stalled));
     const iconEl = banner.querySelector("[data-m-icon]");
     if (iconEl && iconEl.dataset.stage !== m.stageKey) {
       iconEl.dataset.stage = m.stageKey;
@@ -1824,13 +2081,109 @@
     return true;
   }
 
+  function patchBgStrip() {
+    const bgJob = getBackgroundActiveJob();
+    const strip = document.getElementById("ck-bg-strip");
+    if (!bgJob || !strip || strip.dataset.jobId !== String(bgJob.id)) return false;
+
+    const jobLogs = cs.logs.filter((l) => l.job_id === bgJob.id);
+    const m = getMissionModel(bgJob, jobLogs);
+
+    strip.classList.toggle("stalled", Boolean(m.stalled));
+    const titleEl = strip.querySelector("[data-bg-title]");
+    if (titleEl) {
+      const t = m.parsedCount ? `${m.title} · ${m.parsedCount.cur} de ${m.parsedCount.tot}` : m.title;
+      if (titleEl.textContent !== t) titleEl.textContent = t;
+    }
+    const subEl = strip.querySelector("[data-bg-sub]");
+    if (subEl && subEl.textContent !== m.subtitle) subEl.textContent = m.subtitle;
+    const pctEl = strip.querySelector("[data-bg-pct]");
+    if (pctEl) pctEl.textContent = `${m.pct}%`;
+    const fillEl = strip.querySelector("[data-bg-fill]");
+    if (fillEl) fillEl.style.transform = `scaleX(${Math.max(0.05, Math.min(1, m.pct / 100))}) translateZ(0)`;
+    const ageEl = strip.querySelector("[data-bg-age]");
+    if (ageEl) ageEl.textContent = m.elapsed;
+    return true;
+  }
+
+  function renderBgStrip(activeAlerts) {
+    const bgJob = getBackgroundActiveJob();
+    if (bgJob) {
+      const jobLogs = cs.logs.filter((l) => l.job_id === bgJob.id);
+      const m = getMissionModel(bgJob, jobLogs);
+      const heading = m.parsedCount ? `${m.title} · ${m.parsedCount.cur} de ${m.parsedCount.tot}` : m.title;
+      return `<div class="ck-bg-strip ${m.stalled ? "stalled" : ""}" id="ck-bg-strip" data-job-id="${esc(bgJob.id)}">
+        <div class="ck-bg-row">
+          <span class="ck-bg-pulse ${m.stalled ? "warn" : ""}"></span>
+          <div class="ck-bg-copy">
+            <div class="ck-bg-head">
+              <span class="ck-bg-title" data-bg-title>${esc(heading)}</span>
+              <span class="ck-bg-meta tabular"><span data-bg-pct>${m.pct}%</span> · <span data-bg-age>${esc(m.elapsed)}</span></span>
+            </div>
+            <div class="ck-bg-sub" data-bg-sub>${esc(m.subtitle)}</div>
+            <div class="ck-bg-track"><div class="ck-bg-fill" data-bg-fill style="transform:scaleX(${Math.max(0.05, Math.min(1, m.pct / 100))}) translateZ(0);"></div></div>
+          </div>
+          <div class="ck-bg-actions">
+            <button type="button" class="ck-btn quiet" style="height:26px;padding:0 9px;font-size:11px;" data-open-job="${esc(bgJob.id)}">Detalhes</button>
+            <button type="button" class="ck-btn danger" style="height:26px;padding:0 9px;font-size:11px;" data-ck-cancel="${esc(bgJob.id)}">Parar</button>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    // Se existem cards com auditoria_pendente mas nenhum job audit_pdfs/audit_pdf_single rodando, oferece retomada em 1 clique
+    const pendsAlerts = (activeAlerts || []).filter((x) => x.alert?.auditoria_pendente);
+    const hasSingleAudit = cs.jobs.some((j) => j.action === "audit_pdf_single" && ["pending", "claimed", "running"].includes(j.status));
+    if (pendsAlerts.length > 0 && !hasSingleAudit) {
+      const scanJob = pendsAlerts[0].job;
+      return `<div class="ck-bg-strip paused">
+        <div class="ck-bg-row">
+          <span class="ck-bg-pulse warn static"></span>
+          <div class="ck-bg-copy">
+            <div class="ck-bg-head">
+              <span class="ck-bg-title">${pendsAlerts.length} anexo(s) aguardando conferência</span>
+            </div>
+            <div class="ck-bg-sub">A auditoria em segundo plano está parada. Clique em um processo para conferir na hora ou retome todos agora.</div>
+          </div>
+          <div class="ck-bg-actions">
+            <button type="button" class="ck-btn primary" style="height:27px;padding:0 11px;font-size:11.5px;" data-ck-act="resume_bg_audit" data-scan-id="${esc(scanJob?.id || "")}">Conferir agora</button>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    // Se o último job de segundo plano falhou recentemente (<10 min) e não foi dispensado
+    const recentFail = cs.jobs.find(
+      (j) => isBackgroundJob(j)
+        && j.status === "failed"
+        && !cs.dismissedBgIds.has(j.id)
+        && (Date.now() - new Date(j.finished_at || j.created_at).getTime()) < 600000
+    );
+    if (recentFail) {
+      return `<div class="ck-bg-strip stalled">
+        <div class="ck-bg-row">
+          <span class="ck-bg-pulse warn static"></span>
+          <div class="ck-bg-copy">
+            <div class="ck-bg-head"><span class="ck-bg-title">${esc(jobTitle(recentFail))} não concluída</span></div>
+            <div class="ck-bg-sub">${esc((recentFail.error_message || "Falha temporária na estação.").slice(0, 160))}</div>
+          </div>
+          <div class="ck-bg-actions">
+            <button type="button" class="ck-btn" style="height:26px;padding:0 9px;font-size:11px;" data-banner-diag="retry_job" data-banner-job="${esc(recentFail.id)}">Tentar de novo</button>
+            <button type="button" class="ck-btn quiet" style="height:26px;padding:0 8px;font-size:11px;" data-dismiss-bg="${esc(recentFail.id)}">×</button>
+          </div>
+        </div>
+      </div>`;
+    }
+    return "";
+  }
+
   function rerender() {
     if (host().ui?.tab !== "cockpit") { syncMissionTimer(); return; }
     const c = document.getElementById("app-content");
     if (!c) return;
     let root = c.querySelector("#ck-root");
     if (!root) {
-      cs.slotCache = { topbar: "", banner: "", toolbar: "", body: "" };
+      cs.slotCache = { topbar: "", banner: "", toolbar: "", bg: "", body: "" };
       c.innerHTML = `<div class="scroll-view"><div class="view-inner">${render()}</div></div>`;
       afterRender();
       return;
@@ -1848,7 +2201,7 @@
 
     const banEl = root.querySelector("#ck-slot-banner");
     if (banEl) {
-      const active = cs.jobs.find((j) => ["pending", "claimed", "running"].includes(j.status));
+      const active = getPrimaryActiveJob();
       const existingMission = banEl.querySelector("#ck-mission-banner");
       if (active && existingMission && existingMission.dataset.jobId === String(active.id)) {
         patchActiveMissionBanner();
@@ -1865,6 +2218,18 @@
       bindScopeSelect(root);
     }
 
+    const bgEl = root.querySelector("#ck-slot-bg");
+    if (bgEl) {
+      const bgActive = getBackgroundActiveJob();
+      const existingBg = bgEl.querySelector("#ck-bg-strip");
+      if (bgActive && existingBg && existingBg.dataset.jobId === String(bgActive.id)) {
+        patchBgStrip();
+      } else if (parts.bg !== cs.slotCache.bg) {
+        cs.slotCache.bg = parts.bg;
+        bgEl.innerHTML = parts.bg;
+      }
+    }
+
     const bodyEl = root.querySelector("#ck-slot-body");
     if (bodyEl && parts.body !== cs.slotCache.body) {
       cs.slotCache.body = parts.body;
@@ -1879,8 +2244,21 @@
     cs.channel = sb().channel("cockpit-live")
       .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_agent_status" }, () => scheduleRefresh(450))
       .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_jobs" }, () => scheduleRefresh(350))
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "cockpit_logs" }, () => scheduleRefresh(600))
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "cockpit_logs" }, () => scheduleRefresh(500))
       .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_inbox" }, () => scheduleRefresh(450))
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_pdf_audits" }, () => scheduleRefresh(400))
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_perfis_catalogo" }, () => {
+        if (typeof loadProfilesCatalog === "function") loadProfilesCatalog(true);
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_fluxos_catalogo" }, () => {
+        if (typeof loadFlowsCatalog === "function") loadFlowsCatalog(true);
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_subprocess_docs" }, (payload) => {
+        const row = payload?.new;
+        if (row && row.doc_id && Array.isArray(row.documentos) && typeof handleListDocsCompleted === "function") {
+          handleListDocsCompleted(String(row.doc_id), row.documentos);
+        }
+      })
       .subscribe();
     if (!cs.pollTimer) cs.pollTimer = setInterval(() => { if (cs.authorized && !document.hidden && (host().ui?.tab === "cockpit" || cs.sheet)) refresh(true); }, 12000);
     if (!cs.tickTimer) cs.tickTimer = setInterval(updateTabDot, 15000);
@@ -1956,11 +2334,11 @@
   }
 
   function renderBanner(st) {
-    const active = cs.jobs.find((j) => ["pending", "claimed", "running"].includes(j.status));
+    const active = getPrimaryActiveJob();
     if (active) {
       const jobLogs = cs.logs.filter((l) => l.job_id === active.id);
       const m = getMissionModel(active, jobLogs);
-      return `<div class="ck-banner mission" id="ck-mission-banner" data-job-id="${esc(active.id)}">
+      return `<div class="ck-banner mission ${m.stalled ? "stalled" : ""}" id="ck-mission-banner" data-job-id="${esc(active.id)}">
         <div class="ck-mission-head">
           <div class="ck-mission-lead">
             <div class="ck-stage-icon" data-m-icon data-stage="${esc(m.stageKey)}">${stageIconHtml(m.stageKey)}</div>
@@ -2135,22 +2513,29 @@
           <div class="ck-list">
             ${activeAlerts.map((item, idx) => {
               const al = item.alert;
+              const isAudPend = !!al.auditoria_pendente;
               const actions = buildCleanFallbackActions(al);
               const primary = actions[0] || {};
-              const motivo = cleanReasonText(al);
+              const motivo = isAudPend
+                ? "Conferindo comprovante em segundo plano — clique para auditar agora."
+                : cleanReasonText(al);
               const isCtrl = al.remetente_categoria === "controle_interno";
               const isNeDiv = !!(al.auditoria_pdf?.avaliacoes && al.auditoria_pdf.avaliacoes[0]?.ne_divergente);
+              const tagCls = isAudPend ? "" : (isCtrl || isNeDiv ? "error" : "warn");
+              const tagTxt = isAudPend
+                ? "Auditando anexo…"
+                : (isCtrl ? "Controle Interno" : (isNeDiv ? "NE divergente" : (al.alerta_sem_email ? "Ajuste de anexo" : "Retorno")));
               return `<div class="ck-mail-row" data-open-alert="${idx}">
-                <span class="ck-unread ${isCtrl || isNeDiv ? "error" : "warn"}"></span>
+                <span class="ck-unread ${isAudPend ? "muted" : (isCtrl || isNeDiv ? "error" : "warn")}"></span>
                 <div class="ck-mail-body">
                   <div class="ck-mail-top">
                     <span class="ck-mail-sender">${esc(cleanTitle(al.nome || `Subprocesso ${al.doc_id}`))}</span>
                     <span class="ck-mail-time tabular">${esc(al.data_etapa_anterior || fmtDate(item.job.created_at))}</span>
                   </div>
-                  <div class="ck-mail-subject">${esc(primary.titulo || "Ação sugerida")}</div>
+                  <div class="ck-mail-subject">${esc(isAudPend ? "Auditoria de comprovante em segundo plano" : (primary.titulo || "Ação sugerida"))}</div>
                   <div class="ck-mail-preview">${esc(motivo)}</div>
                   <div class="ck-mail-tags">
-                    <span class="ck-tag ${isCtrl || isNeDiv ? "error" : "warn"}">${esc(isCtrl ? "Controle Interno" : (isNeDiv ? "NE divergente" : (al.alerta_sem_email ? "Ajuste de anexo" : "Retorno")))}</span>
+                    <span class="ck-tag ${tagCls}">${esc(tagTxt)}</span>
                     ${al.pag ? `<span class="ck-tag tabular">PAG ${esc(al.pag)}</span>` : ""}
                     ${al.etapa_anterior ? `<span class="ck-tag">${esc(al.etapa_anterior)}</span>` : ""}
                   </div>
@@ -2270,22 +2655,25 @@
       </div>
     </div>`;
 
+    const bg = renderBgStrip(activeAlerts);
+
     const body = cs.view === "inbox"
       ? renderInboxView(waiting, activeAlerts)
       : cs.view === "sent"
         ? renderJobsList(sentJobs, "Nenhum envio registrado ainda.")
         : renderJobsList(cs.jobs.slice(0, 15), "Nenhuma atividade recente.");
 
-    return { topbar, banner, toolbar, body, stationLabel: st.label };
+    return { topbar, banner, toolbar, bg, body, stationLabel: st.label };
   }
 
   function render() {
     const parts = buildViewParts();
-    cs.slotCache = { topbar: parts.topbar, banner: parts.banner, toolbar: parts.toolbar, body: parts.body };
+    cs.slotCache = { topbar: parts.topbar, banner: parts.banner, toolbar: parts.toolbar, bg: parts.bg, body: parts.body };
     return `<div class="ck-wrap" id="ck-root">
       <div id="ck-slot-topbar">${parts.topbar}</div>
       <div id="ck-slot-banner">${parts.banner}</div>
       <div id="ck-slot-toolbar">${parts.toolbar}</div>
+      <div id="ck-slot-bg">${parts.bg}</div>
       <div id="ck-slot-body">${parts.body}</div>
     </div>`;
   }
@@ -2319,6 +2707,13 @@
       const vw = e.target.closest("[data-ck-view]");
       if (vw) { cs.view = vw.dataset.ckView; return rerender(); }
 
+      const dbg = e.target.closest("[data-dismiss-bg]");
+      if (dbg) {
+        e.stopPropagation();
+        cs.dismissedBgIds.add(dbg.dataset.dismissBg);
+        return rerender();
+      }
+
       const act = e.target.closest("[data-ck-act]");
       if (act) {
         const k = act.dataset.ckAct;
@@ -2326,6 +2721,28 @@
         if (k === "cmd") return openCmd();
         if (k === "ping") return enqueueJob("system", "ping", "read_only", {});
         if (k === "siloms_auth") return enqueueJob("siloms", "auth", "read_only", {});
+        if (k === "resume_bg_audit") {
+          const activeAlerts = getActiveAlerts().filter((x) => x.alert?.auditoria_pendente);
+          const scanId = act.dataset.scanId || activeAlerts[0]?.job?.id || null;
+          const pends = [];
+          activeAlerts.forEach((x) => {
+            const lista = Array.isArray(x.alert?.pendentes_auditoria_pdf) && x.alert.pendentes_auditoria_pdf.length
+              ? x.alert.pendentes_auditoria_pdf
+              : [{ doc_id: String(x.alert.doc_id) }];
+            lista.forEach((it) => pends.push(it));
+          });
+          if (!pends.length) return;
+          return enqueueJob("siloms", "audit_pdfs", "read_only", {
+            parent_scan_job_id: scanId,
+            pendentes: pends,
+            headless: cs.form.headless,
+            background: true,
+          }, {
+            background: true,
+            toastTitle: "Conferindo anexos em segundo plano",
+            toastDetail: `${pends.length} anexo(s) colocado(s) na fila da estação.`,
+          });
+        }
         if (k === "verify") {
           const p = { rotina: cs.form.rotina, all_flows: cs.form.allFlows, headless: cs.form.headless };
           if (cs.form.limit) p.limit = Number(cs.form.limit);
@@ -3356,10 +3773,102 @@
   };
 
   // ============================================================================
-  // MISSÃO 10B.3 — PAINEL DE ANEXOS NO HUB (Baixar PDF, Reordenar ↑/↓, Excluir, Upload)
+  // MISSÃO 10B.3 — PAINEL DE ANEXOS NO HUB (Cache SQL instantâneo, Baixar 1/Todos, Drag & Drop)
   // ============================================================================
   const docsPanelState = {};
   const downloadJobToDoc = {};
+  const docsSqlState = { loaded: false, loading: false, byDoc: {} };
+  const autoListRequested = new Set();
+  const dragDocState = { docId: "", fromIdx: -1 };
+
+  async function loadSubprocessDocsIndex(force = false) {
+    if (!sb() || docsSqlState.loading) return;
+    if (docsSqlState.loaded && !force) return;
+    docsSqlState.loading = true;
+    try {
+      const { data, error } = await sb()
+        .from("siloms_subprocess_docs")
+        .select("doc_id, documentos, updated_at")
+        .order("updated_at", { ascending: false })
+        .limit(400);
+      if (!error && Array.isArray(data)) {
+        data.forEach((row) => {
+          const did = String(row.doc_id || "").trim();
+          if (did && Array.isArray(row.documentos)) {
+            docsSqlState.byDoc[did] = row.documentos;
+            if (docsPanelState[did] && !docsPanelState[did].orderDirty) {
+              docsPanelState[did].docs = row.documentos.map((d, i) => ({
+                seq: d.seq || String(i + 1).padStart(4, "0"),
+                documento: d.documento || d.nome || `Documento ${i + 1}`,
+                assunto: d.assunto || "",
+                inserido_em: d.inserido_em || "",
+                inserido_por: d.inserido_por || "",
+                nuxeo_href: d.nuxeo_href || "",
+                nuxeo_id: d.nuxeo_id || "",
+              }));
+              docsPanelState[did].loadingList = false;
+              rerenderDocsPanel(did);
+            }
+          }
+        });
+        docsSqlState.loaded = true;
+      }
+    } catch { /* tabela opcional */ } finally {
+      docsSqlState.loading = false;
+    }
+  }
+
+  function handleListDocsCompleted(docId, docs) {
+    const did = String(docId || "").trim();
+    if (!did || !Array.isArray(docs)) return;
+    docsSqlState.byDoc[did] = docs;
+    if (docsPanelState[did]) {
+      docsPanelState[did].loadingList = false;
+      if (!docsPanelState[did].orderDirty) {
+        docsPanelState[did].docs = docs.map((d, idx) => ({
+          seq: d.seq || String(idx + 1).padStart(4, "0"),
+          documento: d.documento || d.nome || `Documento ${idx + 1}`,
+          assunto: d.assunto || "",
+          inserido_em: d.inserido_em || "",
+          inserido_por: d.inserido_por || "",
+          nuxeo_href: d.nuxeo_href || "",
+          nuxeo_id: d.nuxeo_id || "",
+        }));
+      }
+      rerenderDocsPanel(did);
+    }
+  }
+
+  async function fetchDocListFromSqlOrStation(docId) {
+    const did = String(docId || "").trim();
+    if (!did) return;
+    if (sb()) {
+      try {
+        const { data, error } = await sb()
+          .from("siloms_subprocess_docs")
+          .select("documentos")
+          .eq("doc_id", did)
+          .limit(1);
+        if (!error && data && data[0] && Array.isArray(data[0].documentos)) {
+          handleListDocsCompleted(did, data[0].documentos);
+          return;
+        }
+      } catch {}
+    }
+    if (!cs.authorized || autoListRequested.has(did)) return;
+    autoListRequested.add(did);
+    if (docsPanelState[did]) {
+      docsPanelState[did].loadingList = true;
+      rerenderDocsPanel(did);
+    }
+    await enqueueJob(
+      "siloms",
+      "list_docs",
+      "read_only",
+      { doc_id: did, headless: cs.form.headless },
+      { background: true, silentToast: true }
+    );
+  }
 
   function extractNesFromProcess(p) {
     const txt = `${p?.nome || ""} ${p?.despachoTexto || ""}`;
@@ -3369,6 +3878,17 @@
   function findKnownDocsFromJobs(docId) {
     const idStr = String(docId || "");
     if (!idStr) return [];
+    if (Array.isArray(docsSqlState.byDoc[idStr]) && docsSqlState.byDoc[idStr].length) {
+      return docsSqlState.byDoc[idStr].map((d, idx) => ({
+        seq: d.seq || String(idx + 1).padStart(4, "0"),
+        documento: d.documento || d.nome || `Documento ${idx + 1}`,
+        assunto: d.assunto || "",
+        inserido_em: d.inserido_em || "",
+        inserido_por: d.inserido_por || "",
+        nuxeo_href: d.nuxeo_href || "",
+        nuxeo_id: d.nuxeo_id || "",
+      }));
+    }
     for (const j of (cs.jobs || [])) {
       const pools = [
         ...(Array.isArray(j.preview_items) ? j.preview_items : []),
@@ -3427,8 +3947,13 @@
         orderDirty: false,
         showUploader: false,
         downloadingKey: "",
+        downloadingAll: false,
+        loadingList: false,
         readyDownload: null,
       };
+      if (!baseDocs.length) {
+        setTimeout(() => fetchDocListFromSqlOrStation(docId), 0);
+      }
     } else {
       docsPanelState[docId].proc = p;
       if (!docsPanelState[docId].orderDirty && !docsPanelState[docId].docs.length && baseDocs.length) {
@@ -3447,19 +3972,21 @@
   function handleDownloadCompleted(job, url) {
     const docId = downloadJobToDoc[job.id] || String(job.params?.doc_id || "");
     delete downloadJobToDoc[job.id];
-    const filename = job.preview_summary?.filename || job.result_summary?.filename || `doc_${docId}.pdf`;
+    const isZip = job.action === "download_all";
+    const filename = job.preview_summary?.filename || job.result_summary?.filename || (isZip ? `Anexos_${docId}.zip` : `doc_${docId}.pdf`);
     if (docsPanelState[docId]) {
       docsPanelState[docId].downloadingKey = "";
-      docsPanelState[docId].readyDownload = { url, filename, at: Date.now() };
+      docsPanelState[docId].downloadingAll = false;
+      docsPanelState[docId].readyDownload = { url, filename, isZip, at: Date.now() };
       rerenderDocsPanel(docId);
     }
     try { window.open(url, "_blank", "noopener,noreferrer"); } catch {}
     pushToast({
       group: `dl_ready_${docId}`,
       level: "ok",
-      title: `PDF pronto: ${filename}`,
-      detail: "Link assinado válido por 5 minutos.",
-      actionLabel: "Abrir PDF",
+      title: isZip ? `Pacote pronto: ${filename}` : `PDF pronto: ${filename}`,
+      detail: "Link seguro válido por 5 minutos.",
+      actionLabel: isZip ? "Baixar .zip" : "Abrir PDF",
       onAction: () => window.open(url, "_blank", "noopener,noreferrer"),
       ttl: 12000,
     });
@@ -3516,25 +4043,44 @@
       <div class="sheet-card hub-docs-card" id="hub-docs-panel-${esc(docId)}">
         <div class="sheet-section-label">
           <span>Anexos do Subprocesso (${st.docs.length})</span>
-          <button type="button" class="mini-copy-link" onclick="window.SCONT_DOCS_PANEL.toggleUploader('${esc(docId)}')">
-            ${st.showUploader ? "Ocultar upload" : "+ Anexar PDF"}
-          </button>
+          <div class="hub-docs-head-actions">
+            ${cs.authorized && st.docs.length > 1 ? `
+              <button type="button" class="mini-copy-link" ${st.downloadingAll ? "disabled" : ""} onclick="window.SCONT_DOCS_PANEL.downloadAll('${esc(docId)}')">
+                ${st.downloadingAll ? "Empacotando…" : "Baixar todos (.zip)"}
+              </button>` : ""}
+            ${cs.authorized ? `
+              <button type="button" class="mini-copy-link" ${st.loadingList ? "disabled" : ""} onclick="window.SCONT_DOCS_PANEL.refreshList('${esc(docId)}')" title="Sincronizar lista de documentos do SILOMS">
+                ${st.loadingList ? "Lendo…" : "Atualizar"}
+              </button>` : ""}
+            <button type="button" class="mini-copy-link" onclick="window.SCONT_DOCS_PANEL.toggleUploader('${esc(docId)}')">
+              ${st.showUploader ? "Ocultar upload" : "+ Anexar PDF"}
+            </button>
+          </div>
         </div>
 
         ${st.readyDownload ? `
           <div class="hub-docs-dl-ready">
             <span><strong>${esc(st.readyDownload.filename)}</strong> pronto (link 5 min)</span>
-            <a class="ck-btn primary" style="height:26px;font-size:11.5px;text-decoration:none;" href="${esc(st.readyDownload.url)}" target="_blank" rel="noopener noreferrer">Abrir PDF ↗</a>
+            <a class="ck-btn primary" style="height:26px;font-size:11.5px;text-decoration:none;" href="${esc(st.readyDownload.url)}" target="_blank" rel="noopener noreferrer">${st.readyDownload.isZip ? "Baixar .zip ↗" : "Abrir PDF ↗"}</a>
           </div>` : ""}
 
         ${st.docs.length ? `
+          ${cs.authorized && st.docs.length > 1 ? `<div class="hub-docs-hint">Arraste e solte para reordenar os anexos no SILOMS.</div>` : ""}
           <div class="hub-docs-list">
             ${st.docs.map((d, i) => {
               const dlKey = `${d.seq}:${d.nuxeo_id || d.documento}`;
               const isDl = st.downloadingKey === dlKey;
+              const canDrag = cs.authorized && st.docs.length > 1;
               return `
-                <div class="hub-doc-row">
+                <div class="hub-doc-row ${canDrag ? "draggable" : ""}"
+                     ${canDrag ? `draggable="true"
+                     ondragstart="window.SCONT_DOCS_PANEL.onDragStart(event,'${esc(docId)}',${i})"
+                     ondragover="window.SCONT_DOCS_PANEL.onDragOver(event)"
+                     ondragleave="window.SCONT_DOCS_PANEL.onDragLeave(event)"
+                     ondrop="window.SCONT_DOCS_PANEL.onDrop(event,'${esc(docId)}',${i})"
+                     ondragend="window.SCONT_DOCS_PANEL.onDragEnd(event)"` : ""}>
                   <div class="hub-doc-lead">
+                    ${canDrag ? `<span class="hub-doc-grip" title="Arrastar para reordenar" aria-hidden="true">⋮⋮</span>` : ""}
                     <span class="hub-doc-idx tabular">${i + 1}</span>
                     <div class="hub-doc-info">
                       <div class="hub-doc-title" title="${esc(d.documento)}">${esc(d.documento)}</div>
@@ -3542,15 +4088,15 @@
                     </div>
                   </div>
                   <div class="hub-doc-actions">
-                    <button type="button" class="hub-doc-icon-btn dl" ${isDl || !cs.authorized ? "disabled" : ""} title="Baixar PDF autenticado do SILOMS" onclick="window.SCONT_DOCS_PANEL.downloadDoc('${esc(docId)}', ${i})">
-                      ${isDl ? "Baixando…" : "Baixar PDF"}
+                    <button type="button" class="hub-doc-icon-btn dl" ${isDl || !cs.authorized ? "disabled" : ""} title="Baixar PDF direto do SILOMS" onclick="window.SCONT_DOCS_PANEL.downloadDoc('${esc(docId)}', ${i})">
+                      ${isDl ? "…" : "↓ PDF"}
                     </button>
-                    ${cs.authorized && st.docs.length > 1 ? `
-                      <button type="button" class="hub-doc-icon-btn" ${i === 0 ? "disabled" : ""} title="Mover para cima" aria-label="Mover para cima" onclick="window.SCONT_DOCS_PANEL.moveDoc('${esc(docId)}', ${i}, -1)">↑</button>
-                      <button type="button" class="hub-doc-icon-btn" ${i === st.docs.length - 1 ? "disabled" : ""} title="Mover para baixo" aria-label="Mover para baixo" onclick="window.SCONT_DOCS_PANEL.moveDoc('${esc(docId)}', ${i}, 1)">↓</button>
+                    ${canDrag ? `
+                      <button type="button" class="hub-doc-icon-btn mob-only" ${i === 0 ? "disabled" : ""} title="Mover para cima" aria-label="Mover para cima" onclick="window.SCONT_DOCS_PANEL.moveDoc('${esc(docId)}', ${i}, -1)">↑</button>
+                      <button type="button" class="hub-doc-icon-btn mob-only" ${i === st.docs.length - 1 ? "disabled" : ""} title="Mover para baixo" aria-label="Mover para baixo" onclick="window.SCONT_DOCS_PANEL.moveDoc('${esc(docId)}', ${i}, 1)">↓</button>
                     ` : ""}
                     ${cs.authorized ? `
-                      <button type="button" class="hub-doc-icon-btn del" title="Excluir documento no SILOMS" aria-label="Excluir documento" onclick="window.SCONT_DOCS_PANEL.deleteDoc('${esc(docId)}', ${i})">Excluir</button>
+                      <button type="button" class="hub-doc-icon-btn del" title="Excluir documento no SILOMS" aria-label="Excluir documento" onclick="window.SCONT_DOCS_PANEL.deleteDoc('${esc(docId)}', ${i})">×</button>
                     ` : ""}
                   </div>
                 </div>`;
@@ -3558,21 +4104,18 @@
           </div>
           ${st.orderDirty ? `
             <div class="hub-docs-order-bar">
-              <span>Ordem dos anexos alterada localmente.</span>
+              <span>Ordem alterada — pronta para aplicar no SILOMS.</span>
               <div style="display:flex;gap:6px;">
-                <button type="button" class="ck-btn quiet" style="height:26px;font-size:11.5px;" onclick="window.SCONT_DOCS_PANEL.cancelOrder('${esc(docId)}')">Cancelar</button>
+                <button type="button" class="ck-btn quiet" style="height:26px;font-size:11.5px;" onclick="window.SCONT_DOCS_PANEL.cancelOrder('${esc(docId)}')">Desfazer</button>
                 <button type="button" class="ck-btn primary" style="height:26px;font-size:11.5px;" onclick="window.SCONT_DOCS_PANEL.saveOrder('${esc(docId)}')">Salvar ordem no SILOMS</button>
               </div>
             </div>` : ""}
         ` : `
           <div style="font-size:12px;color:var(--text-meta);line-height:1.42;">
-            Nenhum anexo listado em cache para este subprocesso. Você pode anexar um novo PDF ou baixar direto pelo número de ordem:
+            ${st.loadingList
+              ? "Consultando documentos deste subprocesso no SILOMS (ficará salvo em cache para acesso instantâneo)…"
+              : "Ainda não há documentos salvos em cache para este subprocesso. Clique em Atualizar para carregar do SILOMS ou anexe um PDF."}
           </div>
-          ${cs.authorized ? `
-            <div class="hub-docs-quick-dl">
-              <input type="text" id="hub-quick-seq-${esc(docId)}" class="ck-input tabular" style="height:30px;font-size:12px;width:96px;" placeholder="Seq (0001)" value="0001" />
-              <button type="button" class="ck-btn" style="height:30px;font-size:12px;" onclick="window.SCONT_DOCS_PANEL.quickDownloadBySeq('${esc(docId)}')">Baixar PDF</button>
-            </div>` : ""}
         `}
 
         ${st.showUploader ? `<div style="margin-top:4px;">${uploaderHtml}</div>` : ""}
@@ -3588,6 +4131,21 @@
       st.showUploader = !st.showUploader;
       rerenderDocsPanel(docId);
     },
+    async refreshList(docId) {
+      const did = String(docId);
+      if (!cs.authorized) return;
+      if (docsPanelState[did]) {
+        docsPanelState[did].loadingList = true;
+        rerenderDocsPanel(did);
+      }
+      await enqueueJob(
+        "siloms",
+        "list_docs",
+        "read_only",
+        { doc_id: did, headless: cs.form.headless },
+        { background: true, toastTitle: `Lendo anexos · Doc ${did}`, toastDetail: "A lista aparecerá aqui e ficará em cache." }
+      );
+    },
     async downloadDoc(docId, idx) {
       const st = docsPanelState[String(docId)];
       if (!st || !cs.authorized) return toast("Download direto requer a estação autorizada online.");
@@ -3602,6 +4160,7 @@
         {
           doc_id: String(docId),
           nuxeo_href: d.nuxeo_href || undefined,
+          nuxeo_id: d.nuxeo_id || undefined,
           seq: d.seq || undefined,
           doc_nome: d.documento || undefined,
           headless: cs.form.headless,
@@ -3609,7 +4168,7 @@
         {
           background: true,
           toastTitle: `Baixando ${d.documento}…`,
-          toastDetail: "O PDF abrirá automaticamente via link seguro (5 min).",
+          toastDetail: "Download direto autenticado (link válido por 5 min).",
         }
       );
       if (job && job.id) {
@@ -3619,21 +4178,73 @@
         rerenderDocsPanel(docId);
       }
     },
-    async quickDownloadBySeq(docId) {
-      if (!cs.authorized) return toast("Download direto requer a estação autorizada online.");
-      const seqVal = (document.getElementById(`hub-quick-seq-${docId}`)?.value || "0001").trim();
+    async downloadAll(docId) {
+      const st = docsPanelState[String(docId)];
+      if (!st || !cs.authorized || st.downloadingAll) return;
+      st.downloadingAll = true;
+      rerenderDocsPanel(docId);
       const job = await enqueueJob(
         "siloms",
-        "download",
+        "download_all",
         "read_only",
-        { doc_id: String(docId), seq: seqVal, headless: cs.form.headless },
+        {
+          doc_id: String(docId),
+          docs: st.docs.map((d) => ({
+            seq: d.seq,
+            documento: d.documento,
+            nuxeo_id: d.nuxeo_id,
+            nuxeo_href: d.nuxeo_href,
+          })),
+          headless: cs.form.headless,
+        },
         {
           background: true,
-          toastTitle: `Baixando anexo ${seqVal}…`,
-          toastDetail: "O PDF abrirá automaticamente via link seguro (5 min).",
+          toastTitle: `Baixando ${st.docs.length} anexo(s) (.zip)…`,
+          toastDetail: "Download paralelo direto do SILOMS.",
         }
       );
-      if (job && job.id) downloadJobToDoc[job.id] = String(docId);
+      if (job && job.id) {
+        downloadJobToDoc[job.id] = String(docId);
+      } else {
+        st.downloadingAll = false;
+        rerenderDocsPanel(docId);
+      }
+    },
+    onDragStart(ev, docId, idx) {
+      dragDocState.docId = String(docId);
+      dragDocState.fromIdx = Number(idx);
+      try {
+        ev.dataTransfer.effectAllowed = "move";
+        ev.dataTransfer.setData("text/plain", String(idx));
+      } catch {}
+      ev.currentTarget?.classList.add("dragging");
+    },
+    onDragOver(ev) {
+      ev.preventDefault();
+      try { ev.dataTransfer.dropEffect = "move"; } catch {}
+      ev.currentTarget?.classList.add("drag-over");
+    },
+    onDragLeave(ev) {
+      ev.currentTarget?.classList.remove("drag-over");
+    },
+    onDrop(ev, docId, toIdx) {
+      ev.preventDefault();
+      ev.currentTarget?.classList.remove("drag-over");
+      const did = String(docId);
+      const fromIdx = dragDocState.docId === did ? dragDocState.fromIdx : -1;
+      dragDocState.docId = "";
+      dragDocState.fromIdx = -1;
+      if (fromIdx < 0 || fromIdx === toIdx) return;
+      const st = docsPanelState[did];
+      if (!st || fromIdx >= st.docs.length || toIdx >= st.docs.length) return;
+      const [moved] = st.docs.splice(fromIdx, 1);
+      st.docs.splice(toIdx, 0, moved);
+      st.orderDirty = true;
+      rerenderDocsPanel(did);
+    },
+    onDragEnd(ev) {
+      ev.currentTarget?.classList.remove("dragging");
+      document.querySelectorAll(".hub-doc-row.drag-over").forEach((el) => el.classList.remove("drag-over"));
     },
     moveDoc(docId, idx, delta) {
       const st = docsPanelState[String(docId)];
@@ -3650,7 +4261,7 @@
       const st = docsPanelState[String(docId)];
       if (!st) return;
       delete docsPanelState[String(docId)];
-      if (host().renderAll && document.getElementById(`hub-docs-panel-${docId}`)) {
+      if (document.getElementById(`hub-docs-panel-${docId}`)) {
         document.getElementById(`hub-docs-panel-${docId}`).outerHTML = renderDocsPanelHtml(st.proc);
       }
     },
@@ -3698,17 +4309,130 @@
   };
 
   // ============================================================================
-  // MISSÃO 10B.4 — MODAL "+ NOVO SUBPROCESSO" NO HUB (aqs01093w?0,694,,INS,,)
+  // CATÁLOGO DE FLUXOS DO SILOMS (CCO primeiro!) + MODAL "+ NOVO SUBPROCESSO"
   // ============================================================================
+  const FLOWS_CACHE_KEY = "scont_siloms_fluxos_catalogo_v1";
+  const flowsState = { loaded: false, loading: false, items: [], updatedAt: null, pickerOpen: false, query: "" };
+
+  function sortFlowsCcoFirst(list) {
+    return [...(list || [])].sort((a, b) => {
+      const aCco = /\bcco\b/i.test(String(a.fluxo || "")) || /cco/i.test(String(a.fluxo || "")) ? 0 : 1;
+      const bCco = /\bcco\b/i.test(String(b.fluxo || "")) || /cco/i.test(String(b.fluxo || "")) ? 0 : 1;
+      if (aCco !== bCco) return aCco - bCco;
+      return String(a.fluxo || "").localeCompare(String(b.fluxo || ""), "pt-BR");
+    });
+  }
+
+  (function hydrateFlowsCache() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(FLOWS_CACHE_KEY) || "null");
+      if (raw && Array.isArray(raw.items)) {
+        flowsState.items = sortFlowsCcoFirst(raw.items);
+        flowsState.updatedAt = raw.updatedAt || null;
+      }
+    } catch {}
+  })();
+
+  async function loadFlowsCatalog(force = false) {
+    if (!sb() || flowsState.loading) return flowsState.items;
+    if (flowsState.loaded && !force) return flowsState.items;
+    flowsState.loading = true;
+    try {
+      const { data, error } = await sb()
+        .from("siloms_fluxos_catalogo")
+        .select("fluxo, id_fluxo, descricao, updated_at")
+        .order("fluxo", { ascending: true });
+      if (!error && Array.isArray(data)) {
+        flowsState.items = sortFlowsCcoFirst(data);
+        flowsState.updatedAt = data.reduce((acc, row) => (!acc || (row.updated_at && row.updated_at > acc) ? row.updated_at : acc), null);
+        flowsState.loaded = true;
+        try { localStorage.setItem(FLOWS_CACHE_KEY, JSON.stringify({ items: flowsState.items, updatedAt: flowsState.updatedAt })); } catch {}
+        if (cs.sheet?.type === "new_subprocess") renderSheet();
+      }
+    } catch (err) {
+      console.warn("[scont-flows]", err);
+    } finally {
+      flowsState.loading = false;
+    }
+    return flowsState.items;
+  }
+
+  function getFilteredFlows(query) {
+    // Fallback com os fluxos já vistos nos processos do painel se o catálogo ainda estiver vazio
+    let base = flowsState.items;
+    if (!base.length) {
+      const seen = new Set();
+      base = [];
+      (host().state?.processes || []).forEach((p) => {
+        const fn = String(p.fluxo || "").trim();
+        if (fn && !seen.has(fn)) { seen.add(fn); base.push({ fluxo: fn, id_fluxo: "", descricao: "" }); }
+      });
+      base = sortFlowsCcoFirst(base);
+    }
+    const q = normSearchText(query);
+    if (!q) return base.slice(0, 60);
+    return base.filter((it) => normSearchText(`${it.fluxo} ${it.id_fluxo || ""} ${it.descricao || ""}`).includes(q)).slice(0, 60);
+  }
+
+  const SIGNER_PRESETS = ["OD", "ACI", "GC", "Fiscal", "Cmt"];
   const newSubState = {
     pag: "",
     nome: "",
     tipo: "1",
     assunto: "",
     fluxo: "",
+    assinaturas: [], // [{ role: "OD", docs: [1, 2], extra: "" }]
     busy: false,
     error: "",
   };
+
+  function smartNormalizePag(raw) {
+    const s = String(raw || "").trim();
+    const digits = s.replace(/\D+/g, "");
+    if (digits.length === 17) {
+      return {
+        formatted: `${digits.slice(0, 5)}.${digits.slice(5, 11)}/${digits.slice(11, 15)}-${digits.slice(15, 17)}`,
+        valid: true,
+        digitsCount: 17,
+      };
+    }
+    return { formatted: s, valid: false, digitsCount: digits.length };
+  }
+
+  function formatDocNumbersPt(nums, extraText = "") {
+    const uniq = Array.from(new Set((nums || []).map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0))).sort((a, b) => a - b);
+    const parts = uniq.map((n) => `doc ${n}`);
+    const extraClean = String(extraText || "").trim();
+    if (extraClean) {
+      extraClean.split(/[,;]+/).map((x) => x.trim()).filter(Boolean).forEach((tok) => {
+        parts.push(/^\d+$/.test(tok) ? `doc ${tok}` : tok);
+      });
+    }
+    if (!parts.length) return "";
+    if (parts.length === 1) return parts[0];
+    return `${parts.slice(0, -1).join(", ")} e ${parts[parts.length - 1]}`;
+  }
+
+  function buildAssinaturasBlock(list) {
+    const linhas = [];
+    (list || []).forEach((s) => {
+      const role = String(s.role || "").trim();
+      const docsTxt = formatDocNumbersPt(s.docs, s.extra);
+      if (role && docsTxt) linhas.push(`${role}: ${docsTxt}`);
+    });
+    if (!linhas.length) return "";
+    return `Assinaturas\n${linhas.join("\n")}`;
+  }
+
+  function applyAssinaturasToAssunto() {
+    const base = String(newSubState.assunto || "").replace(/(?:\r?\n\r?\n|\r?\n|^)Assinaturas\r?\n[\s\S]*$/i, "").trimEnd();
+    const bloco = buildAssinaturasBlock(newSubState.assinaturas);
+    if (!bloco) {
+      newSubState.assunto = base;
+    } else {
+      newSubState.assunto = base ? `${base}\n\n${bloco}` : bloco;
+    }
+  }
 
   function getKnownPagsForDatalist() {
     const procs = host().state?.processes || [];
@@ -3717,21 +4441,30 @@
 
   function renderNewSubprocessSheet() {
     const pags = getKnownPagsForDatalist();
+    const pagInfo = smartNormalizePag(newSubState.pag);
     const uploaderHtml = window.SCONT_DOC_UPLOADER.mount("new-subproc", {
       mode: "multi",
       docId: "NOVO_SUBPROCESSO",
-      pag: newSubState.pag,
+      pag: pagInfo.valid ? pagInfo.formatted : newSubState.pag,
       nes: [],
       contrato: "",
     });
+    const inst = window.SCONT_DOC_UPLOADER.getInstance("new-subproc");
+    const docSlotsCount = Math.max(5, (inst?.items?.length || 0) + 1);
+    const filteredFlows = flowsState.pickerOpen ? getFilteredFlows(flowsState.query) : [];
+    const qFlow = (flowsState.query || "").trim();
+
     return `
       <div class="ck-modal-split">
         <div class="ck-modal-col">
-          <div class="ck-as-card" style="display:flex;flex-direction:column;gap:10px;">
-            <div style="font-size:12.5px;font-weight:700;color:var(--text-title);">Dados do novo subprocesso (SILOMS)</div>
+          <div class="ck-ns-card">
+            <div class="ck-ns-section-title">Dados do novo subprocesso (SILOMS)</div>
             <div class="ck-field">
-              <label class="ck-label" for="ns-pag">Número do PAG *</label>
-              <input id="ns-pag" type="text" list="ns-pag-list" class="ck-input tabular" placeholder="Ex.: 67273.005891/2025-18" value="${esc(newSubState.pag)}" />
+              <div class="ck-ns-label-row">
+                <label class="ck-label" for="ns-pag">Número do PAG *</label>
+                ${newSubState.pag.trim() ? `<span class="ck-ns-pag-pill ${pagInfo.valid ? "ok" : "warn"}">${pagInfo.valid ? `SILOMS: ${esc(pagInfo.formatted)}` : `${pagInfo.digitsCount}/17 dígitos`}</span>` : ""}
+              </div>
+              <input id="ns-pag" type="text" list="ns-pag-list" class="ck-input tabular" placeholder="Cole com ou sem pontuação (ex.: 67273005891202518)" value="${esc(newSubState.pag)}" />
               <datalist id="ns-pag-list">
                 ${pags.map((pg) => `<option value="${esc(pg)}"></option>`).join("")}
               </datalist>
@@ -3751,29 +4484,85 @@
                 <option value="6" ${newSubState.tipo === "6" ? "selected" : ""}>6 — Outros</option>
               </select>
             </div>
+
+            <div class="ck-field">
+              <label class="ck-label">Assinaturas (adiciona automaticamente no Assunto)</label>
+              <div class="ck-sig-presets">
+                ${SIGNER_PRESETS.map((role) => {
+                  const ativo = newSubState.assinaturas.some((x) => x.role === role);
+                  return `<button type="button" class="ck-sig-chip ${ativo ? "active" : ""}" data-sig-toggle="${esc(role)}">${ativo ? "✓ " : "+ "}${esc(role)}</button>`;
+                }).join("")}
+                <button type="button" class="ck-sig-chip ghost" id="ns-sig-add-custom">+ Outra</button>
+              </div>
+              ${newSubState.assinaturas.length ? `
+                <div class="ck-sig-rows">
+                  ${newSubState.assinaturas.map((s, sIdx) => `
+                    <div class="ck-sig-row">
+                      <div class="ck-sig-row-head">
+                        <strong>${esc(s.role)}</strong>
+                        <button type="button" class="ck-sig-rm" data-sig-rm="${sIdx}" title="Remover">×</button>
+                      </div>
+                      <div class="ck-sig-docs">
+                        ${Array.from({ length: docSlotsCount }, (_, i) => i + 1).map((n) => {
+                          const on = (s.docs || []).includes(n);
+                          return `<button type="button" class="ck-sig-doc-btn ${on ? "on" : ""}" data-sig-doc="${sIdx}:${n}">doc ${n}</button>`;
+                        }).join("")}
+                        <input type="text" class="ck-input ck-sig-extra" placeholder="outros (ex: 7, 8)" value="${esc(s.extra || "")}" data-sig-extra="${sIdx}" />
+                      </div>
+                    </div>`).join("")}
+                </div>` : ""}
+            </div>
+
             <div class="ck-field">
               <label class="ck-label" for="ns-assunto">Assunto *</label>
-              <textarea id="ns-assunto" class="ck-textarea" style="min-height:84px;" placeholder="Descreva o objeto e a finalidade do subprocesso...">${esc(newSubState.assunto)}</textarea>
+              <textarea id="ns-assunto" class="ck-textarea" style="min-height:92px;" placeholder="Descreva o objeto e a finalidade do subprocesso...">${esc(newSubState.assunto)}</textarea>
             </div>
+
             <div class="ck-field">
-              <label class="ck-label" for="ns-fluxo">Fluxo a associar (opcional)</label>
-              <input id="ns-fluxo" type="text" list="ns-fluxo-list" class="ck-input" placeholder="Ex.: Conferência de Empenho (ou ID do fluxo)" value="${esc(newSubState.fluxo)}" />
-              <datalist id="ns-fluxo-list">
-                <option value="Conferência de Empenho"></option>
-                <option value="Contratos - Termo Aditivo"></option>
-                <option value="Contratos - Apostilamento"></option>
-                <option value="Contratos - Garantia"></option>
-                <option value="Contratos - Sanção"></option>
-              </datalist>
+              <label class="ck-label">Fluxo a associar (opcional · CCO primeiro)</label>
+              <div class="ck-prof-bar">
+                <button type="button" class="ck-prof-trigger" id="ns-flow-toggle">
+                  <span>${newSubState.fluxo ? "Alterar fluxo" : "+ Selecionar fluxo do SILOMS"}</span>
+                </button>
+                ${newSubState.fluxo ? `
+                  <span class="ck-prof-selected-pill">
+                    <span>${esc(newSubState.fluxo)}</span>
+                    <button type="button" id="ns-flow-clear" title="Limpar fluxo">×</button>
+                  </span>` : ""}
+              </div>
+              ${flowsState.pickerOpen ? `
+                <div class="ck-prof-picker">
+                  <div class="ck-prof-search-row">
+                    <input type="text" class="ck-input" id="ns-flow-search" style="height:32px;font-size:12px;flex:1;" placeholder="Pesquisar fluxo (CCO aparece no topo)..." value="${esc(flowsState.query || "")}" />
+                    ${cs.authorized ? `<button type="button" class="ck-btn quiet" id="ns-flow-sync" style="height:32px;font-size:11px;white-space:nowrap;">Sincronizar</button>` : ""}
+                  </div>
+                  <div class="ck-prof-list">
+                    ${filteredFlows.map((fl) => {
+                      const isCco = /cco/i.test(String(fl.fluxo || ""));
+                      return `<button type="button" class="ck-prof-opt" data-flow-pick="${esc(fl.fluxo)}">
+                        <span class="ck-prof-opt-name">${isCco ? `<span class="ck-cco-badge">CCO</span> ` : ""}${esc(fl.fluxo)}</span>
+                        ${fl.descricao || fl.id_fluxo ? `<span class="ck-prof-opt-desc">${esc([fl.id_fluxo ? `ID ${fl.id_fluxo}` : "", fl.descricao].filter(Boolean).join(" · "))}</span>` : ""}
+                      </button>`;
+                    }).join("")}
+                    ${!filteredFlows.length && !qFlow ? `<div style="font-size:11.5px;color:var(--text-meta);padding:6px 4px;">${flowsState.loading ? "Carregando fluxos..." : "Nenhum fluxo sincronizado ainda. Clique em Sincronizar ou digite o nome."}</div>` : ""}
+                    ${qFlow ? `<button type="button" class="ck-prof-opt" style="border-style:dashed;" data-flow-pick="${esc(qFlow)}">
+                      <span class="ck-prof-opt-name">Usar fluxo digitado: “${esc(qFlow)}”</span>
+                    </button>` : ""}
+                  </div>
+                  <div class="ck-prof-foot">
+                    <span class="tabular">${flowsState.items.length} fluxo(s) no catálogo${flowsState.updatedAt ? ` · ${fmtDate(flowsState.updatedAt)}` : ""}</span>
+                    <button type="button" class="ck-btn quiet" id="ns-flow-close" style="height:24px;font-size:11px;">Fechar</button>
+                  </div>
+                </div>` : ""}
             </div>
           </div>
           ${newSubState.error ? `<div class="ck-as-alert error"><div class="ck-as-alert-desc">${esc(newSubState.error)}</div></div>` : ""}
         </div>
 
         <div class="ck-modal-col">
-          <div class="ck-as-card" style="display:flex;flex-direction:column;gap:8px;">
-            <div style="font-size:12.5px;font-weight:700;color:var(--text-title);">Documentos iniciais (PDF ≤ 15 MB)</div>
-            <div style="font-size:11.5px;color:var(--text-meta);">Arraste os PDFs iniciais para validar contra o PAG acima e anexar automaticamente após criar o subprocesso.</div>
+          <div class="ck-ns-card">
+            <div class="ck-ns-section-title">Documentos iniciais (PDF ≤ 15 MB)</div>
+            <div class="ck-ns-hint">Arraste os PDFs iniciais para validar contra o PAG acima e anexar automaticamente após criar o subprocesso.</div>
             ${uploaderHtml}
           </div>
         </div>
@@ -3794,23 +4583,132 @@
   }
 
   function bindNewSubprocessSheet(bodyEl) {
+    const pagEl = bodyEl.querySelector("#ns-pag");
+    if (pagEl) {
+      pagEl.oninput = () => {
+        newSubState.pag = pagEl.value;
+        const info = smartNormalizePag(pagEl.value);
+        const pill = bodyEl.querySelector(".ck-ns-pag-pill");
+        if (pill) {
+          pill.className = `ck-ns-pag-pill ${info.valid ? "ok" : "warn"}`;
+          pill.textContent = info.valid ? `SILOMS: ${info.formatted}` : `${info.digitsCount}/17 dígitos`;
+        }
+        const inst = window.SCONT_DOC_UPLOADER.getInstance("new-subproc");
+        if (inst) inst.pag = info.valid ? info.formatted : pagEl.value.trim();
+      };
+      pagEl.onblur = () => {
+        const info = smartNormalizePag(pagEl.value);
+        if (info.valid && pagEl.value !== info.formatted) {
+          newSubState.pag = info.formatted;
+          pagEl.value = info.formatted;
+          const inst = window.SCONT_DOC_UPLOADER.getInstance("new-subproc");
+          if (inst) inst.pag = info.formatted;
+          renderSheet();
+        }
+      };
+    }
+
     const syncField = (id, key) => {
       const el = bodyEl.querySelector(id);
       if (!el) return;
-      el.oninput = () => {
-        newSubState[key] = el.value;
-        if (key === "pag") {
-          const inst = window.SCONT_DOC_UPLOADER.getInstance("new-subproc");
-          if (inst) inst.pag = el.value.trim();
-        }
-      };
+      el.oninput = () => { newSubState[key] = el.value; };
       if (el.tagName === "SELECT") el.onchange = el.oninput;
     };
-    syncField("#ns-pag", "pag");
     syncField("#ns-nome", "nome");
     syncField("#ns-tipo", "tipo");
     syncField("#ns-assunto", "assunto");
-    syncField("#ns-fluxo", "fluxo");
+
+    // Assinaturas
+    bodyEl.querySelectorAll("[data-sig-toggle]").forEach((btn) => {
+      btn.onclick = () => {
+        const role = btn.dataset.sigToggle;
+        const idx = newSubState.assinaturas.findIndex((x) => x.role === role);
+        if (idx >= 0) newSubState.assinaturas.splice(idx, 1);
+        else newSubState.assinaturas.push({ role, docs: [1], extra: "" });
+        applyAssinaturasToAssunto();
+        renderSheet();
+      };
+    });
+    const addCustomSig = bodyEl.querySelector("#ns-sig-add-custom");
+    if (addCustomSig) {
+      addCustomSig.onclick = () => {
+        const nome = (window.prompt("Sigla/Cargo do assinante (ex.: Ordenadora, Fiscal, Chefe ACI):") || "").trim();
+        if (!nome) return;
+        if (!newSubState.assinaturas.some((x) => x.role.toLowerCase() === nome.toLowerCase())) {
+          newSubState.assinaturas.push({ role: nome, docs: [1], extra: "" });
+          applyAssinaturasToAssunto();
+          renderSheet();
+        }
+      };
+    }
+    bodyEl.querySelectorAll("[data-sig-rm]").forEach((btn) => {
+      btn.onclick = () => {
+        newSubState.assinaturas.splice(Number(btn.dataset.sigRm), 1);
+        applyAssinaturasToAssunto();
+        renderSheet();
+      };
+    });
+    bodyEl.querySelectorAll("[data-sig-doc]").forEach((btn) => {
+      btn.onclick = () => {
+        const [sIdx, docNum] = btn.dataset.sigDoc.split(":").map(Number);
+        const row = newSubState.assinaturas[sIdx];
+        if (!row) return;
+        const pos = row.docs.indexOf(docNum);
+        if (pos >= 0) row.docs.splice(pos, 1);
+        else row.docs.push(docNum);
+        applyAssinaturasToAssunto();
+        renderSheet();
+      };
+    });
+    bodyEl.querySelectorAll("[data-sig-extra]").forEach((inp) => {
+      inp.oninput = () => {
+        const row = newSubState.assinaturas[Number(inp.dataset.sigExtra)];
+        if (!row) return;
+        row.extra = inp.value;
+        applyAssinaturasToAssunto();
+        const assEl = bodyEl.querySelector("#ns-assunto");
+        if (assEl) assEl.value = newSubState.assunto;
+      };
+    });
+
+    // Picker de Fluxo (CCO primeiro)
+    const fTog = bodyEl.querySelector("#ns-flow-toggle");
+    if (fTog) {
+      fTog.onclick = () => {
+        flowsState.pickerOpen = !flowsState.pickerOpen;
+        if (flowsState.pickerOpen) loadFlowsCatalog(false);
+        renderSheet();
+      };
+    }
+    const fClr = bodyEl.querySelector("#ns-flow-clear");
+    if (fClr) fClr.onclick = () => { newSubState.fluxo = ""; renderSheet(); };
+    const fCls = bodyEl.querySelector("#ns-flow-close");
+    if (fCls) fCls.onclick = () => { flowsState.pickerOpen = false; renderSheet(); };
+    const fSync = bodyEl.querySelector("#ns-flow-sync");
+    if (fSync) {
+      fSync.onclick = () => enqueueJob("siloms", "flows", "read_only", { headless: cs.form.headless }, {
+        toastTitle: "Sincronizando fluxos do SILOMS",
+        toastDetail: "O catálogo será atualizado automaticamente (CCO primeiro).",
+      });
+    }
+    const fSearch = bodyEl.querySelector("#ns-flow-search");
+    if (fSearch) {
+      fSearch.oninput = () => {
+        flowsState.query = fSearch.value;
+        const pos = fSearch.selectionStart || fSearch.value.length;
+        renderSheet();
+        const nextInp = document.querySelector("#ns-flow-search");
+        if (nextInp) { nextInp.focus(); try { nextInp.setSelectionRange(pos, pos); } catch {} }
+      };
+    }
+    bodyEl.querySelectorAll("[data-flow-pick]").forEach((btn) => {
+      btn.onclick = () => {
+        newSubState.fluxo = btn.dataset.flowPick;
+        flowsState.pickerOpen = false;
+        flowsState.query = "";
+        renderSheet();
+      };
+    });
 
     const cancelBtn = bodyEl.querySelector("#ns-cancel-btn");
     if (cancelBtn) cancelBtn.onclick = () => closeSheet();
@@ -3822,13 +4720,19 @@
           toast("Criação remota disponível apenas para a estação autorizada.");
           return;
         }
-        const pag = (newSubState.pag || "").trim();
+        const pagNorm = smartNormalizePag(newSubState.pag);
+        const pag = pagNorm.valid ? pagNorm.formatted : (newSubState.pag || "").trim();
         const nome = (newSubState.nome || "").trim();
         const tipo = (newSubState.tipo || "1").trim().toUpperCase();
         const assunto = (newSubState.assunto || "").trim();
         const fluxo = (newSubState.fluxo || "").trim();
         if (!pag || !nome || !assunto) {
           newSubState.error = "Preencha PAG, Nome e Assunto antes de continuar.";
+          renderSheet();
+          return;
+        }
+        if (!pagNorm.valid) {
+          newSubState.error = `Número do PAG incompleto (${pagNorm.digitsCount} dígitos). O padrão SILOMS possui 17 dígitos (XXXXX.YYYYYY/AAAA-NN).`;
           renderSheet();
           return;
         }
@@ -3864,6 +4768,8 @@
           newSubState.nome = "";
           newSubState.assunto = "";
           newSubState.fluxo = "";
+          newSubState.assinaturas = [];
+          flowsState.pickerOpen = false;
           window.SCONT_DOC_UPLOADER.reset("new-subproc");
           closeSheet();
         } catch (err) {
@@ -3882,12 +4788,13 @@
         toast("Criação de subprocesso disponível para o titular conectado à estação.");
         return;
       }
-      if (prefill.pag) newSubState.pag = String(prefill.pag);
+      if (prefill.pag) newSubState.pag = smartNormalizePag(prefill.pag).formatted;
       if (prefill.nome) newSubState.nome = String(prefill.nome);
       if (prefill.tipo) newSubState.tipo = String(prefill.tipo);
       if (prefill.assunto) newSubState.assunto = String(prefill.assunto);
       newSubState.error = "";
       newSubState.busy = false;
+      loadFlowsCatalog(false);
       openSheet({ type: "new_subprocess" });
     },
   };
