@@ -4627,13 +4627,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, switchTab, showToast, fmtDateTimeBR, renderAll };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=15';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=18';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=17';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=18';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -4641,22 +4641,21 @@
       }
       window.__ensureCockpit = function (session) {
         if (!sb || !session || !session.user) { window.__teardownCockpit(); return; }
-        const ownerActive = session.user.id === COCKPIT_OWNER_UID && sessionStorage.getItem('scont_dev_view_efetivo') !== '1';
-        if (!ownerActive) {
-          window.__teardownCockpit();
-          ensureAssetsLoaded().then(() => {
-            if (window.SCONT_PROFILES) window.SCONT_PROFILES.load(false).catch(() => {});
-            if (ui.detailDoc) renderDetailSheet();
-          }).catch(() => {});
-          return;
-        }
         if (window.SCONT_COCKPIT && window.SCONT_COCKPIT.isAuthorized()) { window.SCONT_COCKPIT.ensureTabMounted(); window.SCONT_COCKPIT.refresh(true); return; }
         if (loading) return loading;
         loading = (async () => {
           try {
             await ensureAssetsLoaded();
-            const { data: allowed, error } = await sb.rpc('is_cockpit_owner');
-            if (error || allowed !== true) { window.__teardownCockpit(); return; }
+            const [ownRes, memRes] = await Promise.all([
+              sb.rpc('is_cockpit_owner'),
+              sb.rpc('is_scont_member'),
+            ]);
+            const allowed = (!ownRes.error && ownRes.data === true) || (!memRes.error && memRes.data === true);
+            if (!allowed) {
+              window.__teardownCockpit();
+              if (window.SCONT_PROFILES) window.SCONT_PROFILES.load(false).catch(() => {});
+              return;
+            }
             if (window.SCONT_COCKPIT) await window.SCONT_COCKPIT.init(session.user.id);
           } catch (err) { console.error('[cockpit-loader]', err); }
           finally { loading = null; }

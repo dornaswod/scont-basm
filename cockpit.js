@@ -6,7 +6,7 @@
   const DECODE_GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
   const cs = {
-    authorized: false, userId: null, agent: null, jobs: [], logs: [], inbox: [],
+    authorized: false, isOwner: false, userId: null, agent: null, jobs: [], logs: [], inbox: [],
     loadedOnce: false,
     view: "inbox",
     form: { rotina: "todas", allFlows: true, limit: "", despacho: "", headless: true },
@@ -593,50 +593,89 @@
   }
 
   function diagnoseError(raw, job = null) {
-    const t = String(raw || ""), low = t.toLowerCase();
+    const t = String(raw || "").trim(), low = t.toLowerCase();
     if (!t) return null;
     if (low.includes("siloms_cli.py auth") || (low.includes("sess") && (low.includes("expir") || low.includes("ausente") || low.includes("login")))) {
       return {
         level: "warn",
         title: "Sessão do SILOMS expirada",
-        text: "Renove o login no iMac da base para voltar a auditar e encaminhar processos.",
-        primary: { id: "siloms_auth", label: "Renovar login no iMac" },
+        text: "A conexão do iMac com o SILOMS venceu. Clique em 'Renovar login no iMac' e faça login novamente.",
+        primary: cs.isOwner ? { id: "siloms_auth", label: "Renovar login no iMac" } : null,
         secondary: { id: "station", label: "Ver estação" },
       };
     }
     if (low.includes("407") || low.includes("proxy")) {
       return {
         level: "error",
-        title: "Proxy INTRAER rejeitou a conexão",
-        text: "Atualize a senha do proxy no Chaves do macOS e teste a conexão.",
+        title: "Senha do proxy da INTRAER recusada",
+        text: "Atualize a senha da rede INTRAER no Chaves do macOS no iMac e clique em 'Testar conexão'.",
         primary: { id: "ping", label: "Testar conexão" },
-        secondary: { id: "copy_error", label: "Copiar diagnóstico" },
+        secondary: { id: "copy_error", label: "Copiar detalhes" },
       };
     }
-    if (low.includes("timeout") || low.includes("timed out") || low.includes("err_timed_out")) {
+    if (low.includes("não está disponível na caixa") || low.includes("não foi localizado na unidade") || low.includes("não apareceu na caixa")) {
       return {
         level: "warn",
-        title: "SILOMS demorou para responder",
-        text: "Lentidão temporária na INTRAER. Você pode repetir a verificação imediatamente.",
+        title: "Processo não encontrado na caixa da unidade",
+        text: "Este processo pode ter sido tramitado para outra OM ou encerrado no SILOMS. Confira abrindo diretamente no SILOMS.",
+        primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+        secondary: null,
+      };
+    }
+    if (low.includes("pag") && low.includes("não encontrado")) {
+      return {
+        level: "warn",
+        title: "Número do PAG não localizado no SILOMS",
+        text: "Verifique os 17 dígitos do PAG (XXXXX.YYYYYY/AAAA-NN) e tente novamente.",
+        primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+        secondary: null,
+      };
+    }
+    if (low.includes("divergência") || low.includes("pdf_divergente") || low.includes("conferência automática")) {
+      return {
+        level: "warn",
+        title: "Divergência encontrada no documento PDF",
+        text: t,
+        primary: null,
+        secondary: { id: "copy_error", label: "Copiar detalhes" },
+      };
+    }
+    if (low.includes("timeout") || low.includes("timed out") || low.includes("err_timed_out") || low.includes("demorou")) {
+      return {
+        level: "warn",
+        title: "O SILOMS demorou para responder",
+        text: "Houve lentidão temporária na rede da INTRAER. Aguarde alguns segundos e clique em 'Tentar novamente'.",
         primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : { id: "verify", label: "Verificar novamente" },
         secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : null,
       };
     }
-    if (low.includes("perfil") || low.includes("etapa") || low.includes("modal")) {
+    if (low.includes("perfil") || low.includes("etapa") || low.includes("caixa de destino")) {
       return {
         level: "error",
-        title: "Não foi possível ajustar a etapa no fluxo",
-        text: "O SILOMS não confirmou a inserção da etapa. Tente novamente ou abra o diagnóstico técnico.",
+        title: "Caixa de destino não localizada no SILOMS",
+        text: t.length > 25 ? t : "O SILOMS não encontrou a caixa de destino escolhida. Clique em 'Sincronizar' na lista de perfis e tente novamente.",
         primary: job ? { id: "retry_job", label: "Repetir preparação", jobId: job.id } : null,
-        secondary: { id: "copy_error", label: "Copiar diagnóstico" },
+        secondary: { id: "copy_error", label: "Copiar detalhes" },
       };
     }
+    if (low.includes("object not found") || low.includes("404") || low.includes("expirou da fila")) {
+      return {
+        level: "warn",
+        title: "Arquivo PDF precisou ser reenviado",
+        text: "O arquivo temporário expirou antes de concluir. Selecione o PDF novamente na tela e reenvie.",
+        primary: null,
+        secondary: null,
+      };
+    }
+    const cleanMsg = t.replace(/\(código\s*\d+\)\.?/gi, "").trim();
     return {
       level: "error",
-      title: "Não foi possível concluir a operação",
-      text: "A estação encontrou uma falha ao operar no SILOMS. Você pode tentar novamente ou abrir o diagnóstico técnico.",
+      title: "Não foi possível concluir a ação no SILOMS",
+      text: cleanMsg && cleanMsg.length > 12
+        ? cleanMsg
+        : "O SILOMS não respondeu como esperado. Aguarde alguns segundos e clique em 'Tentar novamente'.",
       primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
-      secondary: { id: "copy_error", label: "Copiar diagnóstico" },
+      secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : null,
     };
   }
 
@@ -675,7 +714,7 @@
       : isDispatch
         ? ["Conexão", "Fluxo", "Despacho", "Confirmação"]
         : isPdfAudit
-          ? ["Conexão", "Anexos", "Cache"]
+          ? ["Conexão", "Anexos", "Atualização"]
           : isProfiles
             ? ["Conexão", "Catálogo", "Sincronia"]
             : ["Conexão", "Caixa", "Processos", "Resumo"];
@@ -1243,7 +1282,7 @@
             al.email_anexado = emailOk;
             al.alerta_sem_email = !emailOk;
             al.elegivel = emailOk;
-            al.motivos_bloqueio = emailOk ? [] : [neDivMsg || "Documento anexado não comprovou estrutura de e-mail na auditoria PDF/OCR."];
+            al.motivos_bloqueio = emailOk ? [] : [neDivMsg || "O documento anexado não apresentou comprovante válido de e-mail."];
             if (cs.sheet === spec) renderSheet();
             return;
           }
@@ -1540,7 +1579,7 @@
       <div class="ck-kv">
         <div class="ck-kv-row"><span class="ck-kv-k">Status</span><span class="ck-kv-v">${esc(stLabel(job.status))}</span></div>
         ${job.preview_summary?.total_na_grid != null ? `<div class="ck-kv-row"><span class="ck-kv-k">Processos na caixa</span><span class="ck-kv-v tabular">${esc(job.preview_summary.total_na_grid)}</span></div>` : ""}
-        ${job.preview_summary?.inspecionados != null ? `<div class="ck-kv-row"><span class="ck-kv-k">Auditados (PDF/OCR)</span><span class="ck-kv-v tabular">${esc(job.preview_summary.inspecionados)}</span></div>` : ""}
+        ${job.preview_summary?.inspecionados != null ? `<div class="ck-kv-row"><span class="ck-kv-k">Processos verificados</span><span class="ck-kv-v tabular">${esc(job.preview_summary.inspecionados)}</span></div>` : ""}
         <div class="ck-kv-row"><span class="ck-kv-k">${job.mode === "execute" ? "Encaminhados" : "Prontos para envio"}</span><span class="ck-kv-v tabular">${items.length}</span></div>
         ${pend.length ? `<div class="ck-kv-row"><span class="ck-kv-k">Atenção necessária</span><span class="ck-kv-v tabular" style="color:var(--amber);">${pend.length}</span></div>` : ""}
       </div>
@@ -1578,7 +1617,7 @@
 
       ${(jobLogs.length || job.error_message) ? `
         <details class="ck-debug-box">
-          <summary>Diagnóstico técnico (debug · ${jobLogs.length} registro${jobLogs.length === 1 ? "" : "s"})</summary>
+          <summary>Detalhes da execução (${jobLogs.length} registro${jobLogs.length === 1 ? "" : "s"})</summary>
           <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
             ${job.error_message ? `<div class="ck-log-line error"><div class="ck-log-meta"><span>ERRO BRUTO</span></div><div class="ck-log-msg">${esc(job.error_message)}</div></div>` : ""}
             ${jobLogs.map((l) => `<div class="ck-log-line ${esc(l.level)}"><div class="ck-log-meta"><span>${esc((l.plugin || "").toUpperCase())}</span><span class="tabular">${esc(fmtDate(l.created_at))}</span></div><div class="ck-log-msg">${esc(l.message)}</div></div>`).join("")}
@@ -1627,7 +1666,7 @@
           <button type="button" class="ck-st-tile" data-st-act="ping">
             <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
             <span class="ck-st-tile-title">Testar conexão</span>
-            <span class="ck-st-tile-sub">Ping na estação</span>
+            <span class="ck-st-tile-sub">Verificar resposta</span>
           </button>
           <button type="button" class="ck-st-tile" data-st-act="self_update">
             <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></span>
@@ -1665,7 +1704,7 @@
       </div>
 
       <details class="ck-debug-box">
-        <summary>Atividade técnica (${cs.logs.length})</summary>
+        <summary>Registro de atividades (${cs.logs.length})</summary>
         <div class="ck-st-log-list">
           ${cleanLogs.map((l) => {
             const msg = String(l.message || "").replace(/^Executando\s+siloms_cli\.py\s+/i, "SILOMS · ");
@@ -2792,21 +2831,37 @@
   }
 
   async function init(userId) {
-    if (userId !== OWNER_UUID) { teardown(); return false; }
-    const { data, error } = await sb().rpc("is_cockpit_owner");
-    if (error || data !== true) { teardown(); return false; }
-    cs.authorized = true; cs.userId = userId;
+    if (!userId || !sb()) { teardown(); return false; }
+    let isOwner = false;
+    let isMember = false;
+    try {
+      const [ownRes, memRes] = await Promise.all([
+        sb().rpc("is_cockpit_owner"),
+        sb().rpc("is_scont_member"),
+      ]);
+      isOwner = !ownRes.error && ownRes.data === true;
+      isMember = !memRes.error && memRes.data === true;
+    } catch {
+      isOwner = userId === OWNER_UUID;
+    }
+    if (!isOwner && !isMember) { teardown(); return false; }
+
+    cs.authorized = true;
+    cs.isOwner = isOwner;
+    cs.userId = userId;
     const newBtn = document.getElementById("hub-new-subproc-btn");
     if (newBtn) newBtn.style.display = "inline-flex";
     ensureTabMounted(); bindSpeculativeTabPrefetch(); ensureOverlays(); bindKeys(); subscribe();
     loadProfilesCatalog(false).catch(() => {});
+    loadFlowsCatalog(false).catch(() => {});
+    loadSubprocessDocsIndex(false).catch(() => {});
     if (hydrateCockpitCache()) { updateTabDot(); rerender(); }
     await refresh(true);
     return true;
   }
 
   function teardown() {
-    cs.authorized = false; cs.userId = null;
+    cs.authorized = false; cs.isOwner = false; cs.userId = null;
     const newBtn = document.getElementById("hub-new-subproc-btn");
     if (newBtn) newBtn.style.display = "none";
     if (cs.channel && sb()) { try { sb().removeChannel(cs.channel); } catch {} }
@@ -3057,7 +3112,7 @@
       const labelDestino = st.customPerfil || r.label;
       const despacho = (st.despacho || "").trim();
       if (!despacho) return toast("Escreva o despacho antes de encaminhar.");
-      if (cs.authorized && st.isGestor) {
+      if (cs.authorized) {
         enqueueJob("siloms", "dispatch", "dry_run", {
           doc_id: String(doc),
           despacho,
@@ -3066,7 +3121,7 @@
           destino_label: labelDestino,
           headless: cs.form.headless,
         });
-        toast(`Encaminhamento para ${labelDestino} enviado à estação (conferência prévia).`);
+        toast(`Encaminhamento para ${labelDestino} enviado para conferência prévia.`);
       } else {
         copyText(despacho, `Despacho para ${labelDestino} copiado — cole no SILOMS`);
         const url = st.proc?.silomsDetailUrl || st.proc?.silomsUrl || st.proc?.siloms_url || st.proc?.link || `https://mac2.siloms.intraer/siloms_mac/servlet/aqs01093w?${encodeURIComponent(doc)}`;
@@ -3353,7 +3408,7 @@
   async function uploadFileToCockpitBucket(file) {
     if (!sb()) throw new Error("Cliente Supabase indisponível.");
     const uid = getActiveUserId();
-    if (!uid) throw new Error("Usuário não autenticado para envio ao Storage.");
+    if (!uid) throw new Error("Você precisa estar conectado para enviar o documento.");
     const safeName = sanitizePdfStorageName(file.name);
     const storagePath = `uploads/${uid}/${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${safeName}`;
     const { error } = await sb().storage
@@ -3454,12 +3509,21 @@
     `;
   }
 
+  function hasValidContextForPdfCheck(inst) {
+    if (!inst) return false;
+    if (String(inst.docId || "") === "NOVO_SUBPROCESSO") {
+      return smartNormalizePag(inst.pag).valid;
+    }
+    return Boolean(smartNormalizePag(inst.pag).valid || (inst.nes && inst.nes.length) || /^\d+$/.test(String(inst.docId || "")));
+  }
+
   function renderUploaderHtml(instanceId) {
     const inst = uploaderInstances[instanceId];
     if (!inst) return "";
     const canSign = isOwnerSignatureAllowed();
     const isMulti = inst.mode === "multi";
     const fileInputId = `scont-up-file-${instanceId}`;
+    const hasCtx = hasValidContextForPdfCheck(inst);
 
     return `
       <div class="ck-up-wrap" id="scont-uploader-${esc(instanceId)}">
@@ -3473,14 +3537,14 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           </span>
           <div class="ck-up-drop-title">${isMulti ? "Arraste e solte os PDFs iniciais aqui" : "Arraste e solte um PDF aqui ou clique para selecionar"}</div>
-          <div class="ck-up-drop-sub">Apenas .pdf · limite de 15 MB por arquivo · auditoria automática PAG/NE/Contrato</div>
+          <div class="ck-up-drop-sub">Apenas .pdf · limite de 15 MB por arquivo · conferência automática com o número do PAG</div>
         </div>
 
         ${inst.error ? `<div class="ck-as-alert error"><div class="ck-as-alert-desc">${esc(inst.error)}</div></div>` : ""}
 
         ${!canSign ? `
           <div class="ck-up-lock-note">
-            <strong>Assinatura bloqueada:</strong> apenas o titular da sessão ativa no SILOMS do iMac pode assinar documentos. Os envios serão registrados com <em>Assinado = Não</em>.
+            <strong>Assinatura protegida:</strong> apenas o titular conectado ao SILOMS no iMac pode assinar documentos. Seus envios serão anexados normalmente com <em>Assinado = Não</em>.
           </div>` : ""}
 
         ${inst.items.map((it) => `
@@ -3490,12 +3554,17 @@
                 <div class="ck-up-file-name">${esc(it.file.name)}</div>
                 <div class="ck-up-file-meta tabular">
                   ${esc(formatBytesMB(it.file.size))}
-                  ${it.validating ? " · Validando via PyMuPDF na estação…" : (it.stationValidated ? " · Auditado via PyMuPDF" : " · Pré-análise local")}
-                  ${it.storagePath ? " · Pronto no Storage" : ""}
+                  ${it.validating
+                    ? " · Conferindo documento…"
+                    : (it.waitingPag || !hasCtx
+                      ? " · Aguardando número do PAG para conferir"
+                      : (it.stationValidated ? " · Conferido com o PAG" : " · Aguardando conferência"))}
                 </div>
               </div>
               <div style="display:flex;align-items:center;gap:6px;">
-                ${it.stationValidated && !it.divergencias.length ? `<span class="ck-up-ok-pill">Coerente</span>` : ""}
+                ${it.waitingPag || !hasCtx
+                  ? `<span class="ck-ns-pag-pill warn">Informe o PAG</span>`
+                  : (it.stationValidated && !it.divergencias.length ? `<span class="ck-up-ok-pill">Coerente</span>` : "")}
                 <button type="button" class="ck-btn quiet" style="height:26px;font-size:11px;color:var(--red);" onclick="window.SCONT_DOC_UPLOADER.removeItem('${esc(instanceId)}','${esc(it.uid)}')">Remover</button>
               </div>
             </div>
@@ -3551,8 +3620,8 @@
                     ${inst.busy ? "Enviando…" : "Preparar upload no SILOMS"}
                   </button>
                   <button type="button" class="ck-btn" ${it.validating ? "disabled" : ""} onclick="window.SCONT_DOC_UPLOADER.validateOnStation('${esc(instanceId)}','${esc(it.uid)}')">
-                    ${it.validating ? "Validando…" : "Auditar (PyMuPDF)"}
-                  </button>` : `<span style="font-size:11.5px;color:var(--text-meta);">Anexação remota ativa para a estação autorizada.</span>`}
+                    ${it.validating ? "Conferindo…" : "Conferir PDF"}
+                  </button>` : `<span style="font-size:11.5px;color:var(--text-meta);">Anexação remota ativa para integrantes autorizados.</span>`}
               </div>` : ""}
           </div>
         `).join("")}
@@ -3596,6 +3665,7 @@
         }
         try {
           const info = await quickClientPdfInspect(file, inst);
+          const temContexto = hasValidContextForPdfCheck(inst);
           const entry = {
             uid: `f_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             file,
@@ -3607,11 +3677,13 @@
             conferencia: info.conferencia,
             tipo: info.tipo,
             assinado: "N",
-            divergencias: info.divergencias || [],
+            divergencias: temContexto ? (info.divergencias || []) : [],
             alertas: [],
             ignorarDivergencia: false,
             validating: false,
             stationValidated: false,
+            waitingPag: !temContexto,
+            validatedForPag: "",
             userEditedNome: false,
             userEditedAssunto: false,
             userEditedData: false,
@@ -3619,14 +3691,40 @@
           if (inst.mode === "single") inst.items = [entry];
           else inst.items.push(entry);
           rerenderUploader(instanceId);
-          // Dispara validação inteligente via PyMuPDF na estação automaticamente se autorizada
-          if (cs.authorized) {
+          // Só confere na estação quando já existe número do PAG válido (nunca aprova sem PAG!)
+          if (cs.authorized && temContexto) {
             this.validateOnStation(instanceId, entry.uid).catch(() => {});
           }
         } catch (err) {
           inst.error = String(err.message || err);
         }
       }
+      rerenderUploader(instanceId);
+    },
+    revalidateAllForPag(instanceId, formattedPag) {
+      const inst = uploaderInstances[instanceId];
+      if (!inst) return;
+      const pagClean = String(formattedPag || "").trim();
+      const pagValido = smartNormalizePag(pagClean).valid;
+      inst.pag = pagClean;
+      inst.items.forEach((it) => {
+        if (!pagValido) {
+          it.waitingPag = true;
+          it.stationValidated = false;
+          it.validatedForPag = "";
+          it.divergencias = [];
+          return;
+        }
+        if (it.validatedForPag === pagClean && it.stationValidated) return;
+        it.waitingPag = false;
+        it.stationValidated = false;
+        it.divergencias = [];
+        it.ignorarDivergencia = false;
+        it.validatedForPag = pagClean;
+        if (cs.authorized) {
+          this.validateOnStation(instanceId, it.uid).catch(() => {});
+        }
+      });
       rerenderUploader(instanceId);
     },
     removeItem(instanceId, itemUid) {
@@ -4113,8 +4211,8 @@
         ` : `
           <div style="font-size:12px;color:var(--text-meta);line-height:1.42;">
             ${st.loadingList
-              ? "Consultando documentos deste subprocesso no SILOMS (ficará salvo em cache para acesso instantâneo)…"
-              : "Ainda não há documentos salvos em cache para este subprocesso. Clique em Atualizar para carregar do SILOMS ou anexe um PDF."}
+              ? "Carregando os documentos deste processo no SILOMS (ficará salvo para abertura instantânea)…"
+              : "Ainda não há documentos listados para este processo. Clique em Atualizar para buscar no SILOMS ou anexe um PDF."}
           </div>
         `}
 
@@ -4143,7 +4241,7 @@
         "list_docs",
         "read_only",
         { doc_id: did, headless: cs.form.headless },
-        { background: true, toastTitle: `Lendo anexos · Doc ${did}`, toastDetail: "A lista aparecerá aqui e ficará em cache." }
+        { background: true, toastTitle: `Lendo anexos · Doc ${did}`, toastDetail: "A lista aparecerá aqui assim que terminar." }
       );
     },
     async downloadDoc(docId, idx) {
@@ -4570,7 +4668,7 @@
 
       <div class="ck-sheet-footer">
         <div class="ck-as-route-line">
-          Fluxo seguro: gera prévia (<code>dry_run</code>) com validação dos PDFs antes de criar o subprocesso no SILOMS.
+          Envio seguro: o sistema confere os dados e os PDFs antes e pede sua confirmação para gravar no SILOMS.
         </div>
         <div class="ck-as-actions">
           <button type="button" class="ck-btn primary" id="ns-submit-btn" style="flex:1;justify-content:center;" ${newSubState.busy ? "disabled" : ""}>
@@ -4593,16 +4691,14 @@
           pill.className = `ck-ns-pag-pill ${info.valid ? "ok" : "warn"}`;
           pill.textContent = info.valid ? `SILOMS: ${info.formatted}` : `${info.digitsCount}/17 dígitos`;
         }
-        const inst = window.SCONT_DOC_UPLOADER.getInstance("new-subproc");
-        if (inst) inst.pag = info.valid ? info.formatted : pagEl.value.trim();
+        window.SCONT_DOC_UPLOADER.revalidateAllForPag("new-subproc", info.valid ? info.formatted : pagEl.value.trim());
       };
       pagEl.onblur = () => {
         const info = smartNormalizePag(pagEl.value);
         if (info.valid && pagEl.value !== info.formatted) {
           newSubState.pag = info.formatted;
           pagEl.value = info.formatted;
-          const inst = window.SCONT_DOC_UPLOADER.getInstance("new-subproc");
-          if (inst) inst.pag = info.formatted;
+          window.SCONT_DOC_UPLOADER.revalidateAllForPag("new-subproc", info.formatted);
           renderSheet();
         }
       };
@@ -4733,6 +4829,12 @@
         }
         if (!pagNorm.valid) {
           newSubState.error = `Número do PAG incompleto (${pagNorm.digitsCount} dígitos). O padrão SILOMS possui 17 dígitos (XXXXX.YYYYYY/AAAA-NN).`;
+          renderSheet();
+          return;
+        }
+        const instCheck = window.SCONT_DOC_UPLOADER.getInstance("new-subproc");
+        if (instCheck && instCheck.items.some((x) => x.validating)) {
+          newSubState.error = "Aguarde a conferência automática dos PDFs terminar (leva poucos segundos).";
           renderSheet();
           return;
         }
