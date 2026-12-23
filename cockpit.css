@@ -618,3 +618,404 @@ html[data-device="mobile"] .ck-sheet {
 }
 html[data-device="mobile"] .ck-dest-grid { grid-template-columns: 1fr; }
 html[data-device="mobile"] .ck-modal-split { display: flex; flex-direction: column; }
+
+/* ============================================================================
+   MISSÃO 10B — PERFIS SILOMS, UPLOADER PDF (<= 15 MB), ANEXOS E NOVO SUBPROCESSO
+   (Sem backdrop-filter em modais para manter 60 FPS no iMac 5K)
+   ============================================================================ */
+
+/* Botão "+ Novo Subprocesso" no cabeçalho do Hub */
+.hub-new-subproc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--accent-rgb), 0.22);
+  background: var(--accent);
+  color: #ffffff;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(10, 35, 70, 0.14);
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+.hub-new-subproc-btn:hover { opacity: 0.94; }
+.hub-new-subproc-btn:active { transform: scale(0.98); }
+.hub-new-subproc-btn .lbl-short { display: none; }
+@media (max-width: 640px) {
+  .hub-new-subproc-btn { padding: 0 10px; font-size: 12px; }
+  .hub-new-subproc-btn .lbl-full { display: none; }
+  .hub-new-subproc-btn .lbl-short { display: inline; }
+}
+
+/* Seletor pesquisável "+ Adicionar perfil no fluxo" (Espelho SILOMS) */
+.ck-prof-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+.ck-prof-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ck-prof-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px dashed rgba(var(--accent-rgb), 0.35);
+  background: rgba(var(--accent-rgb), 0.05);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ck-prof-trigger:hover { background: rgba(var(--accent-rgb), 0.10); }
+.ck-prof-selected-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb), 0.12);
+  border: 1px solid rgba(var(--accent-rgb), 0.25);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  max-width: 100%;
+}
+.ck-prof-selected-pill button {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+}
+.ck-prof-picker {
+  padding: 10px;
+  border-radius: 13px;
+  background: #ffffff;
+  border: 1px solid rgba(11, 42, 82, 0.16);
+  box-shadow: 0 8px 22px rgba(10, 35, 70, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ck-prof-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ck-prof-list {
+  max-height: 196px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 2px;
+}
+.ck-prof-opt {
+  width: 100%;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(11, 42, 82, 0.08);
+  background: #f8fafd;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ck-prof-opt:hover {
+  background: rgba(var(--accent-rgb), 0.08);
+  border-color: rgba(var(--accent-rgb), 0.25);
+}
+.ck-prof-opt-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-title);
+}
+.ck-prof-opt-desc {
+  font-size: 11px;
+  color: var(--text-meta);
+}
+.ck-prof-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-meta);
+  flex-wrap: wrap;
+}
+
+/* Módulo SCONT_DOC_UPLOADER (Drag-and-Drop <= 15 MB) */
+.ck-up-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ck-up-dropzone {
+  position: relative;
+  border: 1.5px dashed rgba(var(--accent-rgb), 0.34);
+  border-radius: 14px;
+  background: #f7faff;
+  padding: 16px 14px;
+  text-align: center;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.ck-up-dropzone:hover,
+.ck-up-dropzone.dragover {
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.07);
+}
+.ck-up-drop-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(var(--accent-rgb), 0.10);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ck-up-drop-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-title);
+}
+.ck-up-drop-sub {
+  font-size: 11.5px;
+  color: var(--text-meta);
+}
+.ck-up-file-card {
+  padding: 12px;
+  border-radius: 13px;
+  background: #ffffff;
+  border: 1px solid rgba(11, 42, 82, 0.13);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.ck-up-file-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ck-up-file-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-title);
+  word-break: break-word;
+}
+.ck-up-file-meta {
+  font-size: 11px;
+  color: var(--text-meta);
+}
+.ck-up-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.ck-up-form-grid .span-2 { grid-column: 1 / -1; }
+.ck-up-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ck-up-field label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-meta);
+}
+.ck-up-field .ck-input,
+.ck-up-field select.ck-input {
+  height: 32px;
+  font-size: 12px;
+  padding: 0 9px;
+}
+.ck-up-lock-note {
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(166, 99, 8, 0.09);
+  border: 1px solid rgba(166, 99, 8, 0.22);
+  color: #7c4a06;
+  font-size: 11.5px;
+  line-height: 1.38;
+}
+.ck-up-ok-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(27, 122, 80, 0.11);
+  color: var(--green);
+  font-size: 11px;
+  font-weight: 600;
+}
+.ck-up-override-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--red);
+  cursor: pointer;
+}
+.ck-up-actions {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* Painel de Anexos / Documentos no Card do Hub */
+.hub-docs-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hub-docs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.hub-doc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: #f8fafd;
+  border: 1px solid rgba(11, 42, 82, 0.09);
+}
+.hub-doc-lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.hub-doc-idx {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: rgba(var(--accent-rgb), 0.10);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.hub-doc-info {
+  min-width: 0;
+  flex: 1;
+}
+.hub-doc-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-title);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hub-doc-sub {
+  font-size: 11px;
+  color: var(--text-meta);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hub-doc-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.hub-doc-icon-btn {
+  height: 27px;
+  min-width: 27px;
+  padding: 0 7px;
+  border-radius: 8px;
+  border: 1px solid rgba(11, 42, 82, 0.14);
+  background: #ffffff;
+  color: var(--text-body);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.hub-doc-icon-btn:hover { background: #edf3fb; color: var(--accent); }
+.hub-doc-icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.hub-doc-icon-btn.dl { color: var(--accent); border-color: rgba(var(--accent-rgb), 0.24); }
+.hub-doc-icon-btn.del { color: var(--red); border-color: rgba(184, 50, 39, 0.24); }
+.hub-doc-icon-btn.del:hover { background: rgba(184, 50, 39, 0.09); }
+.hub-docs-order-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(166, 99, 8, 0.09);
+  border: 1px solid rgba(166, 99, 8, 0.24);
+  font-size: 12px;
+  color: #7c4a06;
+  flex-wrap: wrap;
+}
+.hub-docs-quick-dl {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.hub-docs-dl-ready {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(27, 122, 80, 0.09);
+  border: 1px solid rgba(27, 122, 80, 0.24);
+  font-size: 12px;
+  color: var(--green);
+}
+
+html[data-device="mobile"] .ck-up-form-grid {
+  grid-template-columns: 1fr;
+}
+html[data-device="mobile"] .hub-doc-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+html[data-device="mobile"] .hub-doc-actions {
+  justify-content: flex-end;
+}

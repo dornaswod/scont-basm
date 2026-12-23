@@ -1636,6 +1636,11 @@
           </div>
         </div>
         <div class="header-actions">
+          <button type="button" id="hub-new-subproc-btn" class="hub-new-subproc-btn" style="display:none;" onclick="window.SCONT_NEW_SUBPROCESS && window.SCONT_NEW_SUBPROCESS.open()" aria-label="Novo Subprocesso no SILOMS">
+            <span aria-hidden="true">+</span>
+            <span class="lbl-full">Novo Subprocesso</span>
+            <span class="lbl-short">Novo</span>
+          </button>
           <button type="button" id="refresh-btn" class="icon-pill-btn" onclick="refreshAllData()" aria-label="Atualizar dados">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           </button>
@@ -2258,6 +2263,7 @@
         despachoData: fmtDateTimeBR(r.ultimo_despacho_data || r.data_ultima_movimentacao),
         despachoTexto: r.ultimo_despacho_texto || 'Sem despacho registrado.',
         historicoSiloms: Array.isArray(r.historico_siloms) ? r.historico_siloms : [],
+        documentos: Array.isArray(r.documentos) ? r.documentos : (Array.isArray(r.anexos) ? r.anexos : []),
         silomsDetailUrl: r.siloms_detail_url || '',
         pauseUntil: r.snooze_ate || null,
         pauseReason: r.snooze_motivo || '',
@@ -3963,6 +3969,8 @@
           </div>
         ` : ''}
 
+        ${window.SCONT_DOCS_PANEL ? window.SCONT_DOCS_PANEL.renderCard(p) : ''}
+
         <!-- Histórico Completo do SILOMS -->
         <div class="sheet-card">
           <div class="sheet-section-label">
@@ -4486,28 +4494,40 @@
       window.__teardownCockpit = function () {
         if (window.SCONT_COCKPIT && typeof window.SCONT_COCKPIT.teardown === 'function') window.SCONT_COCKPIT.teardown();
       };
+      async function ensureAssetsLoaded() {
+        window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, switchTab, showToast, fmtDateTimeBR, renderAll };
+        if (!document.getElementById('cockpit-css')) {
+          const link = document.createElement('link');
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=15';
+          document.head.appendChild(link);
+        }
+        if (!window.SCONT_COCKPIT) {
+          await new Promise((resolve, reject) => {
+            const s = document.createElement('script');
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=17';
+            s.onload = resolve; s.onerror = reject;
+            document.body.appendChild(s);
+          });
+        }
+      }
       window.__ensureCockpit = function (session) {
-        if (!sb || !session || !session.user || session.user.id !== COCKPIT_OWNER_UID || sessionStorage.getItem('scont_dev_view_efetivo') === '1') { window.__teardownCockpit(); return; }
+        if (!sb || !session || !session.user) { window.__teardownCockpit(); return; }
+        const ownerActive = session.user.id === COCKPIT_OWNER_UID && sessionStorage.getItem('scont_dev_view_efetivo') !== '1';
+        if (!ownerActive) {
+          window.__teardownCockpit();
+          ensureAssetsLoaded().then(() => {
+            if (window.SCONT_PROFILES) window.SCONT_PROFILES.load(false).catch(() => {});
+            if (ui.detailDoc) renderDetailSheet();
+          }).catch(() => {});
+          return;
+        }
         if (window.SCONT_COCKPIT && window.SCONT_COCKPIT.isAuthorized()) { window.SCONT_COCKPIT.ensureTabMounted(); window.SCONT_COCKPIT.refresh(true); return; }
         if (loading) return loading;
         loading = (async () => {
           try {
+            await ensureAssetsLoaded();
             const { data: allowed, error } = await sb.rpc('is_cockpit_owner');
             if (error || allowed !== true) { window.__teardownCockpit(); return; }
-            window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, switchTab, showToast, fmtDateTimeBR, renderAll };
-            if (!document.getElementById('cockpit-css')) {
-              const link = document.createElement('link');
-              link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=14';
-              document.head.appendChild(link);
-            }
-            if (!window.SCONT_COCKPIT) {
-              await new Promise((resolve, reject) => {
-                const s = document.createElement('script');
-                s.id = 'cockpit-js'; s.src = 'cockpit.js?v=16';
-                s.onload = resolve; s.onerror = reject;
-                document.body.appendChild(s);
-              });
-            }
             if (window.SCONT_COCKPIT) await window.SCONT_COCKPIT.init(session.user.id);
           } catch (err) { console.error('[cockpit-loader]', err); }
           finally { loading = null; }

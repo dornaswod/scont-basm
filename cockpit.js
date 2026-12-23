@@ -559,6 +559,17 @@
     if (j.plugin === "siloms") {
       if (j.action === "dispatch" && j.mode === "dry_run") return `Preparação de encaminhamento · Doc ${j.params?.doc_id || ""}`;
       if (j.action === "dispatch" && j.mode === "execute") return `Encaminhamento realizado · Doc ${j.params?.doc_id || ""}`;
+      if (j.action === "profiles") return "Sincronização do catálogo de perfis SILOMS";
+      if (j.action === "validate_pdf") return `Validação inteligente de PDF · ${j.params?.filename || j.params?.doc_id || ""}`;
+      if (j.action === "upload" && j.mode === "dry_run") return `Preparação de upload PDF · Doc ${j.params?.doc_id || ""}`;
+      if (j.action === "upload" && j.mode === "execute") return `Upload PDF no SILOMS · Doc ${j.params?.doc_id || ""}`;
+      if (j.action === "download") return `Download de anexo PDF · Doc ${j.params?.doc_id || ""}`;
+      if (j.action === "delete_doc" && j.mode === "dry_run") return `Preparação de exclusão de anexo · Doc ${j.params?.doc_id || ""}`;
+      if (j.action === "delete_doc" && j.mode === "execute") return `Exclusão de anexo no SILOMS · Doc ${j.params?.doc_id || ""}`;
+      if (j.action === "reorder_docs" && j.mode === "dry_run") return `Preparação de reordenação · Doc ${j.params?.doc_id || ""}`;
+      if (j.action === "reorder_docs" && j.mode === "execute") return `Reordenação de anexos · Doc ${j.params?.doc_id || ""}`;
+      if (j.action === "create_subprocess" && j.mode === "dry_run") return `Preparação de novo subprocesso · ${j.params?.pag || ""}`;
+      if (j.action === "create_subprocess" && j.mode === "execute") return `Criação de subprocesso · ${j.params?.pag || ""}`;
       if (j.action === "run" && j.mode === "dry_run") return `Verificação SILOMS${suf}`;
       if (j.action === "run" && j.mode === "execute") return `Envio no SILOMS${suf}`;
       if (j.action === "forward") return `Encaminhamento SILOMS${suf}`;
@@ -843,7 +854,15 @@
     cs.jobs.filter((j) => j.status === "awaiting_approval").forEach((j) => {
       const sig = j.action === "dispatch"
         ? `dispatch:${j.params?.doc_id || j.id}`
-        : `batch:${j.plugin}`;
+        : j.action === "upload"
+          ? `upload:${j.params?.doc_id || j.id}:${j.params?.filename || ""}`
+          : j.action === "delete_doc"
+            ? `delete_doc:${j.params?.doc_id || j.id}:${j.params?.seq || j.params?.nuxeo_id || ""}`
+            : j.action === "reorder_docs"
+              ? `reorder_docs:${j.params?.doc_id || j.id}`
+              : j.action === "create_subprocess"
+                ? `create_subprocess:${j.id}`
+                : `batch:${j.plugin}:${j.action}`;
       if (byKey.has(sig)) {
         const kept = byKey.get(sig);
         kept._supersededIds = kept._supersededIds || [];
@@ -855,9 +874,10 @@
       list.push(j);
     });
     return list.sort((a, b) => {
-      const aRecentDispatch = a.action === "dispatch" && (Date.now() - new Date(a.created_at).getTime()) < 300000 ? 1 : 0;
-      const bRecentDispatch = b.action === "dispatch" && (Date.now() - new Date(b.created_at).getTime()) < 300000 ? 1 : 0;
-      if (aRecentDispatch !== bRecentDispatch) return bRecentDispatch - aRecentDispatch;
+      const quickActions = new Set(["dispatch", "upload", "delete_doc", "reorder_docs", "create_subprocess"]);
+      const aRecent = quickActions.has(a.action) && (Date.now() - new Date(a.created_at).getTime()) < 300000 ? 1 : 0;
+      const bRecent = quickActions.has(b.action) && (Date.now() - new Date(b.created_at).getTime()) < 300000 ? 1 : 0;
+      if (aRecent !== bRecent) return bRecent - aRecent;
       const ta = a.expires_at ? new Date(a.expires_at).getTime() : Number.MAX_SAFE_INTEGER;
       const tb = b.expires_at ? new Date(b.expires_at).getTime() : Number.MAX_SAFE_INTEGER;
       return ta - tb;
@@ -881,22 +901,50 @@
       if (firstSnap || !prev || prev === j.status) return;
       if (j.status === "awaiting_approval") {
         const cnt = dedupeItems(j.preview_items || []).length;
+        const readyTitleMap = {
+          dispatch: `Encaminhamento pronto · Doc ${j.params?.doc_id || ""}`,
+          upload: `Upload PDF pronto para confirmar · Doc ${j.params?.doc_id || ""}`,
+          delete_doc: `Exclusão de anexo pronta · Doc ${j.params?.doc_id || ""}`,
+          reorder_docs: `Reordenação pronta · Doc ${j.params?.doc_id || ""}`,
+          create_subprocess: `Novo subprocesso pronto · ${j.params?.pag || ""}`,
+        };
         pushToast({
-          group: "subprocess_ready",
+          group: `ready_${j.action}`,
           level: "warn",
           count: Math.max(1, cnt),
-          title: j.action === "dispatch" ? `Encaminhamento pronto · Doc ${j.params?.doc_id || ""}` : `${cnt} subprocesso(s) pronto(s) para envio`,
+          title: readyTitleMap[j.action] || `${cnt} subprocesso(s) pronto(s) para envio`,
           detail: "Revise e confirme na Caixa da Cabine.",
           actionLabel: "Abrir",
-          onAction: () => { cs.view = "inbox"; rerender(); },
+          onAction: () => { cs.view = "inbox"; if (host().switchTab) host().switchTab("cockpit"); rerender(); },
         });
+        if (j.action === "upload" && typeof handleUploadDryRunUpdate === "function") handleUploadDryRunUpdate(j);
+      } else if (j.status === "completed" && j.action === "profiles") {
+        if (typeof loadProfilesCatalog === "function") loadProfilesCatalog(true);
+        pushToast({
+          group: "profiles_synced",
+          level: "ok",
+          title: "Catálogo de perfis SILOMS atualizado",
+          detail: `${j.preview_summary?.sincronizados ?? j.preview_summary?.total ?? 0} perfil(is) sincronizado(s).`,
+        });
+      } else if (j.status === "completed" && j.action === "download") {
+        const url = j.preview_summary?.download_url || j.result_summary?.download_url || "";
+        if (url && typeof handleDownloadCompleted === "function") handleDownloadCompleted(j, url);
+      } else if (j.status === "completed" && j.action === "validate_pdf") {
+        if (typeof handleValidatePdfCompleted === "function") handleValidatePdfCompleted(j);
       } else if (j.status === "completed" && j.mode === "execute") {
         const cnt = dedupeItems(j.result_items || []).length || 1;
+        const doneTitleMap = {
+          upload: `PDF anexado e verificado no SILOMS · Doc ${j.params?.doc_id || ""}`,
+          delete_doc: `Anexo excluído no SILOMS · Doc ${j.params?.doc_id || ""}`,
+          reorder_docs: `Ordem de anexos atualizada · Doc ${j.params?.doc_id || ""}`,
+          create_subprocess: `Subprocesso criado no SILOMS · #${j.result_summary?.doc_id || ""}`,
+        };
+        if (typeof handleMutationCompleted === "function") handleMutationCompleted(j);
         pushToast({
-          group: "subprocess_sent",
+          group: `done_${j.action}`,
           level: "ok",
           count: cnt,
-          title: `${cnt} subprocesso(s) encaminhado(s) no SILOMS`,
+          title: doneTitleMap[j.action] || `${cnt} subprocesso(s) encaminhado(s) no SILOMS`,
           detail: jobTitle(j),
           actionLabel: "Resumo",
           onAction: () => openSheet({ type: "job", data: j }),
@@ -990,7 +1038,9 @@
 
   function cmdItems() {
     return [
+      { label: "+ Novo Subprocesso no SILOMS", cat: "SILOMS", run: () => window.SCONT_NEW_SUBPROCESS?.open() },
       { label: "Verificar caixa completa do SILOMS", cat: "SILOMS", run: () => enqueueJob("siloms", "run", "dry_run", { rotina: "todas", all_flows: true, headless: cs.form.headless }) },
+      { label: "Sincronizar catálogo de perfis SILOMS", cat: "SILOMS", run: () => enqueueJob("siloms", "profiles", "read_only", { headless: cs.form.headless }) },
       { label: "Abrir login do SILOMS no iMac", cat: "SILOMS", run: () => enqueueJob("siloms", "auth", "read_only", {}) },
       { label: "Atualizar painel da seção agora", cat: "Painel", run: () => enqueueJob("collector", "sync", "read_only", {}) },
       { label: "Abrir Estação & Preferências", cat: "Sistema", run: () => openSheet({ type: "station" }) },
@@ -1168,11 +1218,16 @@
             </div>
             <div class="ck-dest-grid">
               ${actions.map((act, i) => `
-                <button type="button" class="ck-dest-btn ${i === idx ? "active" : ""}" data-pick-action="${i}">
+                <button type="button" class="ck-dest-btn ${!spec.customPerfil && i === idx ? "active" : ""}" data-pick-action="${i}">
                   <span class="ck-dest-btn-label">${esc(btnShortLabel(act))}</span>
                   <span class="ck-dest-btn-hint">${esc(btnHint(act))}</span>
                 </button>`).join("")}
             </div>
+            ${renderProfilePickerBlock({
+              scopeId: "cabine-alert",
+              selectedPerfil: spec.customPerfil || "",
+              canSync: cs.authorized,
+            })}
             ${spec.showAciRemap ? (() => {
               const pm = getPerfilMap();
               return `
@@ -1219,9 +1274,11 @@
 
       <div class="ck-sheet-footer">
         <div class="ck-as-route-line">
-          ${chosen.precisa_inserir_etapa
-            ? `Insere <strong>${esc(destLabel)}</strong> se necessário e avança no SILOMS.`
-            : `Avança diretamente para <strong>${esc(destLabel)}</strong>.`}
+          ${spec.customPerfil
+            ? `Insere o perfil <strong>${esc(spec.customPerfil)}</strong> no fluxo e avança no SILOMS.`
+            : (chosen.precisa_inserir_etapa
+              ? `Insere <strong>${esc(destLabel)}</strong> se necessário e avança no SILOMS.`
+              : `Avança diretamente para <strong>${esc(destLabel)}</strong>.`)}
         </div>
         <div class="ck-as-actions">
           <button type="button" class="ck-btn primary" id="ck-prep-dispatch" style="flex:1;justify-content:center;">Preparar encaminhamento</button>
@@ -1424,12 +1481,24 @@
         btn.onclick = () => {
           const idx = Number(btn.dataset.pickAction);
           cs.sheet.actionIdx = idx;
+          cs.sheet.customPerfil = "";
           cs.sheet.draftDespacho = actions[idx]?.despacho || "";
           if (actions[idx]?.tipo === "smart_fiscal" && !cs.sheet.fiscalMail) {
             cs.sheet.fiscalMail = buildFiscalEmailDraft(al);
           }
           renderSheet();
         };
+      });
+
+      bindProfilePickerEvents(bodyEl, "cabine-alert", (perfilEscolhido) => {
+        cs.sheet.customPerfil = perfilEscolhido;
+        if (!cs.sheet.draftDespacho || !cs.sheet.draftDespacho.trim()) {
+          cs.sheet.draftDespacho = `Encaminho a ${perfilEscolhido} para providências.`;
+        }
+        renderSheet();
+      }, () => {
+        cs.sheet.customPerfil = "";
+        renderSheet();
       });
 
       const prepBtn = bodyEl.querySelector("#ck-prep-dispatch");
@@ -1439,11 +1508,12 @@
           const despacho = (cs.sheet.draftDespacho || "").trim();
           if (!despacho) { toast("Escreva o despacho antes de preparar o envio."); return; }
           const docId = String(al.doc_id || "");
+          const perfilFinal = (cs.sheet.customPerfil || chosen.destino_perfil || "").trim();
           closeSheet();
           enqueueJob("siloms", "dispatch", "dry_run", {
             doc_id: docId,
             despacho,
-            add_perfil: chosen.destino_perfil || "",
+            add_perfil: perfilFinal,
             headless: cs.form.headless,
           });
         };
@@ -1584,6 +1654,10 @@
           else if (k === "self_update") enqueueJob("system", "self_update", "read_only", {});
         };
       });
+    } else if (cs.sheet.type === "new_subprocess") {
+      titleEl.textContent = "Novo Subprocesso no SILOMS";
+      bodyEl.innerHTML = renderNewSubprocessSheet();
+      bindNewSubprocessSheet(bodyEl);
     }
   }
 
@@ -1812,18 +1886,27 @@
     if (!cs.tickTimer) cs.tickTimer = setInterval(updateTabDot, 15000);
   }
 
-  async function enqueueJob(plugin, action, mode, params) {
-    if (!cs.authorized || cs.busy) return;
-    if (mode === "execute") { toast("Faça a verificação prévia antes de enviar."); return; }
-    cs.busy = true;
+  async function enqueueJob(plugin, action, mode, params, opts = {}) {
+    if (!cs.authorized) { toast("Ação disponível apenas para o titular autenticado na estação."); return null; }
+    if (cs.busy && !opts.background) return null;
+    if (mode === "execute") { toast("Faça a verificação prévia antes de enviar."); return null; }
+    if (!opts.background) cs.busy = true;
     try {
-      const { error } = await sb().from("cockpit_jobs").insert({ created_by: cs.userId, plugin, action, mode, params: params || {} });
+      const { data, error } = await sb()
+        .from("cockpit_jobs")
+        .insert({ created_by: cs.userId, plugin, action, mode, params: params || {} })
+        .select("*")
+        .single();
       if (error) throw error;
-      pushToast({ group: "enqueue", title: "Solicitação enviada à estação", detail: "Acompanhe o progresso na barra acima.", level: "info", ttl: 3200 });
+      if (!opts.silentToast) {
+        pushToast({ group: `enqueue_${action}`, title: opts.toastTitle || "Solicitação enviada à estação", detail: opts.toastDetail || "Acompanhe o progresso na estação.", level: "info", ttl: 3200 });
+      }
       await refresh(true);
+      return data || null;
     } catch (err) {
       pushToast({ group: "enqueue_err", title: "Não foi possível enviar o comando", detail: String(err.message || err), level: "error" });
-    } finally { cs.busy = false; }
+      return null;
+    } finally { if (!opts.background) cs.busy = false; }
   }
 
   async function approveJob(jobId) {
@@ -1938,10 +2021,34 @@
     const sel = cs.selectedIdsByJob[job.id] || new Set();
     const mins = minsLeft(job.expires_at);
     const isDispatch = job.action === "dispatch";
+    const isUpload = job.action === "upload";
+    const isDelete = job.action === "delete_doc";
+    const isReorder = job.action === "reorder_docs";
+    const isNewSub = job.action === "create_subprocess";
+    const headLabel = isDispatch
+      ? "Encaminhamento pronto para confirmar"
+      : isUpload
+        ? "Upload PDF pronto para confirmar"
+        : isDelete
+          ? "Exclusão de anexo pronta para confirmar"
+          : isReorder
+            ? "Reordenação de anexos pronta para confirmar"
+            : isNewSub
+              ? "Novo subprocesso pronto para confirmar"
+              : `Prontos para encaminhar (${items.length})`;
+    const confirmVerb = isUpload
+      ? "Confirmar upload"
+      : isDelete
+        ? "Confirmar exclusão"
+        : isReorder
+          ? "Confirmar ordem"
+          : isNewSub
+            ? "Confirmar criação"
+            : `Confirmar envio (${sel.size})`;
     return `
       <section class="ck-group">
         <div class="ck-group-head">
-          <span class="ck-group-label">${isDispatch ? "Encaminhamento pronto para confirmar" : `Prontos para encaminhar (${items.length})`}</span>
+          <span class="ck-group-label">${esc(headLabel)}</span>
           ${items.length > 1 ? `<div style="display:flex;gap:6px;">
             <button type="button" class="ck-btn quiet" data-ck-toggle="${esc(job.id)}" data-mode="all">Todos</button>
             <button type="button" class="ck-btn quiet" data-ck-toggle="${esc(job.id)}" data-mode="none">Nenhum</button>
@@ -1952,19 +2059,48 @@
             const id = String(it.doc_id || it.nr_documento || "");
             const checked = sel.has(id);
             const destLabel = it.destino_perfil === "CONTRATOS" ? "Subseção de Contratos" : (it.destino_perfil || it.proxima_etapa || it.etapa_atual || "");
+            const senderTxt = isUpload
+              ? `${it.metadados?.nome || it.arquivo || "Anexo PDF"}`
+              : isDelete
+                ? `Excluir: ${it.documento || `Seq ${it.seq}`}`
+                : isReorder
+                  ? `Reordenar anexos · Doc ${id}`
+                  : isNewSub
+                    ? `${it.nome || "Novo Subprocesso"}`
+                    : cleanTitle(it.nome || it.assunto || id);
+            const subjTxt = isUpload
+              ? `Arquivo: ${it.arquivo || "PDF"} · ${it.metadados?.sigilo || "OSTENSIVO"} · ${it.metadados?.conferencia || "ORIGINAL"}`
+              : isDelete
+                ? `Linha ${it.seq || "—"} (${it.cb_name || ""})`
+                : isReorder
+                  ? `Nova ordem: ${(it.ordem_desejada || []).join(" → ")}`
+                  : isNewSub
+                    ? `PAG ${it.pag || "—"} · Tipo ${it.tipo_label || it.tipo || ""} · ${it.total_arquivos || 0} anexo(s)`
+                    : (isDispatch ? `Destino: ${destLabel}` : (it.assunto ? cleanTitle(it.assunto) : "Auditado e pronto para envio"));
+            const prevTxt = isUpload
+              ? (it.metadados?.assunto || `Titular SILOMS: ${it.usuario_sessao_siloms || "—"}`)
+              : isDelete
+                ? (it.assunto || "Ação irreversível no SILOMS após confirmação.")
+                : isReorder
+                  ? `Antes: ${(it.ordem_atual || []).join(" → ")}`
+                  : isNewSub
+                    ? `${it.assunto || ""}${it.fluxo ? ` · Fluxo: ${it.fluxo}` : ""}`
+                    : (it.despacho || it.despacho_sugerido ? `“${it.despacho || it.despacho_sugerido}”` : `${it.etapa_anterior || ""} → ${destLabel}`);
             return `<label class="ck-mail-row ${checked ? "checked-row" : ""}">
               <input type="checkbox" data-ck-job="${esc(job.id)}" data-ck-id="${esc(id)}" ${checked ? "checked" : ""} style="margin-top:4px;accent-color:var(--accent);width:15px;height:15px;flex-shrink:0;" />
               <div class="ck-mail-body">
                 <div class="ck-mail-top">
-                  <span class="ck-mail-sender">${esc(cleanTitle(it.nome || it.assunto || id))}</span>
+                  <span class="ck-mail-sender">${esc(senderTxt)}</span>
                   <span class="ck-mail-time tabular">${esc(it.doc_id || "")}</span>
                 </div>
-                <div class="ck-mail-subject">${isDispatch ? `Destino: ${esc(destLabel)}` : (it.assunto ? esc(cleanTitle(it.assunto)) : "Auditado e pronto para envio")}</div>
-                <div class="ck-mail-preview">${it.despacho || it.despacho_sugerido ? `“${esc(it.despacho || it.despacho_sugerido)}”` : `${esc(it.etapa_anterior || "")} → ${esc(destLabel)}`}</div>
+                <div class="ck-mail-subject">${esc(subjTxt)}</div>
+                <div class="ck-mail-preview">${esc(prevTxt)}</div>
                 <div class="ck-mail-tags">
                   ${it.pag ? `<span class="ck-tag tabular">PAG ${esc(it.pag)}</span>` : ""}
                   ${it.precisa_inserir_etapa ? `<span class="ck-tag warn">Inserirá etapa no fluxo</span>` : ""}
-                  ${!isDispatch && it.rotina ? `<span class="ck-tag ok">${esc(it.rotina === "autuacao_pos_remessa" ? "Autuação ACI-2" : (it.rotina === "remessa_fiscal" ? "Remessa inicial" : it.rotina))}</span>` : ""}
+                  ${Array.isArray(it.divergencias) && it.divergencias.length ? `<span class="ck-tag error">${it.divergencias.length} divergência(s)</span>` : ""}
+                  ${it.arquivos_divergentes ? `<span class="ck-tag error">${it.arquivos_divergentes} PDF(s) divergente(s)</span>` : ""}
+                  ${!isDispatch && !isUpload && !isDelete && !isReorder && !isNewSub && it.rotina ? `<span class="ck-tag ok">${esc(it.rotina === "autuacao_pos_remessa" ? "Autuação ACI-2" : (it.rotina === "remessa_fiscal" ? "Remessa inicial" : it.rotina))}</span>` : ""}
                 </div>
               </div>
             </label>`;
@@ -1973,7 +2109,7 @@
             <span style="font-size:12px;color:var(--text-meta);" class="tabular">${sel.size} selecionado(s)${mins !== null ? ` · válido por ${mins} min` : ""}</span>
             <div style="display:flex;gap:8px;">
               <button type="button" class="ck-btn danger" data-ck-cancel="${esc(job.id)}">Descartar</button>
-              <button type="button" class="ck-btn primary" data-ck-approve="${esc(job.id)}">Confirmar envio (${sel.size})</button>
+              <button type="button" class="ck-btn primary" data-ck-approve="${esc(job.id)}">${esc(confirmVerb)}</button>
             </div>
           </div>
         </div>
@@ -2243,7 +2379,10 @@
     const { data, error } = await sb().rpc("is_cockpit_owner");
     if (error || data !== true) { teardown(); return false; }
     cs.authorized = true; cs.userId = userId;
+    const newBtn = document.getElementById("hub-new-subproc-btn");
+    if (newBtn) newBtn.style.display = "inline-flex";
     ensureTabMounted(); bindSpeculativeTabPrefetch(); ensureOverlays(); bindKeys(); subscribe();
+    loadProfilesCatalog(false).catch(() => {});
     if (hydrateCockpitCache()) { updateTabDot(); rerender(); }
     await refresh(true);
     return true;
@@ -2251,6 +2390,8 @@
 
   function teardown() {
     cs.authorized = false; cs.userId = null;
+    const newBtn = document.getElementById("hub-new-subproc-btn");
+    if (newBtn) newBtn.style.display = "none";
     if (cs.channel && sb()) { try { sb().removeChannel(cs.channel); } catch {} }
     cs.channel = null;
     if (cs.pollTimer) { clearInterval(cs.pollTimer); cs.pollTimer = null; }
@@ -2314,6 +2455,7 @@
         proc: p,
         isGestor: !!isGestor,
         routeId: routes[0].id,
+        customPerfil: "",
         despacho: routes[0].despacho,
         showRemap: false,
         fiscalMail: prevMail || buildFiscalEmailDraft({ doc_id: doc, objeto: p?.objeto || p?.titulo || p?.assunto || "" }),
@@ -2333,6 +2475,7 @@
     const cur = routes.find((r) => r.id === st.routeId) || routes[0];
     const canAuto = !!(cs.authorized && g);
     const pm = getPerfilMap();
+    const activeLabel = st.customPerfil || cur.label;
     return `
       <div class="hub-fwd-stack" id="hub-fwd-card-${esc(doc)}">
         <div class="hub-fwd-card">
@@ -2346,11 +2489,18 @@
 
           <div class="ck-dest-grid">
             ${routes.map((r) => `
-              <button type="button" class="ck-dest-btn ${r.id === cur.id ? "active" : ""}" onclick="window.SCONT_FWD.select('${esc(doc)}','${r.id}')">
+              <button type="button" class="ck-dest-btn ${!st.customPerfil && r.id === cur.id ? "active" : ""}" onclick="window.SCONT_FWD.select('${esc(doc)}','${r.id}')">
                 <span class="ck-dest-btn-label">${esc(r.label)}</span>
                 <span class="ck-dest-btn-hint">${esc(r.hint)}</span>
               </button>`).join("")}
           </div>
+
+          ${renderProfilePickerBlock({
+            scopeId: `hub-${doc}`,
+            selectedPerfil: st.customPerfil || "",
+            canSync: canAuto,
+            inlineDoc: doc,
+          })}
 
           ${st.showRemap ? `
             <div class="ck-remap-box">
@@ -2374,13 +2524,13 @@
 
           <div class="hub-fwd-actions">
             <button type="button" class="ck-btn primary" style="flex:1;justify-content:center;" onclick="window.SCONT_FWD.submit('${esc(doc)}')">
-              ${canAuto ? `Encaminhar para ${esc(cur.label)}` : `Copiar e abrir SILOMS ↗`}
+              ${canAuto ? `Encaminhar para ${esc(activeLabel)}` : `Copiar e abrir SILOMS ↗`}
             </button>
             <button type="button" class="ck-btn" onclick="window.SCONT_FWD.copyDespacho('${esc(doc)}')">Copiar despacho</button>
           </div>
         </div>
 
-        ${cur.id === "fiscal" ? `
+        ${!st.customPerfil && cur.id === "fiscal" ? `
           <div class="ck-fiscal-mail">
             <div class="ck-fiscal-mail-head">
               <span class="ck-fiscal-mail-title">
@@ -2415,7 +2565,24 @@
       const r = getHubFwdRoutes(st.isGestor).find((x) => x.id === routeId);
       if (!r) return;
       st.routeId = r.id;
+      st.customPerfil = "";
       st.despacho = r.despacho;
+      rerenderHubCard(doc);
+    },
+    selectCustomPerfil(doc, perfil) {
+      const st = hubFwdState[String(doc)];
+      if (!st) return;
+      st.customPerfil = String(perfil || "").trim();
+      if (st.customPerfil && (!st.despacho || !st.despacho.trim())) {
+        st.despacho = `Encaminho a ${st.customPerfil} para providências.`;
+      }
+      if (profilePickerState[`hub-${doc}`]) profilePickerState[`hub-${doc}`].open = false;
+      rerenderHubCard(doc);
+    },
+    clearCustomPerfil(doc) {
+      const st = hubFwdState[String(doc)];
+      if (!st) return;
+      st.customPerfil = "";
       rerenderHubCard(doc);
     },
     setDespacho(doc, val) {
@@ -2469,22 +2636,1259 @@
       const st = hubFwdState[String(doc)];
       if (!st) return;
       const r = getHubFwdRoutes(st.isGestor).find((x) => x.id === st.routeId) || getHubFwdRoutes(st.isGestor)[0];
+      const perfilDestino = (st.customPerfil || r.perfil || "").trim();
+      const labelDestino = st.customPerfil || r.label;
       const despacho = (st.despacho || "").trim();
       if (!despacho) return toast("Escreva o despacho antes de encaminhar.");
       if (cs.authorized && st.isGestor) {
         enqueueJob("siloms", "dispatch", "dry_run", {
           doc_id: String(doc),
           despacho,
-          add_perfil: r.perfil,
+          add_perfil: perfilDestino,
           precisa_inserir_etapa: true,
-          destino_label: r.label,
+          destino_label: labelDestino,
+          headless: cs.form.headless,
         });
-        toast(`Encaminhamento para ${r.label} enviado à estação (conferência prévia).`);
+        toast(`Encaminhamento para ${labelDestino} enviado à estação (conferência prévia).`);
       } else {
-        copyText(despacho, `Despacho para ${r.label} copiado — cole no SILOMS`);
-        const url = st.proc?.silomsUrl || st.proc?.siloms_url || st.proc?.link || `https://mac2.siloms.intraer/siloms_mac/servlet/aqs01093w?${encodeURIComponent(doc)}`;
+        copyText(despacho, `Despacho para ${labelDestino} copiado — cole no SILOMS`);
+        const url = st.proc?.silomsDetailUrl || st.proc?.silomsUrl || st.proc?.siloms_url || st.proc?.link || `https://mac2.siloms.intraer/siloms_mac/servlet/aqs01093w?${encodeURIComponent(doc)}`;
         window.open(url, "_blank", "noopener,noreferrer");
       }
+    },
+  };
+
+  // ============================================================================
+  // MISSÃO 10B.1 — CATÁLOGO DE PERFIS SILOMS ("+ Adicionar perfil no fluxo")
+  // ============================================================================
+  const PROFILES_CACHE_KEY = "scont_siloms_perfis_catalogo_v1";
+  const profilesState = {
+    loaded: false,
+    loading: false,
+    items: [],
+    updatedAt: null,
+  };
+  const profilePickerState = {};
+
+  function normSearchText(s) {
+    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  }
+
+  function hydrateProfilesCache() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PROFILES_CACHE_KEY) || "null");
+      if (raw && Array.isArray(raw.items)) {
+        profilesState.items = raw.items;
+        profilesState.updatedAt = raw.updatedAt || null;
+      }
+    } catch {}
+  }
+  hydrateProfilesCache();
+
+  async function loadProfilesCatalog(force = false) {
+    if (!sb() || profilesState.loading) return profilesState.items;
+    if (profilesState.loaded && !force) return profilesState.items;
+    profilesState.loading = true;
+    try {
+      const { data, error } = await sb()
+        .from("siloms_perfis_catalogo")
+        .select("perfil, descricao, updated_at")
+        .order("perfil", { ascending: true });
+      if (!error && Array.isArray(data)) {
+        profilesState.items = data;
+        profilesState.updatedAt = data.reduce((acc, row) => (!acc || (row.updated_at && row.updated_at > acc) ? row.updated_at : acc), null);
+        profilesState.loaded = true;
+        try { localStorage.setItem(PROFILES_CACHE_KEY, JSON.stringify({ items: data, updatedAt: profilesState.updatedAt })); } catch {}
+        refreshOpenProfilePickers();
+      }
+    } catch (err) {
+      console.warn("[scont-profiles]", err);
+    } finally {
+      profilesState.loading = false;
+    }
+    return profilesState.items;
+  }
+
+  function refreshOpenProfilePickers() {
+    Object.keys(profilePickerState).forEach((scopeId) => {
+      if (!profilePickerState[scopeId]?.open) return;
+      if (scopeId.startsWith("hub-")) {
+        rerenderHubCard(scopeId.slice(4));
+      } else if (scopeId === "cabine-alert" && cs.sheet?.type === "alert") {
+        renderSheet();
+      }
+    });
+  }
+
+  function getFilteredProfiles(query) {
+    const q = normSearchText(query);
+    if (!q) return profilesState.items.slice(0, 60);
+    return profilesState.items.filter((it) => normSearchText(`${it.perfil} ${it.descricao || ""}`).includes(q)).slice(0, 60);
+  }
+
+  function renderProfilePickerBlock({ scopeId, selectedPerfil = "", canSync = false, inlineDoc = "" }) {
+    if (!profilePickerState[scopeId]) profilePickerState[scopeId] = { open: false, query: "" };
+    const pst = profilePickerState[scopeId];
+    const isHub = !!inlineDoc;
+    const filtered = pst.open ? getFilteredProfiles(pst.query) : [];
+    const qTrim = (pst.query || "").trim();
+    const hasExact = qTrim && profilesState.items.some((x) => normSearchText(x.perfil) === normSearchText(qTrim));
+
+    return `
+      <div class="ck-prof-wrap" data-prof-scope="${esc(scopeId)}">
+        <div class="ck-prof-bar">
+          <button type="button" class="ck-prof-trigger" data-prof-toggle="${esc(scopeId)}" ${isHub ? `onclick="window.SCONT_PROFILES.toggleHub('${esc(inlineDoc)}')"` : ""}>
+            <span>+ Adicionar perfil no fluxo</span>
+          </button>
+          ${selectedPerfil ? `
+            <span class="ck-prof-selected-pill">
+              <span>${esc(selectedPerfil)}</span>
+              <button type="button" title="Limpar perfil escolhido" data-prof-clear="${esc(scopeId)}" ${isHub ? `onclick="window.SCONT_FWD.clearCustomPerfil('${esc(inlineDoc)}')"` : ""}>×</button>
+            </span>` : ""}
+        </div>
+        ${pst.open ? `
+          <div class="ck-prof-picker">
+            <div class="ck-prof-search-row">
+              <input type="text" class="ck-input" style="height:32px;font-size:12px;flex:1;" placeholder="Pesquisar perfil real do SILOMS ou digitar nome livre..." value="${esc(pst.query || "")}" data-prof-search="${esc(scopeId)}" ${isHub ? `oninput="window.SCONT_PROFILES.searchHub('${esc(inlineDoc)}', this.value)"` : ""} />
+              ${canSync ? `<button type="button" class="ck-btn quiet" style="height:32px;font-size:11px;white-space:nowrap;" data-prof-sync="${esc(scopeId)}" ${isHub ? `onclick="window.SCONT_PROFILES.syncCatalog()"` : ""}>Sincronizar</button>` : ""}
+            </div>
+            <div class="ck-prof-list">
+              ${filtered.map((it) => `
+                <button type="button" class="ck-prof-opt" data-prof-pick="${esc(it.perfil)}" ${isHub ? `onclick="window.SCONT_FWD.selectCustomPerfil('${esc(inlineDoc)}', this.dataset.profPick)"` : ""}>
+                  <span class="ck-prof-opt-name">${esc(it.perfil)}</span>
+                  ${it.descricao ? `<span class="ck-prof-opt-desc">${esc(it.descricao)}</span>` : ""}
+                </button>`).join("")}
+              ${!filtered.length && !qTrim ? `<div style="font-size:11.5px;color:var(--text-meta);padding:6px 4px;">${profilesState.loading ? "Carregando catálogo..." : "Catálogo vazio. Clique em Sincronizar ou digite um perfil livre."}</div>` : ""}
+              ${qTrim && !hasExact ? `
+                <button type="button" class="ck-prof-opt" style="border-style:dashed;" data-prof-pick="${esc(qTrim)}" ${isHub ? `onclick="window.SCONT_FWD.selectCustomPerfil('${esc(inlineDoc)}', this.dataset.profPick)"` : ""}>
+                  <span class="ck-prof-opt-name">Usar perfil livre: “${esc(qTrim)}”</span>
+                  <span class="ck-prof-opt-desc">Fallback manual — será buscado no modal do SILOMS</span>
+                </button>` : ""}
+            </div>
+            <div class="ck-prof-foot">
+              <span class="tabular">${profilesState.items.length} perfil(is) no catálogo${profilesState.updatedAt ? ` · ${fmtDate(profilesState.updatedAt)}` : ""}</span>
+              <button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" data-prof-toggle="${esc(scopeId)}" ${isHub ? `onclick="window.SCONT_PROFILES.toggleHub('${esc(inlineDoc)}')"` : ""}>Fechar</button>
+            </div>
+          </div>` : ""}
+      </div>
+    `;
+  }
+
+  function bindProfilePickerEvents(container, scopeId, onSelect, onClear) {
+    const wrap = container.querySelector(`[data-prof-scope="${scopeId}"]`);
+    if (!wrap) return;
+    wrap.querySelectorAll(`[data-prof-toggle="${scopeId}"]`).forEach((btn) => {
+      btn.onclick = () => {
+        if (!profilePickerState[scopeId]) profilePickerState[scopeId] = { open: false, query: "" };
+        profilePickerState[scopeId].open = !profilePickerState[scopeId].open;
+        if (profilePickerState[scopeId].open) loadProfilesCatalog(false);
+        renderSheet();
+      };
+    });
+    const clr = wrap.querySelector(`[data-prof-clear="${scopeId}"]`);
+    if (clr) clr.onclick = () => onClear();
+    const syncBtn = wrap.querySelector(`[data-prof-sync="${scopeId}"]`);
+    if (syncBtn) syncBtn.onclick = () => window.SCONT_PROFILES.syncCatalog();
+    const search = wrap.querySelector(`[data-prof-search="${scopeId}"]`);
+    if (search) {
+      search.oninput = () => {
+        profilePickerState[scopeId].query = search.value;
+        const pos = search.selectionStart || search.value.length;
+        renderSheet();
+        const nextInp = document.querySelector(`[data-prof-search="${scopeId}"]`);
+        if (nextInp) { nextInp.focus(); try { nextInp.setSelectionRange(pos, pos); } catch {} }
+      };
+    }
+    wrap.querySelectorAll("[data-prof-pick]").forEach((opt) => {
+      opt.onclick = () => {
+        profilePickerState[scopeId].open = false;
+        onSelect(opt.dataset.profPick);
+      };
+    });
+  }
+
+  window.SCONT_PROFILES = {
+    load: loadProfilesCatalog,
+    toggleHub(doc) {
+      const sid = `hub-${doc}`;
+      if (!profilePickerState[sid]) profilePickerState[sid] = { open: false, query: "" };
+      profilePickerState[sid].open = !profilePickerState[sid].open;
+      if (profilePickerState[sid].open) loadProfilesCatalog(false);
+      rerenderHubCard(doc);
+    },
+    searchHub(doc, val) {
+      const sid = `hub-${doc}`;
+      if (!profilePickerState[sid]) profilePickerState[sid] = { open: true, query: "" };
+      profilePickerState[sid].query = val;
+      rerenderHubCard(doc);
+      const nextInp = document.querySelector(`[data-prof-search="${sid}"]`);
+      if (nextInp) { nextInp.focus(); try { nextInp.setSelectionRange(val.length, val.length); } catch {} }
+    },
+    syncCatalog() {
+      if (!cs.authorized) { toast("Sincronização de catálogo disponível apenas na estação autorizada."); return; }
+      enqueueJob("siloms", "profiles", "read_only", { headless: cs.form.headless }, {
+        toastTitle: "Sincronizando catálogo de perfis",
+        toastDetail: "Lendo perfis reais do SILOMS (adicionaretapa)...",
+      });
+    },
+  };
+
+  // ============================================================================
+  // MISSÃO 10B.2 — MÓDULO REUTILIZÁVEL SCONT_DOC_UPLOADER (Drag-and-Drop <= 15 MB)
+  // ============================================================================
+  const MAX_PDF_BYTES = 15 * 1024 * 1024;
+  const uploaderInstances = {};
+  const validateJobMap = {};
+
+  function getActiveUserId() {
+    return cs.userId || host().state?.session?.user?.id || host().state?.userProfile?.id || "";
+  }
+
+  function isOwnerSignatureAllowed() {
+    const uid = getActiveUserId();
+    if (!uid || uid !== OWNER_UUID) return false;
+    if (sessionStorage.getItem("scont_dev_view_efetivo") === "1") return false;
+    return !!cs.authorized;
+  }
+
+  function sanitizePdfStorageName(raw) {
+    const ascii = String(raw || "documento.pdf").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const stem = ascii.replace(/\.pdf$/i, "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._-]+|[._-]+$/g, "");
+    return `${(stem || "documento").slice(0, 80)}.pdf`;
+  }
+
+  function todayBR() {
+    const d = new Date();
+    return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+  }
+
+  function formatBytesMB(bytes) {
+    const b = Number(bytes || 0);
+    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+    return `${Math.max(1, Math.round(b / 1024))} KB`;
+  }
+
+  async function quickClientPdfInspect(file, ctx) {
+    const head = await file.slice(0, 5).text();
+    if (!head.startsWith("%PDF-")) {
+      throw new Error("Arquivo inválido: cabeçalho %PDF- não encontrado.");
+    }
+    let sample = "";
+    try {
+      sample = await file.slice(0, Math.min(file.size, 400000)).text();
+    } catch {}
+    const pags = Array.from(new Set(sample.match(/\b\d{5}\.\d{6}\/\d{4}-\d{2}\b/g) || []));
+    const nes = Array.from(new Set((sample.match(/\b20\d{2}NE\d{4,6}\b/gi) || []).map((x) => x.toUpperCase())));
+    const datas = Array.from(new Set(sample.match(/\b(?:0[1-9]|[12]\d|3[01])\/(?:0[1-9]|1[0-2])\/(?:19|20)\d{2}\b/g) || []));
+    const sols = Array.from(new Set((sample.match(/\b\d{2}[SM]\d+\b/gi) || []).map((x) => x.toUpperCase())));
+    const contratos = Array.from(new Set((sample.match(/\b\d{2,4}\/[A-Z]{2,8}\/20\d{2}\b/gi) || []).map((x) => x.toUpperCase())));
+
+    const stem = file.name.replace(/\.pdf$/i, "").replace(/[_\-]+/g, " ").replace(/\s+/g, " ").trim();
+    const nomeSug = (nes[0] || sols[0] || stem || "Documento PDF").slice(0, 60);
+    const assuntoSug = (stem || nomeSug).slice(0, 200);
+    const dataSug = datas[0] || todayBR();
+
+    const divergencias = [];
+    const pagEsp = String(ctx?.pag || "").trim();
+    if (pagEsp && pags.length) {
+      const espDig = pagEsp.replace(/\D/g, "");
+      if (espDig && !pags.some((x) => x.replace(/\D/g, "") === espDig)) {
+        divergencias.push({
+          campo: "PAG",
+          esperado: pagEsp,
+          encontrado_pdf: pags,
+          mensagem: `PDF cita PAG ${pags.join(", ")}, divergindo do PAG esperado ${pagEsp}.`,
+        });
+      }
+    }
+    const nesEsp = Array.isArray(ctx?.nes) ? ctx.nes.filter(Boolean).map((x) => String(x).toUpperCase()) : [];
+    if (nesEsp.length && nes.length && !nesEsp.some((x) => nes.includes(x))) {
+      divergencias.push({
+        campo: "NE",
+        esperado: nesEsp,
+        encontrado_pdf: nes,
+        mensagem: `PDF cita NE ${nes.join(", ")}, divergindo da(s) NE(s) ${nesEsp.join(", ")}.`,
+      });
+    }
+    const contratoEsp = String(ctx?.contrato || "").trim().toUpperCase();
+    if (contratoEsp && contratos.length && !contratos.some((c) => c.includes(contratoEsp) || contratoEsp.includes(c))) {
+      divergencias.push({
+        campo: "CONTRATO",
+        esperado: contratoEsp,
+        encontrado_pdf: contratos,
+        mensagem: `PDF cita contrato ${contratos.join(", ")}, divergindo de ${contratoEsp}.`,
+      });
+    }
+
+    return {
+      nome: nomeSug,
+      assunto: assuntoSug,
+      data: dataSug,
+      sigilo: "OSTENSIVO",
+      conferencia: "ORIGINAL",
+      tipo: "0",
+      assinado: "N",
+      divergencias,
+      extraido: { pags, nes, contratos, solicitacoes: sols },
+    };
+  }
+
+  async function uploadFileToCockpitBucket(file) {
+    if (!sb()) throw new Error("Cliente Supabase indisponível.");
+    const uid = getActiveUserId();
+    if (!uid) throw new Error("Usuário não autenticado para envio ao Storage.");
+    const safeName = sanitizePdfStorageName(file.name);
+    const storagePath = `uploads/${uid}/${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${safeName}`;
+    const { error } = await sb().storage
+      .from("cockpit-files")
+      .upload(storagePath, file, { contentType: "application/pdf", upsert: false });
+    if (error) throw new Error(`Falha ao subir PDF para cockpit-files: ${error.message || error}`);
+    return storagePath;
+  }
+
+  function ensureUploaderInstance(instanceId, ctx = {}) {
+    if (!uploaderInstances[instanceId]) {
+      uploaderInstances[instanceId] = {
+        id: instanceId,
+        mode: ctx.mode || "single",
+        docId: String(ctx.docId || ""),
+        pag: String(ctx.pag || ""),
+        nes: Array.isArray(ctx.nes) ? ctx.nes : [],
+        contrato: String(ctx.contrato || ""),
+        items: [],
+        busy: false,
+        sessionOwner: "",
+        lastDryRunJobId: null,
+        error: "",
+      };
+    } else {
+      const inst = uploaderInstances[instanceId];
+      if (ctx.docId !== undefined) inst.docId = String(ctx.docId || "");
+      if (ctx.pag !== undefined) inst.pag = String(ctx.pag || "");
+      if (ctx.nes !== undefined) inst.nes = Array.isArray(ctx.nes) ? ctx.nes : [];
+      if (ctx.contrato !== undefined) inst.contrato = String(ctx.contrato || "");
+      if (ctx.mode) inst.mode = ctx.mode;
+    }
+    return uploaderInstances[instanceId];
+  }
+
+  function rerenderUploader(instanceId) {
+    const el = document.getElementById(`scont-uploader-${instanceId}`);
+    if (el && uploaderInstances[instanceId]) {
+      el.outerHTML = renderUploaderHtml(instanceId);
+    }
+  }
+
+  function handleValidatePdfCompleted(job) {
+    const ref = validateJobMap[job.id];
+    if (!ref) return;
+    delete validateJobMap[job.id];
+    const inst = uploaderInstances[ref.instanceId];
+    if (!inst) return;
+    const item = inst.items.find((x) => x.uid === ref.itemUid);
+    if (!item) return;
+    const sum = job.preview_summary || {};
+    const sug = sum.sugestao || {};
+    item.validating = false;
+    item.stationValidated = true;
+    item.divergencias = Array.isArray(sum.divergencias) ? sum.divergencias : [];
+    item.alertas = Array.isArray(sum.alertas) ? sum.alertas : [];
+    if (!item.userEditedNome && sug.nome) item.nome = sug.nome;
+    if (!item.userEditedAssunto && sug.assunto) item.assunto = sug.assunto;
+    if (!item.userEditedData && sug.data) item.data = sug.data;
+    if (sug.sigilo) item.sigilo = sug.sigilo;
+    if (sug.conferencia) item.conferencia = sug.conferencia;
+    if (sug.tipo) item.tipo = String(sug.tipo);
+    rerenderUploader(ref.instanceId);
+  }
+
+  function handleUploadDryRunUpdate(job) {
+    const docId = String(job.params?.doc_id || "");
+    const instId = `hub-doc-${docId}`;
+    const inst = uploaderInstances[instId];
+    if (!inst) return;
+    inst.lastDryRunJobId = job.id;
+    const owner = job.preview_summary?.usuario_sessao_siloms || "";
+    if (owner) inst.sessionOwner = owner;
+    rerenderUploader(instId);
+  }
+
+  function renderDivergenceAlertCard(divergencias, instanceId, itemUid, ignorar) {
+    if (!Array.isArray(divergencias) || !divergencias.length) return "";
+    return `
+      <div class="ck-as-alert error" style="margin:2px 0;">
+        <div class="ck-as-alert-title">Divergência documental detectada</div>
+        ${divergencias.map((d) => {
+          const esp = Array.isArray(d.esperado) ? d.esperado.join(", ") : String(d.esperado || "—");
+          const enc = Array.isArray(d.encontrado_pdf) ? d.encontrado_pdf.join(", ") : String(d.encontrado_pdf || "—");
+          return `
+            <div class="ck-as-alert-desc">${esc(d.mensagem || `${d.campo} divergente`)}</div>
+            <div class="ck-as-diff" style="margin-top:6px;">
+              <div class="ck-as-diff-item"><span>No processo (${esc(d.campo)})</span><strong class="tabular">${esc(esp)}</strong></div>
+              <span class="ck-as-diff-sep">≠</span>
+              <div class="ck-as-diff-item bad"><span>No PDF</span><strong class="tabular">${esc(enc)}</strong></div>
+            </div>`;
+        }).join("")}
+        <label class="ck-up-override-check">
+          <input type="checkbox" ${ignorar ? "checked" : ""} onchange="window.SCONT_DOC_UPLOADER.setItemField('${esc(instanceId)}','${esc(itemUid)}','ignorarDivergencia',this.checked)" />
+          <span>Estou ciente da divergência e autorizo enviar este PDF mesmo assim</span>
+        </label>
+      </div>
+    `;
+  }
+
+  function renderUploaderHtml(instanceId) {
+    const inst = uploaderInstances[instanceId];
+    if (!inst) return "";
+    const canSign = isOwnerSignatureAllowed();
+    const isMulti = inst.mode === "multi";
+    const fileInputId = `scont-up-file-${instanceId}`;
+
+    return `
+      <div class="ck-up-wrap" id="scont-uploader-${esc(instanceId)}">
+        <div class="ck-up-dropzone"
+             ondragover="event.preventDefault();this.classList.add('dragover')"
+             ondragleave="this.classList.remove('dragover')"
+             ondrop="event.preventDefault();this.classList.remove('dragover');window.SCONT_DOC_UPLOADER.handleFiles('${esc(instanceId)}', event.dataTransfer.files)"
+             onclick="document.getElementById('${esc(fileInputId)}').click()">
+          <input id="${esc(fileInputId)}" type="file" accept=".pdf,application/pdf" ${isMulti ? "multiple" : ""} style="display:none;" onchange="window.SCONT_DOC_UPLOADER.handleFiles('${esc(instanceId)}', this.files); this.value='';" />
+          <span class="ck-up-drop-ico">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </span>
+          <div class="ck-up-drop-title">${isMulti ? "Arraste e solte os PDFs iniciais aqui" : "Arraste e solte um PDF aqui ou clique para selecionar"}</div>
+          <div class="ck-up-drop-sub">Apenas .pdf · limite de 15 MB por arquivo · auditoria automática PAG/NE/Contrato</div>
+        </div>
+
+        ${inst.error ? `<div class="ck-as-alert error"><div class="ck-as-alert-desc">${esc(inst.error)}</div></div>` : ""}
+
+        ${!canSign ? `
+          <div class="ck-up-lock-note">
+            <strong>Assinatura bloqueada:</strong> apenas o titular da sessão ativa no SILOMS do iMac pode assinar documentos. Os envios serão registrados com <em>Assinado = Não</em>.
+          </div>` : ""}
+
+        ${inst.items.map((it) => `
+          <div class="ck-up-file-card">
+            <div class="ck-up-file-head">
+              <div>
+                <div class="ck-up-file-name">${esc(it.file.name)}</div>
+                <div class="ck-up-file-meta tabular">
+                  ${esc(formatBytesMB(it.file.size))}
+                  ${it.validating ? " · Validando via PyMuPDF na estação…" : (it.stationValidated ? " · Auditado via PyMuPDF" : " · Pré-análise local")}
+                  ${it.storagePath ? " · Pronto no Storage" : ""}
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                ${it.stationValidated && !it.divergencias.length ? `<span class="ck-up-ok-pill">Coerente</span>` : ""}
+                <button type="button" class="ck-btn quiet" style="height:26px;font-size:11px;color:var(--red);" onclick="window.SCONT_DOC_UPLOADER.removeItem('${esc(instanceId)}','${esc(it.uid)}')">Remover</button>
+              </div>
+            </div>
+
+            ${renderDivergenceAlertCard(it.divergencias, instanceId, it.uid, it.ignorarDivergencia)}
+
+            <div class="ck-up-form-grid">
+              <div class="ck-up-field span-2">
+                <label>Nome do documento</label>
+                <input type="text" class="ck-input" maxlength="60" value="${esc(it.nome)}" oninput="window.SCONT_DOC_UPLOADER.setItemField('${esc(instanceId)}','${esc(it.uid)}','nome',this.value,true)" />
+              </div>
+              <div class="ck-up-field span-2">
+                <label>Assunto</label>
+                <input type="text" class="ck-input" maxlength="200" value="${esc(it.assunto)}" oninput="window.SCONT_DOC_UPLOADER.setItemField('${esc(instanceId)}','${esc(it.uid)}','assunto',this.value,true)" />
+              </div>
+              <div class="ck-up-field">
+                <label>Data (DD/MM/AAAA)</label>
+                <input type="text" class="ck-input tabular" value="${esc(it.data)}" placeholder="DD/MM/AAAA" oninput="window.SCONT_DOC_UPLOADER.setItemField('${esc(instanceId)}','${esc(it.uid)}','data',this.value,true)" />
+              </div>
+              <div class="ck-up-field">
+                <label>Sigilo</label>
+                <select class="ck-input" onchange="window.SCONT_DOC_UPLOADER.setItemField('${esc(instanceId)}','${esc(it.uid)}','sigilo',this.value)">
+                  <option value="OSTENSIVO" ${it.sigilo === "OSTENSIVO" ? "selected" : ""}>OSTENSIVO</option>
+                  <option value="RESERVADO" ${it.sigilo === "RESERVADO" ? "selected" : ""}>RESERVADO</option>
+                </select>
+              </div>
+              <div class="ck-up-field">
+                <label>Conferência</label>
+                <select class="ck-input" onchange="window.SCONT_DOC_UPLOADER.setItemField('${esc(instanceId)}','${esc(it.uid)}','conferencia',this.value)">
+                  <option value="ORIGINAL" ${it.conferencia === "ORIGINAL" ? "selected" : ""}>ORIGINAL</option>
+                  <option value="COPIA SIMPLES" ${it.conferencia === "COPIA SIMPLES" ? "selected" : ""}>CÓPIA SIMPLES</option>
+                  <option value="COPIA AUTENTICADA" ${it.conferencia === "COPIA AUTENTICADA" ? "selected" : ""}>CÓPIA AUTENTICADA</option>
+                </select>
+              </div>
+              <div class="ck-up-field">
+                <label>Tipo / Assinado</label>
+                <div style="display:flex;gap:6px;">
+                  <select class="ck-input" style="flex:1;" onchange="window.SCONT_DOC_UPLOADER.setItemField('${esc(instanceId)}','${esc(it.uid)}','tipo',this.value)">
+                    <option value="0" ${String(it.tipo) === "0" ? "selected" : ""}>Outros</option>
+                  </select>
+                  <select class="ck-input" style="width:94px;" ${!canSign ? "disabled title='Assinatura bloqueada fora da sessão do titular'" : ""} onchange="window.SCONT_DOC_UPLOADER.setItemField('${esc(instanceId)}','${esc(it.uid)}','assinado',this.value)">
+                    <option value="N" ${(!canSign || it.assinado !== "S") ? "selected" : ""}>Não</option>
+                    ${canSign ? `<option value="S" ${it.assinado === "S" ? "selected" : ""}>Assinar (S)</option>` : ""}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            ${!isMulti ? `
+              <div class="ck-up-actions">
+                ${cs.authorized ? `
+                  <button type="button" class="ck-btn primary" style="flex:1;justify-content:center;" ${inst.busy ? "disabled" : ""} onclick="window.SCONT_DOC_UPLOADER.submitSingleUpload('${esc(instanceId)}','${esc(it.uid)}')">
+                    ${inst.busy ? "Enviando…" : "Preparar upload no SILOMS"}
+                  </button>
+                  <button type="button" class="ck-btn" ${it.validating ? "disabled" : ""} onclick="window.SCONT_DOC_UPLOADER.validateOnStation('${esc(instanceId)}','${esc(it.uid)}')">
+                    ${it.validating ? "Validando…" : "Auditar (PyMuPDF)"}
+                  </button>` : `<span style="font-size:11.5px;color:var(--text-meta);">Anexação remota ativa para a estação autorizada.</span>`}
+              </div>` : ""}
+          </div>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  window.SCONT_DOC_UPLOADER = {
+    mount(instanceId, ctx) {
+      ensureUploaderInstance(instanceId, ctx);
+      return renderUploaderHtml(instanceId);
+    },
+    getInstance(instanceId) {
+      return uploaderInstances[instanceId] || null;
+    },
+    reset(instanceId) {
+      if (uploaderInstances[instanceId]) {
+        uploaderInstances[instanceId].items = [];
+        uploaderInstances[instanceId].error = "";
+        uploaderInstances[instanceId].busy = false;
+        rerenderUploader(instanceId);
+      }
+    },
+    async handleFiles(instanceId, fileList) {
+      const inst = uploaderInstances[instanceId];
+      if (!inst || !fileList || !fileList.length) return;
+      inst.error = "";
+      const files = Array.from(fileList);
+      for (const file of files) {
+        if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") {
+          inst.error = `Arquivo rejeitado (${file.name}): apenas documentos .pdf são permitidos.`;
+          continue;
+        }
+        if (file.size <= 0) {
+          inst.error = `Arquivo vazio (${file.name}).`;
+          continue;
+        }
+        if (file.size > MAX_PDF_BYTES) {
+          inst.error = `Arquivo excede o limite de 15 MB (${file.name}: ${formatBytesMB(file.size)}).`;
+          continue;
+        }
+        try {
+          const info = await quickClientPdfInspect(file, inst);
+          const entry = {
+            uid: `f_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            file,
+            storagePath: "",
+            nome: info.nome,
+            assunto: info.assunto,
+            data: info.data,
+            sigilo: info.sigilo,
+            conferencia: info.conferencia,
+            tipo: info.tipo,
+            assinado: "N",
+            divergencias: info.divergencias || [],
+            alertas: [],
+            ignorarDivergencia: false,
+            validating: false,
+            stationValidated: false,
+            userEditedNome: false,
+            userEditedAssunto: false,
+            userEditedData: false,
+          };
+          if (inst.mode === "single") inst.items = [entry];
+          else inst.items.push(entry);
+          rerenderUploader(instanceId);
+          // Dispara validação inteligente via PyMuPDF na estação automaticamente se autorizada
+          if (cs.authorized) {
+            this.validateOnStation(instanceId, entry.uid).catch(() => {});
+          }
+        } catch (err) {
+          inst.error = String(err.message || err);
+        }
+      }
+      rerenderUploader(instanceId);
+    },
+    removeItem(instanceId, itemUid) {
+      const inst = uploaderInstances[instanceId];
+      if (!inst) return;
+      inst.items = inst.items.filter((x) => x.uid !== itemUid);
+      rerenderUploader(instanceId);
+    },
+    setItemField(instanceId, itemUid, field, val, markEdited = false) {
+      const inst = uploaderInstances[instanceId];
+      if (!inst) return;
+      const it = inst.items.find((x) => x.uid === itemUid);
+      if (!it) return;
+      if (field === "assinado" && val === "S" && !isOwnerSignatureAllowed()) {
+        it.assinado = "N";
+        toast("Assinatura bloqueada: apenas o titular da sessão no iMac pode assinar.");
+        rerenderUploader(instanceId);
+        return;
+      }
+      it[field] = val;
+      if (markEdited) {
+        if (field === "nome") it.userEditedNome = true;
+        if (field === "assunto") it.userEditedAssunto = true;
+        if (field === "data") it.userEditedData = true;
+      }
+    },
+    async validateOnStation(instanceId, itemUid) {
+      const inst = uploaderInstances[instanceId];
+      if (!inst || !cs.authorized) return;
+      const it = inst.items.find((x) => x.uid === itemUid);
+      if (!it || it.validating) return;
+      it.validating = true;
+      rerenderUploader(instanceId);
+      try {
+        if (!it.storagePath) {
+          it.storagePath = await uploadFileToCockpitBucket(it.file);
+        }
+        const job = await enqueueJob(
+          "siloms",
+          "validate_pdf",
+          "read_only",
+          {
+            storage_path: it.storagePath,
+            filename: it.file.name,
+            doc_id: inst.docId || undefined,
+            pag: inst.pag || undefined,
+            nes: inst.nes || [],
+            contrato: inst.contrato || undefined,
+          },
+          { background: true, silentToast: true }
+        );
+        if (job && job.id) {
+          validateJobMap[job.id] = { instanceId, itemUid };
+        } else {
+          it.validating = false;
+        }
+      } catch (err) {
+        it.validating = false;
+        inst.error = String(err.message || err);
+      }
+      rerenderUploader(instanceId);
+    },
+    async submitSingleUpload(instanceId, itemUid) {
+      const inst = uploaderInstances[instanceId];
+      if (!inst || !cs.authorized || inst.busy) return;
+      const it = inst.items.find((x) => x.uid === itemUid);
+      if (!it) return;
+      if (it.divergencias.length && !it.ignorarDivergencia) {
+        toast("Revise o alerta vermelho de divergência ou marque a ciência antes de prosseguir.");
+        return;
+      }
+      inst.busy = true;
+      inst.error = "";
+      rerenderUploader(instanceId);
+      try {
+        if (!it.storagePath) {
+          it.storagePath = await uploadFileToCockpitBucket(it.file);
+        }
+        const canSign = isOwnerSignatureAllowed();
+        const assinadoFinal = canSign && it.assinado === "S" ? "S" : "N";
+        const profEmail = host().state?.session?.user?.email || "";
+        await enqueueJob(
+          "siloms",
+          "upload",
+          "dry_run",
+          {
+            doc_id: inst.docId,
+            storage_path: it.storagePath,
+            filename: it.file.name,
+            nome: (it.nome || it.file.name).trim(),
+            sigilo: it.sigilo || "OSTENSIVO",
+            conferencia: it.conferencia || "ORIGINAL",
+            data: (it.data || todayBR()).trim(),
+            tipo: String(it.tipo || "0"),
+            assunto: (it.assunto || it.nome || it.file.name).trim(),
+            assinado: assinadoFinal,
+            usuario_solicitante: profEmail,
+            pag: inst.pag || undefined,
+            nes: inst.nes || [],
+            contrato: inst.contrato || undefined,
+            ignorar_divergencia: !!it.ignorarDivergencia,
+            headless: cs.form.headless,
+          },
+          {
+            toastTitle: `Prévia de upload enviada · Doc ${inst.docId}`,
+            toastDetail: "Confirme na Cabine assim que a conferência concluir.",
+          }
+        );
+      } catch (err) {
+        inst.error = String(err.message || err);
+      } finally {
+        inst.busy = false;
+        rerenderUploader(instanceId);
+      }
+    },
+    async prepareMultiFilesForStorage(instanceId) {
+      const inst = uploaderInstances[instanceId];
+      if (!inst) return [];
+      const canSign = isOwnerSignatureAllowed();
+      const out = [];
+      for (const it of inst.items) {
+        if (it.divergencias.length && !it.ignorarDivergencia) {
+          throw new Error(`O PDF "${it.file.name}" possui divergência documental não confirmada.`);
+        }
+        if (!it.storagePath) {
+          it.storagePath = await uploadFileToCockpitBucket(it.file);
+        }
+        out.push({
+          storage_path: it.storagePath,
+          filename: it.file.name,
+          nome: (it.nome || it.file.name).trim(),
+          sigilo: it.sigilo || "OSTENSIVO",
+          conferencia: it.conferencia || "ORIGINAL",
+          data: (it.data || todayBR()).trim(),
+          tipo: String(it.tipo || "0"),
+          assunto: (it.assunto || it.nome || it.file.name).trim(),
+          assinado: canSign && it.assinado === "S" ? "S" : "N",
+          nes: inst.nes || [],
+          contrato: inst.contrato || undefined,
+        });
+      }
+      return out;
+    },
+  };
+
+  // ============================================================================
+  // MISSÃO 10B.3 — PAINEL DE ANEXOS NO HUB (Baixar PDF, Reordenar ↑/↓, Excluir, Upload)
+  // ============================================================================
+  const docsPanelState = {};
+  const downloadJobToDoc = {};
+
+  function extractNesFromProcess(p) {
+    const txt = `${p?.nome || ""} ${p?.despachoTexto || ""}`;
+    return Array.from(new Set((txt.match(/\b20\d{2}NE\d{4,6}\b/gi) || []).map((x) => x.toUpperCase())));
+  }
+
+  function findKnownDocsFromJobs(docId) {
+    const idStr = String(docId || "");
+    if (!idStr) return [];
+    for (const j of (cs.jobs || [])) {
+      const pools = [
+        ...(Array.isArray(j.preview_items) ? j.preview_items : []),
+        ...(Array.isArray(j.preview_summary?.pendencias_acao) ? j.preview_summary.pendencias_acao : []),
+        ...(Array.isArray(j.preview_summary?.alertas) ? j.preview_summary.alertas : []),
+      ];
+      for (const rec of pools) {
+        if (!rec || String(rec.doc_id || rec.nr_documento || "") !== idStr) continue;
+        if (Array.isArray(rec.documentos) && rec.documentos.length) {
+          return rec.documentos.map((d, idx) => ({
+            seq: d.seq || String(idx + 1).padStart(4, "0"),
+            documento: d.documento || d.nome || `Documento ${idx + 1}`,
+            assunto: d.assunto || "",
+            inserido_em: d.inserido_em || "",
+            inserido_por: d.inserido_por || "",
+            nuxeo_href: d.nuxeo_href || "",
+            nuxeo_id: d.nuxeo_id || "",
+          }));
+        }
+        if (Array.isArray(rec.documentos_nomes) && rec.documentos_nomes.length) {
+          return rec.documentos_nomes.map((nm, idx) => ({
+            seq: String(idx + 1).padStart(4, "0"),
+            documento: String(nm),
+            assunto: "",
+            inserido_em: "",
+            inserido_por: "",
+            nuxeo_href: "",
+            nuxeo_id: "",
+          }));
+        }
+      }
+    }
+    return [];
+  }
+
+  function ensureDocsPanelState(p) {
+    const docId = String(p?.doc || p?.doc_id || "");
+    const baseDocs = (Array.isArray(p?.documentos) && p.documentos.length)
+      ? p.documentos.map((d, idx) => (typeof d === "string"
+        ? { seq: String(idx + 1).padStart(4, "0"), documento: d, assunto: "", nuxeo_href: "", nuxeo_id: "" }
+        : {
+            seq: d.seq || String(idx + 1).padStart(4, "0"),
+            documento: d.documento || d.nome || `Documento ${idx + 1}`,
+            assunto: d.assunto || "",
+            inserido_em: d.inserido_em || "",
+            inserido_por: d.inserido_por || "",
+            nuxeo_href: d.nuxeo_href || d.href || "",
+            nuxeo_id: d.nuxeo_id || "",
+          }))
+      : findKnownDocsFromJobs(docId);
+
+    if (!docsPanelState[docId]) {
+      docsPanelState[docId] = {
+        proc: p,
+        docs: baseDocs,
+        orderDirty: false,
+        showUploader: false,
+        downloadingKey: "",
+        readyDownload: null,
+      };
+    } else {
+      docsPanelState[docId].proc = p;
+      if (!docsPanelState[docId].orderDirty && !docsPanelState[docId].docs.length && baseDocs.length) {
+        docsPanelState[docId].docs = baseDocs;
+      }
+    }
+    return docsPanelState[docId];
+  }
+
+  function rerenderDocsPanel(docId) {
+    const el = document.getElementById(`hub-docs-panel-${docId}`);
+    const st = docsPanelState[String(docId)];
+    if (el && st) el.outerHTML = renderDocsPanelHtml(st.proc);
+  }
+
+  function handleDownloadCompleted(job, url) {
+    const docId = downloadJobToDoc[job.id] || String(job.params?.doc_id || "");
+    delete downloadJobToDoc[job.id];
+    const filename = job.preview_summary?.filename || job.result_summary?.filename || `doc_${docId}.pdf`;
+    if (docsPanelState[docId]) {
+      docsPanelState[docId].downloadingKey = "";
+      docsPanelState[docId].readyDownload = { url, filename, at: Date.now() };
+      rerenderDocsPanel(docId);
+    }
+    try { window.open(url, "_blank", "noopener,noreferrer"); } catch {}
+    pushToast({
+      group: `dl_ready_${docId}`,
+      level: "ok",
+      title: `PDF pronto: ${filename}`,
+      detail: "Link assinado válido por 5 minutos.",
+      actionLabel: "Abrir PDF",
+      onAction: () => window.open(url, "_blank", "noopener,noreferrer"),
+      ttl: 12000,
+    });
+  }
+
+  function handleMutationCompleted(job) {
+    const docId = String(job.params?.doc_id || "");
+    const st = docsPanelState[docId];
+    if (!st) return;
+    if (job.action === "upload") {
+      const res = job.result_summary || {};
+      const item = (job.result_items && job.result_items[0]) || {};
+      const novo = {
+        seq: res.seq || item.seq || String(st.docs.length + 1).padStart(4, "0"),
+        documento: item.documento || res.metadados_finais?.nome || job.params?.nome || "Novo anexo",
+        assunto: res.metadados_finais?.assunto || job.params?.assunto || "",
+        inserido_em: todayBR(),
+        inserido_por: res.usuario_sessao_siloms || "",
+        nuxeo_href: res.nuxeo_href || item.nuxeo_href || "",
+        nuxeo_id: res.nuxeo_id || item.nuxeo_id || "",
+      };
+      if (!st.docs.some((d) => novo.nuxeo_id && d.nuxeo_id === novo.nuxeo_id)) {
+        st.docs.push(novo);
+      }
+      window.SCONT_DOC_UPLOADER?.reset(`hub-doc-${docId}`);
+      rerenderDocsPanel(docId);
+    } else if (job.action === "delete_doc") {
+      const seqDel = String(job.params?.seq || "");
+      const nidDel = String(job.params?.nuxeo_id || "");
+      st.docs = st.docs.filter((d) => !((nidDel && d.nuxeo_id === nidDel) || (seqDel && d.seq === seqDel)));
+      rerenderDocsPanel(docId);
+    } else if (job.action === "reorder_docs") {
+      st.orderDirty = false;
+      rerenderDocsPanel(docId);
+    }
+  }
+
+  function renderDocsPanelHtml(p) {
+    const docId = String(p?.doc || p?.doc_id || "");
+    if (!docId) return "";
+    const st = ensureDocsPanelState(p);
+    const nes = extractNesFromProcess(p);
+    const uploaderHtml = st.showUploader
+      ? window.SCONT_DOC_UPLOADER.mount(`hub-doc-${docId}`, {
+          mode: "single",
+          docId,
+          pag: p.pag || "",
+          nes,
+          contrato: "",
+        })
+      : "";
+
+    return `
+      <div class="sheet-card hub-docs-card" id="hub-docs-panel-${esc(docId)}">
+        <div class="sheet-section-label">
+          <span>Anexos do Subprocesso (${st.docs.length})</span>
+          <button type="button" class="mini-copy-link" onclick="window.SCONT_DOCS_PANEL.toggleUploader('${esc(docId)}')">
+            ${st.showUploader ? "Ocultar upload" : "+ Anexar PDF"}
+          </button>
+        </div>
+
+        ${st.readyDownload ? `
+          <div class="hub-docs-dl-ready">
+            <span><strong>${esc(st.readyDownload.filename)}</strong> pronto (link 5 min)</span>
+            <a class="ck-btn primary" style="height:26px;font-size:11.5px;text-decoration:none;" href="${esc(st.readyDownload.url)}" target="_blank" rel="noopener noreferrer">Abrir PDF ↗</a>
+          </div>` : ""}
+
+        ${st.docs.length ? `
+          <div class="hub-docs-list">
+            ${st.docs.map((d, i) => {
+              const dlKey = `${d.seq}:${d.nuxeo_id || d.documento}`;
+              const isDl = st.downloadingKey === dlKey;
+              return `
+                <div class="hub-doc-row">
+                  <div class="hub-doc-lead">
+                    <span class="hub-doc-idx tabular">${i + 1}</span>
+                    <div class="hub-doc-info">
+                      <div class="hub-doc-title" title="${esc(d.documento)}">${esc(d.documento)}</div>
+                      <div class="hub-doc-sub">${esc([d.assunto, d.inserido_em, d.inserido_por].filter(Boolean).join(" · ") || `Seq ${d.seq}`)}</div>
+                    </div>
+                  </div>
+                  <div class="hub-doc-actions">
+                    <button type="button" class="hub-doc-icon-btn dl" ${isDl || !cs.authorized ? "disabled" : ""} title="Baixar PDF autenticado do SILOMS" onclick="window.SCONT_DOCS_PANEL.downloadDoc('${esc(docId)}', ${i})">
+                      ${isDl ? "Baixando…" : "Baixar PDF"}
+                    </button>
+                    ${cs.authorized && st.docs.length > 1 ? `
+                      <button type="button" class="hub-doc-icon-btn" ${i === 0 ? "disabled" : ""} title="Mover para cima" aria-label="Mover para cima" onclick="window.SCONT_DOCS_PANEL.moveDoc('${esc(docId)}', ${i}, -1)">↑</button>
+                      <button type="button" class="hub-doc-icon-btn" ${i === st.docs.length - 1 ? "disabled" : ""} title="Mover para baixo" aria-label="Mover para baixo" onclick="window.SCONT_DOCS_PANEL.moveDoc('${esc(docId)}', ${i}, 1)">↓</button>
+                    ` : ""}
+                    ${cs.authorized ? `
+                      <button type="button" class="hub-doc-icon-btn del" title="Excluir documento no SILOMS" aria-label="Excluir documento" onclick="window.SCONT_DOCS_PANEL.deleteDoc('${esc(docId)}', ${i})">Excluir</button>
+                    ` : ""}
+                  </div>
+                </div>`;
+            }).join("")}
+          </div>
+          ${st.orderDirty ? `
+            <div class="hub-docs-order-bar">
+              <span>Ordem dos anexos alterada localmente.</span>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="ck-btn quiet" style="height:26px;font-size:11.5px;" onclick="window.SCONT_DOCS_PANEL.cancelOrder('${esc(docId)}')">Cancelar</button>
+                <button type="button" class="ck-btn primary" style="height:26px;font-size:11.5px;" onclick="window.SCONT_DOCS_PANEL.saveOrder('${esc(docId)}')">Salvar ordem no SILOMS</button>
+              </div>
+            </div>` : ""}
+        ` : `
+          <div style="font-size:12px;color:var(--text-meta);line-height:1.42;">
+            Nenhum anexo listado em cache para este subprocesso. Você pode anexar um novo PDF ou baixar direto pelo número de ordem:
+          </div>
+          ${cs.authorized ? `
+            <div class="hub-docs-quick-dl">
+              <input type="text" id="hub-quick-seq-${esc(docId)}" class="ck-input tabular" style="height:30px;font-size:12px;width:96px;" placeholder="Seq (0001)" value="0001" />
+              <button type="button" class="ck-btn" style="height:30px;font-size:12px;" onclick="window.SCONT_DOCS_PANEL.quickDownloadBySeq('${esc(docId)}')">Baixar PDF</button>
+            </div>` : ""}
+        `}
+
+        ${st.showUploader ? `<div style="margin-top:4px;">${uploaderHtml}</div>` : ""}
+      </div>
+    `;
+  }
+
+  window.SCONT_DOCS_PANEL = {
+    renderCard: renderDocsPanelHtml,
+    toggleUploader(docId) {
+      const st = docsPanelState[String(docId)];
+      if (!st) return;
+      st.showUploader = !st.showUploader;
+      rerenderDocsPanel(docId);
+    },
+    async downloadDoc(docId, idx) {
+      const st = docsPanelState[String(docId)];
+      if (!st || !cs.authorized) return toast("Download direto requer a estação autorizada online.");
+      const d = st.docs[idx];
+      if (!d) return;
+      st.downloadingKey = `${d.seq}:${d.nuxeo_id || d.documento}`;
+      rerenderDocsPanel(docId);
+      const job = await enqueueJob(
+        "siloms",
+        "download",
+        "read_only",
+        {
+          doc_id: String(docId),
+          nuxeo_href: d.nuxeo_href || undefined,
+          seq: d.seq || undefined,
+          doc_nome: d.documento || undefined,
+          headless: cs.form.headless,
+        },
+        {
+          background: true,
+          toastTitle: `Baixando ${d.documento}…`,
+          toastDetail: "O PDF abrirá automaticamente via link seguro (5 min).",
+        }
+      );
+      if (job && job.id) {
+        downloadJobToDoc[job.id] = String(docId);
+      } else {
+        st.downloadingKey = "";
+        rerenderDocsPanel(docId);
+      }
+    },
+    async quickDownloadBySeq(docId) {
+      if (!cs.authorized) return toast("Download direto requer a estação autorizada online.");
+      const seqVal = (document.getElementById(`hub-quick-seq-${docId}`)?.value || "0001").trim();
+      const job = await enqueueJob(
+        "siloms",
+        "download",
+        "read_only",
+        { doc_id: String(docId), seq: seqVal, headless: cs.form.headless },
+        {
+          background: true,
+          toastTitle: `Baixando anexo ${seqVal}…`,
+          toastDetail: "O PDF abrirá automaticamente via link seguro (5 min).",
+        }
+      );
+      if (job && job.id) downloadJobToDoc[job.id] = String(docId);
+    },
+    moveDoc(docId, idx, delta) {
+      const st = docsPanelState[String(docId)];
+      if (!st) return;
+      const next = idx + delta;
+      if (next < 0 || next >= st.docs.length) return;
+      const tmp = st.docs[idx];
+      st.docs[idx] = st.docs[next];
+      st.docs[next] = tmp;
+      st.orderDirty = true;
+      rerenderDocsPanel(docId);
+    },
+    cancelOrder(docId) {
+      const st = docsPanelState[String(docId)];
+      if (!st) return;
+      delete docsPanelState[String(docId)];
+      if (host().renderAll && document.getElementById(`hub-docs-panel-${docId}`)) {
+        document.getElementById(`hub-docs-panel-${docId}`).outerHTML = renderDocsPanelHtml(st.proc);
+      }
+    },
+    async saveOrder(docId) {
+      const st = docsPanelState[String(docId)];
+      if (!st || !cs.authorized) return;
+      const order = st.docs.map((d) => d.documento || d.seq);
+      await enqueueJob(
+        "siloms",
+        "reorder_docs",
+        "dry_run",
+        { doc_id: String(docId), order, headless: cs.form.headless },
+        {
+          toastTitle: `Prévia de reordenação enviada · Doc ${docId}`,
+          toastDetail: "Confirme na Cabine para gravar a nova ordem no SILOMS.",
+        }
+      );
+    },
+    async deleteDoc(docId, idx) {
+      const st = docsPanelState[String(docId)];
+      if (!st || !cs.authorized) return;
+      const d = st.docs[idx];
+      if (!d) return;
+      const ok = window.confirm(
+        `Confirma preparar a EXCLUSÃO do documento "${d.documento}" (Seq ${d.seq}) do subprocesso ${docId} no SILOMS?\n\nSerá gerada uma prévia antes da exclusão definitiva.`
+      );
+      if (!ok) return;
+      await enqueueJob(
+        "siloms",
+        "delete_doc",
+        "dry_run",
+        {
+          doc_id: String(docId),
+          seq: d.seq || undefined,
+          nuxeo_id: d.nuxeo_id || undefined,
+          doc_nome: d.documento || undefined,
+          headless: cs.form.headless,
+        },
+        {
+          toastTitle: `Prévia de exclusão enviada · Doc ${docId}`,
+          toastDetail: "Confirme na Cabine para concluir a exclusão no SILOMS.",
+        }
+      );
+    },
+  };
+
+  // ============================================================================
+  // MISSÃO 10B.4 — MODAL "+ NOVO SUBPROCESSO" NO HUB (aqs01093w?0,694,,INS,,)
+  // ============================================================================
+  const newSubState = {
+    pag: "",
+    nome: "",
+    tipo: "1",
+    assunto: "",
+    fluxo: "",
+    busy: false,
+    error: "",
+  };
+
+  function getKnownPagsForDatalist() {
+    const procs = host().state?.processes || [];
+    return Array.from(new Set(procs.map((p) => String(p.pag || "").trim()).filter(Boolean))).slice(0, 60);
+  }
+
+  function renderNewSubprocessSheet() {
+    const pags = getKnownPagsForDatalist();
+    const uploaderHtml = window.SCONT_DOC_UPLOADER.mount("new-subproc", {
+      mode: "multi",
+      docId: "NOVO_SUBPROCESSO",
+      pag: newSubState.pag,
+      nes: [],
+      contrato: "",
+    });
+    return `
+      <div class="ck-modal-split">
+        <div class="ck-modal-col">
+          <div class="ck-as-card" style="display:flex;flex-direction:column;gap:10px;">
+            <div style="font-size:12.5px;font-weight:700;color:var(--text-title);">Dados do novo subprocesso (SILOMS)</div>
+            <div class="ck-field">
+              <label class="ck-label" for="ns-pag">Número do PAG *</label>
+              <input id="ns-pag" type="text" list="ns-pag-list" class="ck-input tabular" placeholder="Ex.: 67273.005891/2025-18" value="${esc(newSubState.pag)}" />
+              <datalist id="ns-pag-list">
+                ${pags.map((pg) => `<option value="${esc(pg)}"></option>`).join("")}
+              </datalist>
+            </div>
+            <div class="ck-field">
+              <label class="ck-label" for="ns-nome">Nome do subprocesso *</label>
+              <input id="ns-nome" type="text" class="ck-input" maxlength="80" placeholder="Ex.: Conferência de Empenho 2026NE001510" value="${esc(newSubState.nome)}" />
+            </div>
+            <div class="ck-field">
+              <label class="ck-label" for="ns-tipo">Tipo *</label>
+              <select id="ns-tipo" class="ck-input">
+                <option value="1" ${newSubState.tipo === "1" ? "selected" : ""}>1 — Documentos Iniciais</option>
+                <option value="C" ${newSubState.tipo === "C" ? "selected" : ""}>C — Termo Aditivo / Apostilamento</option>
+                <option value="D" ${newSubState.tipo === "D" ? "selected" : ""}>D — Assinatura de Contrato</option>
+                <option value="E" ${newSubState.tipo === "E" ? "selected" : ""}>E — Garantia</option>
+                <option value="F" ${newSubState.tipo === "F" ? "selected" : ""}>F — Sanção</option>
+                <option value="6" ${newSubState.tipo === "6" ? "selected" : ""}>6 — Outros</option>
+              </select>
+            </div>
+            <div class="ck-field">
+              <label class="ck-label" for="ns-assunto">Assunto *</label>
+              <textarea id="ns-assunto" class="ck-textarea" style="min-height:84px;" placeholder="Descreva o objeto e a finalidade do subprocesso...">${esc(newSubState.assunto)}</textarea>
+            </div>
+            <div class="ck-field">
+              <label class="ck-label" for="ns-fluxo">Fluxo a associar (opcional)</label>
+              <input id="ns-fluxo" type="text" list="ns-fluxo-list" class="ck-input" placeholder="Ex.: Conferência de Empenho (ou ID do fluxo)" value="${esc(newSubState.fluxo)}" />
+              <datalist id="ns-fluxo-list">
+                <option value="Conferência de Empenho"></option>
+                <option value="Contratos - Termo Aditivo"></option>
+                <option value="Contratos - Apostilamento"></option>
+                <option value="Contratos - Garantia"></option>
+                <option value="Contratos - Sanção"></option>
+              </datalist>
+            </div>
+          </div>
+          ${newSubState.error ? `<div class="ck-as-alert error"><div class="ck-as-alert-desc">${esc(newSubState.error)}</div></div>` : ""}
+        </div>
+
+        <div class="ck-modal-col">
+          <div class="ck-as-card" style="display:flex;flex-direction:column;gap:8px;">
+            <div style="font-size:12.5px;font-weight:700;color:var(--text-title);">Documentos iniciais (PDF ≤ 15 MB)</div>
+            <div style="font-size:11.5px;color:var(--text-meta);">Arraste os PDFs iniciais para validar contra o PAG acima e anexar automaticamente após criar o subprocesso.</div>
+            ${uploaderHtml}
+          </div>
+        </div>
+      </div>
+
+      <div class="ck-sheet-footer">
+        <div class="ck-as-route-line">
+          Fluxo seguro: gera prévia (<code>dry_run</code>) com validação dos PDFs antes de criar o subprocesso no SILOMS.
+        </div>
+        <div class="ck-as-actions">
+          <button type="button" class="ck-btn primary" id="ns-submit-btn" style="flex:1;justify-content:center;" ${newSubState.busy ? "disabled" : ""}>
+            ${newSubState.busy ? "Enviando prévia…" : "Preparar criação no SILOMS"}
+          </button>
+          <button type="button" class="ck-btn quiet" id="ns-cancel-btn">Cancelar</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindNewSubprocessSheet(bodyEl) {
+    const syncField = (id, key) => {
+      const el = bodyEl.querySelector(id);
+      if (!el) return;
+      el.oninput = () => {
+        newSubState[key] = el.value;
+        if (key === "pag") {
+          const inst = window.SCONT_DOC_UPLOADER.getInstance("new-subproc");
+          if (inst) inst.pag = el.value.trim();
+        }
+      };
+      if (el.tagName === "SELECT") el.onchange = el.oninput;
+    };
+    syncField("#ns-pag", "pag");
+    syncField("#ns-nome", "nome");
+    syncField("#ns-tipo", "tipo");
+    syncField("#ns-assunto", "assunto");
+    syncField("#ns-fluxo", "fluxo");
+
+    const cancelBtn = bodyEl.querySelector("#ns-cancel-btn");
+    if (cancelBtn) cancelBtn.onclick = () => closeSheet();
+
+    const submitBtn = bodyEl.querySelector("#ns-submit-btn");
+    if (submitBtn) {
+      submitBtn.onclick = async () => {
+        if (!cs.authorized) {
+          toast("Criação remota disponível apenas para a estação autorizada.");
+          return;
+        }
+        const pag = (newSubState.pag || "").trim();
+        const nome = (newSubState.nome || "").trim();
+        const tipo = (newSubState.tipo || "1").trim().toUpperCase();
+        const assunto = (newSubState.assunto || "").trim();
+        const fluxo = (newSubState.fluxo || "").trim();
+        if (!pag || !nome || !assunto) {
+          newSubState.error = "Preencha PAG, Nome e Assunto antes de continuar.";
+          renderSheet();
+          return;
+        }
+        newSubState.busy = true;
+        newSubState.error = "";
+        renderSheet();
+        try {
+          const filesPayload = await window.SCONT_DOC_UPLOADER.prepareMultiFilesForStorage("new-subproc");
+          const inst = window.SCONT_DOC_UPLOADER.getInstance("new-subproc");
+          const ignorarDiv = !!(inst && inst.items.some((x) => x.ignorarDivergencia));
+          const profEmail = host().state?.session?.user?.email || "";
+          await enqueueJob(
+            "siloms",
+            "create_subprocess",
+            "dry_run",
+            {
+              pag,
+              nome,
+              tipo,
+              assunto,
+              fluxo: fluxo || undefined,
+              usuario_solicitante: profEmail,
+              ignorar_divergencia: ignorarDiv,
+              files: filesPayload,
+              headless: cs.form.headless,
+            },
+            {
+              toastTitle: `Prévia de novo subprocesso enviada (${pag})`,
+              toastDetail: "Revise e confirme na Cabine para criar no SILOMS.",
+            }
+          );
+          newSubState.pag = "";
+          newSubState.nome = "";
+          newSubState.assunto = "";
+          newSubState.fluxo = "";
+          window.SCONT_DOC_UPLOADER.reset("new-subproc");
+          closeSheet();
+        } catch (err) {
+          newSubState.error = String(err.message || err);
+          renderSheet();
+        } finally {
+          newSubState.busy = false;
+        }
+      };
+    }
+  }
+
+  window.SCONT_NEW_SUBPROCESS = {
+    open(prefill = {}) {
+      if (!cs.authorized) {
+        toast("Criação de subprocesso disponível para o titular conectado à estação.");
+        return;
+      }
+      if (prefill.pag) newSubState.pag = String(prefill.pag);
+      if (prefill.nome) newSubState.nome = String(prefill.nome);
+      if (prefill.tipo) newSubState.tipo = String(prefill.tipo);
+      if (prefill.assunto) newSubState.assunto = String(prefill.assunto);
+      newSubState.error = "";
+      newSubState.busy = false;
+      openSheet({ type: "new_subprocess" });
     },
   };
 
