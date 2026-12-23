@@ -1,1 +1,11 @@
 .backups/
+
+# Backups locais e dados sensíveis
+*.bak_*
+.env
+*.log
+*sessao*
+*SESSAO*
+cookies*.json
+*.pdf
+.DS_Store
