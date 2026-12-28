@@ -99,6 +99,29 @@
     if (!isOwnerAiAllowed()) return;
     const orig = btnEl ? btnEl.textContent : "";
     if (btnEl) { btnEl.disabled = true; btnEl.textContent = "Analisando mérito…"; }
+    const card = btnEl ? btnEl.closest(".ck-ai-card") : null;
+    let reasonHost = card ? card.querySelector(".ck-ai-reason-slot") : null;
+    if (card && !reasonHost) {
+      reasonHost = document.createElement("div");
+      reasonHost.className = "ck-ai-reason-slot";
+      reasonHost.style.marginTop = "8px";
+      card.appendChild(reasonHost);
+    }
+    const reason = reasonHost && window.ScontMotion
+      ? window.ScontMotion.reasoningMount(reasonHost, {
+          title: "Análise de Mérito · IA",
+          rows: 3,
+          steps: [
+            "Lendo contexto e movimentações do processo",
+            "Verificando pendências e despacho recebido",
+            "Consultando avaliação de mérito (IA)",
+            "Consolidando recomendação e despacho saneador",
+          ],
+          active: 0,
+        })
+      : null;
+    const stepTimer1 = reason ? setTimeout(() => reason.setActive(1), 550) : null;
+    const stepTimer2 = reason ? setTimeout(() => reason.setActive(2), 1400) : null;
     try {
       const { url, headers } = await getAiEndpointAndHeaders();
       const resp = await fetch(url, {
@@ -106,13 +129,19 @@
         headers,
         body: JSON.stringify({ mode: "analisar_merito", context: buildAiContext(al, chosen) }),
       });
+      if (reason) reason.setActive(3);
       const json = await resp.json();
       if (!resp.ok) throw new Error(json.error || `Erro HTTP ${resp.status}`);
+      if (reason) reason.complete("Concluído");
       saveAiMeritCache(al, json);
       renderSheet();
     } catch (err) {
+      if (reason) reason.fail(String(err.message || err));
       toast(`IA: ${err.message || err}`);
       if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+    } finally {
+      clearTimeout(stepTimer1);
+      clearTimeout(stepTimer2);
     }
   }
 
@@ -129,8 +158,30 @@
     taEl.value = "";
     if (cs.sheet) cs.sheet.draftDespacho = "";
 
+    let reasonHost = taEl.parentElement ? taEl.parentElement.querySelector(".ck-ai-stream-reason") : null;
+    if (!reasonHost && taEl.parentElement) {
+      reasonHost = document.createElement("div");
+      reasonHost.className = "ck-ai-stream-reason";
+      reasonHost.style.marginBottom = "8px";
+      taEl.parentElement.insertBefore(reasonHost, taEl);
+    }
+    const reason = reasonHost && window.ScontMotion
+      ? window.ScontMotion.reasoningMount(reasonHost, {
+          title: "Redação Assistida · IA",
+          rows: 3,
+          steps: [
+            "Preparando contexto do subprocesso",
+            "Conectando ao assistente de despacho",
+            "Redigindo minuta em tempo real",
+            "Minuta pronta para revisão",
+          ],
+          active: 0,
+        })
+      : null;
+
     try {
       const { url, headers } = await getAiEndpointAndHeaders();
+      if (reason) reason.setActive(1);
       const resp = await fetch(url, {
         method: "POST",
         headers,
@@ -142,6 +193,7 @@
         try { const j = await resp.json(); if (j.error) msg = j.error; } catch {}
         throw new Error(msg);
       }
+      if (reason) reason.setActive(2);
       const reader = resp.body.getReader();
       const decoder = new TextDecoder("utf-8");
       let buf = "";
@@ -172,7 +224,12 @@
       }
       taEl.value = full.trim();
       if (cs.sheet) cs.sheet.draftDespacho = taEl.value;
+      if (reason) {
+        reason.complete("Concluído");
+        setTimeout(() => { if (reasonHost && reasonHost.isConnected) reasonHost.remove(); }, 1800);
+      }
     } catch (err) {
+      if (reason) reason.fail(err.name === "AbortError" ? "Cancelado" : String(err.message || err));
       if (err.name !== "AbortError") toast(`Streaming IA: ${err.message || err}`);
     } finally {
       if (cs.sheet && cs.sheet.aiAbort === ac) cs.sheet.aiAbort = null;
@@ -257,15 +314,24 @@
   }
 
   function copyText(txt, okMsg) {
+    const triggerEl = document.activeElement;
+    const done = () => {
+      toast(okMsg);
+      if (window.ScontMotion) window.ScontMotion.flashCopied(triggerEl);
+    };
     if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(txt).then(() => toast(okMsg)).catch(() => fallbackCopy(txt, okMsg));
-    } else fallbackCopy(txt, okMsg);
+      navigator.clipboard.writeText(txt).then(done).catch(() => fallbackCopy(txt, okMsg, triggerEl));
+    } else fallbackCopy(txt, okMsg, triggerEl);
   }
-  function fallbackCopy(txt, okMsg) {
+  function fallbackCopy(txt, okMsg, triggerEl) {
     const ta = document.createElement("textarea");
     ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0";
     document.body.appendChild(ta); ta.select();
-    try { document.execCommand("copy"); toast(okMsg); } catch {}
+    try {
+      document.execCommand("copy");
+      toast(okMsg);
+      if (window.ScontMotion) window.ScontMotion.flashCopied(triggerEl);
+    } catch {}
     ta.remove();
   }
 
@@ -2015,8 +2081,15 @@
       const remapToggle = bodyEl.querySelector("#ck-toggle-aci-remap");
       if (remapToggle) {
         remapToggle.onclick = () => {
-          cs.sheet.showAciRemap = !cs.sheet.showAciRemap;
-          renderSheet();
+          const mutate = () => {
+            cs.sheet.showAciRemap = !cs.sheet.showAciRemap;
+            renderSheet();
+          };
+          if (window.ScontMotion && bodyEl.querySelector(".ck-dest-box")) {
+            window.ScontMotion.resize(() => bodyEl.querySelector(".ck-dest-box"), mutate, { fade: ".ck-remap-box" });
+          } else {
+            mutate();
+          }
         };
       }
       const remapSave = bodyEl.querySelector("#ck-aci-remap-save");
@@ -2755,7 +2828,7 @@
                 : isReorder
                   ? `Nova ordem: ${(it.ordem_desejada || []).join(" → ")}`
                   : isNewSub
-                    ? `PAG ${it.pag || "—"} · Tipo ${it.tipo_label || it.tipo || ""} · ${it.total_arquivos || 0} anexo(s)`
+                    ? `PAG ${it.pag || "—"} · Tipo ${it.tipo_label || it.tipo || ""} · Resp. ePAG: ${it.responsavel_epag || "3770023927"}${it.responsavel_epag_nome ? ` (${it.responsavel_epag_nome})` : ""} · ${it.total_arquivos || 0} anexo(s)`
                     : (isDispatch ? `Destino: ${destLabel}` : (it.assunto ? cleanTitle(it.assunto) : "Auditado e pronto para envio"));
             const prevTxt = isUpload
               ? (it.metadados?.assunto || `Titular SILOMS: ${it.usuario_sessao_siloms || "—"}`)
@@ -4853,12 +4926,73 @@
   }
 
   const SIGNER_PRESETS = ["OD", "ACI", "GC", "Fiscal", "Cmt"];
+  const DEFAULT_EPAG_RESPONSAVEL = {
+    codigo: "3770023927",
+    label: "1T Int Dornas",
+  };
+  const EPAG_MEMBER_CODES_KEY = "scont_epag_member_codes_v1";
+
+  function loadSavedEpagCodes() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(EPAG_MEMBER_CODES_KEY) || "{}");
+      return raw && typeof raw === "object" ? raw : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveEpagCodeForMember(memberId, code) {
+    const clean = String(code || "").replace(/\D+/g, "").trim();
+    if (!memberId || !clean) return;
+    try {
+      const map = loadSavedEpagCodes();
+      map[memberId] = clean;
+      localStorage.setItem(EPAG_MEMBER_CODES_KEY, JSON.stringify(map));
+    } catch {}
+  }
+
+  function buildEpagResponsavelOptions() {
+    const saved = loadSavedEpagCodes();
+    const team = Array.isArray(host().state?.team) ? host().state.team : [];
+    const opts = [
+      {
+        id: "default_dornas",
+        label: DEFAULT_EPAG_RESPONSAVEL.label,
+        codigo: DEFAULT_EPAG_RESPONSAVEL.codigo,
+        sub: "Padrão · Chefe da Subseção de Contratos",
+        isDefault: true,
+      },
+    ];
+    team.forEach((m) => {
+      const nameNorm = String(m.name || m.shortName || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
+      if (/\bdornas\b/.test(nameNorm)) return;
+      const savedCode = String(m.codigoPessoaSiloms || m.codigo_pessoa_siloms || saved[m.id] || "").replace(/\D+/g, "");
+      opts.push({
+        id: m.id,
+        label: m.name || m.shortName || "Integrante",
+        codigo: savedCode,
+        sub: savedCode ? `Cód. pessoa: ${savedCode}` : "Selecionar e informar código de pessoa",
+        isDefault: false,
+      });
+    });
+    return opts;
+  }
+
   const newSubState = {
     pag: "",
     nome: "",
     tipo: "1",
     assunto: "",
     fluxo: "",
+    unidadeEpag: "BASM",
+    responsavelEpagId: "default_dornas",
+    responsavelEpagCodigo: DEFAULT_EPAG_RESPONSAVEL.codigo,
+    responsavelEpagLabel: DEFAULT_EPAG_RESPONSAVEL.label,
+    responsavelEpagCustom: false,
+    responsavelEpagOpen: false,
     assinaturas: [], // [{ role: "OD", docs: [1, 2], extra: "" }]
     busy: false,
     error: "",
@@ -4961,6 +5095,58 @@
                 <option value="F" ${newSubState.tipo === "F" ? "selected" : ""}>F — Sanção</option>
                 <option value="6" ${newSubState.tipo === "6" ? "selected" : ""}>6 — Outros</option>
               </select>
+            </div>
+
+            <div class="ck-field">
+              ${(() => {
+                const respOpts = buildEpagResponsavelOptions();
+                const cleanCode = String(newSubState.responsavelEpagCodigo || "").replace(/\D+/g, "");
+                const triggerLabel = newSubState.responsavelEpagCustom
+                  ? (cleanCode ? `Código manual (${cleanCode})` : "Informar código de pessoa")
+                  : `${newSubState.responsavelEpagLabel || DEFAULT_EPAG_RESPONSAVEL.label}`;
+                const needsInput = newSubState.responsavelEpagCustom || !cleanCode || newSubState.responsavelEpagId !== "default_dornas";
+                return `
+                  <div class="ck-ns-label-row">
+                    <label class="ck-label" for="ns-resp-epag-btn">Responsável (Unidade do ePAG) *</label>
+                    <span class="ck-ns-resp-pill tabular" id="ns-resp-epag-pill">${cleanCode ? `Cód. ${esc(cleanCode)}` : "Informe o código"}</span>
+                  </div>
+                  <div class="mo-dd-wrap mo-dd-block" id="ns-resp-epag-dd">
+                    <button type="button" class="mo-dd-trigger" id="ns-resp-epag-btn" aria-haspopup="listbox" aria-expanded="${newSubState.responsavelEpagOpen ? "true" : "false"}">
+                      <span class="mo-dd-trigger-main">
+                        <span class="mo-dd-value">${esc(triggerLabel)}</span>
+                        ${cleanCode === DEFAULT_EPAG_RESPONSAVEL.codigo && !newSubState.responsavelEpagCustom ? `<span class="mo-dd-badge">Padrão</span>` : ""}
+                      </span>
+                      <svg class="mo-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
+                    <div class="mo-dd-menu ${newSubState.responsavelEpagOpen ? "open" : ""}" id="ns-resp-epag-menu" role="listbox" aria-label="Selecionar responsável da Unidade do ePAG">
+                      ${respOpts.map((opt) => {
+                        const isAct = !newSubState.responsavelEpagCustom && newSubState.responsavelEpagId === opt.id;
+                        return `
+                          <button type="button" class="mo-dd-opt ${isAct ? "active" : ""}" role="option" aria-selected="${isAct ? "true" : "false"}" data-epag-resp-id="${esc(opt.id)}" data-epag-resp-code="${esc(opt.codigo)}" data-epag-resp-label="${esc(opt.label)}">
+                            <span class="mo-dd-opt-body">
+                              <span>${esc(opt.label)}</span>
+                              <span class="mo-dd-opt-sub">${esc(opt.sub)}</span>
+                            </span>
+                            ${opt.codigo ? `<span class="mo-dd-opt-cnt tabular">${esc(opt.codigo)}</span>` : `<span class="mo-dd-opt-cnt">Digitar</span>`}
+                          </button>`;
+                      }).join("")}
+                      <div class="mo-dd-sep" role="separator"></div>
+                      <button type="button" class="mo-dd-opt ${newSubState.responsavelEpagCustom ? "active" : ""}" role="option" aria-selected="${newSubState.responsavelEpagCustom ? "true" : "false"}" data-epag-resp-custom="1">
+                        <span class="mo-dd-opt-body">
+                          <span>Outro código de pessoa…</span>
+                          <span class="mo-dd-opt-sub">Informar código SILOMS dinamicamente</span>
+                        </span>
+                        <span class="mo-dd-opt-cnt">Manual</span>
+                      </button>
+                    </div>
+                  </div>
+                  ${needsInput ? `
+                    <div class="ck-ns-resp-custom">
+                      <input id="ns-resp-epag-code" type="text" inputmode="numeric" pattern="[0-9]*" class="ck-input tabular" style="flex:1;min-width:160px;height:34px;" placeholder="Código de pessoa SILOMS (ex.: 3770023927)" value="${esc(newSubState.responsavelEpagCodigo)}" />
+                      <button type="button" class="ck-btn quiet" id="ns-resp-epag-reset" style="height:34px;font-size:11.5px;white-space:nowrap;">Padrão (1T Int Dornas)</button>
+                    </div>` : ""}
+                `;
+              })()}
             </div>
 
             <div class="ck-field">
@@ -5093,6 +5279,82 @@
     syncField("#ns-nome", "nome");
     syncField("#ns-tipo", "tipo");
     syncField("#ns-assunto", "assunto");
+
+    // Dropdown com flipping chevron: Responsável (Unidade do ePAG)
+    const respBtn = bodyEl.querySelector("#ns-resp-epag-btn");
+    const respMenu = bodyEl.querySelector("#ns-resp-epag-menu");
+    if (respBtn && respMenu) {
+      respBtn.onclick = (e) => {
+        e.stopPropagation();
+        const next = !respMenu.classList.contains("open");
+        newSubState.responsavelEpagOpen = next;
+        respBtn.setAttribute("aria-expanded", next ? "true" : "false");
+        if (next) {
+          if (window.ScontMotion && typeof window.ScontMotion.menuOpen === "function") {
+            window.ScontMotion.menuOpen(respMenu, respBtn);
+          } else {
+            respMenu.classList.add("open");
+          }
+        } else if (window.ScontMotion && typeof window.ScontMotion.menuClose === "function") {
+          window.ScontMotion.menuClose(respMenu, respBtn);
+        } else {
+          respMenu.classList.remove("open");
+        }
+      };
+    }
+    bodyEl.querySelectorAll("[data-epag-resp-id]").forEach((optBtn) => {
+      optBtn.onclick = () => {
+        const id = optBtn.dataset.epagRespId || "default_dornas";
+        const code = String(optBtn.dataset.epagRespCode || "").replace(/\D+/g, "");
+        const label = optBtn.dataset.epagRespLabel || DEFAULT_EPAG_RESPONSAVEL.label;
+        newSubState.responsavelEpagId = id;
+        newSubState.responsavelEpagLabel = label;
+        newSubState.responsavelEpagCodigo = code;
+        newSubState.responsavelEpagCustom = false;
+        newSubState.responsavelEpagOpen = false;
+        renderSheet();
+        if (!code) {
+          requestAnimationFrame(() => document.querySelector("#ns-resp-epag-code")?.focus());
+        }
+      };
+    });
+    const customOptBtn = bodyEl.querySelector("[data-epag-resp-custom]");
+    if (customOptBtn) {
+      customOptBtn.onclick = () => {
+        newSubState.responsavelEpagId = "custom";
+        newSubState.responsavelEpagLabel = "Outro responsável";
+        newSubState.responsavelEpagCustom = true;
+        newSubState.responsavelEpagOpen = false;
+        if (newSubState.responsavelEpagCodigo === DEFAULT_EPAG_RESPONSAVEL.codigo) {
+          newSubState.responsavelEpagCodigo = "";
+        }
+        renderSheet();
+        requestAnimationFrame(() => document.querySelector("#ns-resp-epag-code")?.focus());
+      };
+    }
+    const respCodeInp = bodyEl.querySelector("#ns-resp-epag-code");
+    if (respCodeInp) {
+      respCodeInp.oninput = () => {
+        const clean = String(respCodeInp.value || "").replace(/\D+/g, "");
+        newSubState.responsavelEpagCodigo = clean;
+        const pill = bodyEl.querySelector("#ns-resp-epag-pill");
+        if (pill) pill.textContent = clean ? `Cód. ${clean}` : "Informe o código";
+        if (newSubState.responsavelEpagId && newSubState.responsavelEpagId !== "default_dornas" && newSubState.responsavelEpagId !== "custom" && clean.length >= 4) {
+          saveEpagCodeForMember(newSubState.responsavelEpagId, clean);
+        }
+      };
+    }
+    const respResetBtn = bodyEl.querySelector("#ns-resp-epag-reset");
+    if (respResetBtn) {
+      respResetBtn.onclick = () => {
+        newSubState.responsavelEpagId = "default_dornas";
+        newSubState.responsavelEpagLabel = DEFAULT_EPAG_RESPONSAVEL.label;
+        newSubState.responsavelEpagCodigo = DEFAULT_EPAG_RESPONSAVEL.codigo;
+        newSubState.responsavelEpagCustom = false;
+        newSubState.responsavelEpagOpen = false;
+        renderSheet();
+      };
+    }
 
     // Assinaturas
     bodyEl.querySelectorAll("[data-sig-toggle]").forEach((btn) => {
@@ -5232,8 +5494,15 @@
         const tipo = (newSubState.tipo || "1").trim().toUpperCase();
         const assunto = (newSubState.assunto || "").trim();
         const fluxo = (newSubState.fluxo || "").trim();
+        const responsavelEpag = String(newSubState.responsavelEpagCodigo || "").replace(/\D+/g, "").trim();
+        const responsavelEpagNome = String(newSubState.responsavelEpagLabel || "").trim();
         if (!pag || !nome || !assunto) {
           newSubState.error = "Preencha PAG, Nome e Assunto antes de continuar.";
+          renderSheet();
+          return;
+        }
+        if (!responsavelEpag) {
+          newSubState.error = "Informe o código de pessoa do Responsável (Unidade do ePAG) — padrão 3770023927 (1T Int Dornas).";
           renderSheet();
           return;
         }
@@ -5265,6 +5534,9 @@
               nome,
               tipo,
               assunto,
+              unidade_epag: newSubState.unidadeEpag || "BASM",
+              responsavel_epag: responsavelEpag,
+              responsavel_epag_nome: responsavelEpagNome || undefined,
               fluxo: fluxo || undefined,
               usuario_solicitante: profEmail,
               ignorar_divergencia: ignorarDiv,
@@ -5280,6 +5552,11 @@
           newSubState.nome = "";
           newSubState.assunto = "";
           newSubState.fluxo = "";
+          newSubState.responsavelEpagId = "default_dornas";
+          newSubState.responsavelEpagCodigo = DEFAULT_EPAG_RESPONSAVEL.codigo;
+          newSubState.responsavelEpagLabel = DEFAULT_EPAG_RESPONSAVEL.label;
+          newSubState.responsavelEpagCustom = false;
+          newSubState.responsavelEpagOpen = false;
           newSubState.assinaturas = [];
           flowsState.pickerOpen = false;
           window.SCONT_DOC_UPLOADER.reset("new-subproc");
@@ -5295,6 +5572,7 @@
   }
 
   window.SCONT_NEW_SUBPROCESS = {
+    DEFAULT_EPAG_RESPONSAVEL,
     open(prefill = {}) {
       if (!cs.authorized) {
         toast("Criação de subprocesso disponível para o titular conectado à estação.");
@@ -5304,10 +5582,44 @@
       if (prefill.nome) newSubState.nome = String(prefill.nome);
       if (prefill.tipo) newSubState.tipo = String(prefill.tipo);
       if (prefill.assunto) newSubState.assunto = String(prefill.assunto);
+      if (prefill.responsavel_epag) {
+        const clean = String(prefill.responsavel_epag).replace(/\D+/g, "");
+        newSubState.responsavelEpagCodigo = clean || DEFAULT_EPAG_RESPONSAVEL.codigo;
+        newSubState.responsavelEpagLabel = prefill.responsavel_epag_nome || (clean === DEFAULT_EPAG_RESPONSAVEL.codigo ? DEFAULT_EPAG_RESPONSAVEL.label : "Outro responsável");
+        newSubState.responsavelEpagCustom = clean !== DEFAULT_EPAG_RESPONSAVEL.codigo && !prefill.responsavel_epag_id;
+        newSubState.responsavelEpagId = prefill.responsavel_epag_id || (clean === DEFAULT_EPAG_RESPONSAVEL.codigo ? "default_dornas" : "custom");
+      } else if (!newSubState.responsavelEpagCodigo) {
+        newSubState.responsavelEpagId = "default_dornas";
+        newSubState.responsavelEpagCodigo = DEFAULT_EPAG_RESPONSAVEL.codigo;
+        newSubState.responsavelEpagLabel = DEFAULT_EPAG_RESPONSAVEL.label;
+        newSubState.responsavelEpagCustom = false;
+      }
+      newSubState.responsavelEpagOpen = false;
       newSubState.error = "";
       newSubState.busy = false;
       loadFlowsCatalog(false);
       openSheet({ type: "new_subprocess" });
+    },
+    getState() {
+      return {
+        pag: newSubState.pag,
+        nome: newSubState.nome,
+        tipo: newSubState.tipo,
+        assunto: newSubState.assunto,
+        fluxo: newSubState.fluxo,
+        unidade_epag: newSubState.unidadeEpag || "BASM",
+        responsavel_epag: newSubState.responsavelEpagCodigo,
+        responsavel_epag_nome: newSubState.responsavelEpagLabel,
+        responsavel_epag_custom: newSubState.responsavelEpagCustom,
+      };
+    },
+    setResponsavelEpag(codigo, label = "", opts = {}) {
+      const clean = String(codigo || "").replace(/\D+/g, "").trim();
+      newSubState.responsavelEpagCodigo = clean;
+      newSubState.responsavelEpagLabel = label || (clean === DEFAULT_EPAG_RESPONSAVEL.codigo ? DEFAULT_EPAG_RESPONSAVEL.label : "Outro responsável");
+      newSubState.responsavelEpagId = opts.id || (clean === DEFAULT_EPAG_RESPONSAVEL.codigo ? "default_dornas" : "custom");
+      newSubState.responsavelEpagCustom = opts.custom !== undefined ? Boolean(opts.custom) : (newSubState.responsavelEpagId === "custom");
+      return this.getState();
     },
   };
 
@@ -5663,13 +5975,20 @@
     const alertCount = running.length + failedRecent.length + (dilSum.radarCount > 0 ? 1 : 0);
     btn.classList.toggle("is-running", running.length > 0);
     btn.classList.toggle("has-error", running.length === 0 && failedRecent.length > 0);
-    if (alertCount > 0) {
-      badge.textContent = running.length > 0 ? `${running.length}` : String(Math.min(99, failedRecent.length + dilSum.radarCount));
+    const badgeVal = alertCount > 0
+      ? (running.length > 0 ? `${running.length}` : String(Math.min(99, failedRecent.length + dilSum.radarCount)))
+      : 0;
+    if (window.ScontMotion && typeof window.ScontMotion.setBadge === "function") {
+      window.ScontMotion.setBadge(badge, badgeVal, { bellEl: btn });
+    } else if (alertCount > 0) {
+      badge.textContent = badgeVal;
       badge.style.display = "inline-flex";
-      badge.classList.toggle("running", running.length > 0);
-      badge.classList.toggle("error", running.length === 0 && failedRecent.length > 0);
     } else {
       badge.style.display = "none";
+    }
+    if (alertCount > 0) {
+      badge.classList.toggle("running", running.length > 0);
+      badge.classList.toggle("error", running.length === 0 && failedRecent.length > 0);
     }
 
     if (!notifState.open) {

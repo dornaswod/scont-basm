@@ -22,6 +22,21 @@
     { num: 7, short: "OD (2ª)", label: "7. OD (2ª assinatura)" },
   ];
 
+  // Taxonomia oficial de tipos de contrato levantada em "CONTROLE DE CONTRATOS – CCO" (01_TIPOS_CONTRATOS)
+  const CONTRACT_TYPES_CCO = [
+    "Credenciamento",
+    "Despesa – Continuado – GSAU",
+    "Despesa – Serviço sob demanda",
+    "Despesa – Continuado",
+    "4º/1º GCC",
+    "Despesa – Serviço Público",
+    "Despesa – Serviços de Engenharia",
+    "Receita – Cessão Onerosa",
+    "Despesa – Agricultura familiar",
+    "Obra",
+    "Receita – Cessão Não-onerosa",
+  ];
+
   const hs = {
     loaded: false,
     loading: false,
@@ -29,6 +44,8 @@
     q: "",
     cttView: "lista", // lista | pessoas
     cttFilter: "all", // all | v90 | rsc | pend | sem_meta
+    cttTipo: "all", // all | <CONTRACT_TYPES_CCO> | __sem_tipo__
+    cttTipoOpen: false,
     personQuery: "",
     selectedPerson: "",
     empYear: "", // "" (auto: exercício mais recente) | "2026" | "2027" | "Sem exercício" | "all"
@@ -206,7 +223,9 @@
         sb().from("siloms_lotacao").select("*").order("saldo", { ascending: false }).limit(500),
         sb().from("siloms_hub_snapshots").select("*").limit(25),
       ]);
-      if (!cRes.error && Array.isArray(cRes.data)) hs.contratos = cRes.data;
+      if (!cRes.error && Array.isArray(cRes.data)) {
+        hs.contratos = cRes.data.filter((c) => !isLegacyPlanilhaContrato(c));
+      }
       if (!eRes.error && Array.isArray(eRes.data)) hs.empenhos = eRes.data;
       if (!lRes.error && Array.isArray(lRes.data)) hs.liquidacao = lRes.data;
       if (!ilRes.error && Array.isArray(ilRes.data)) hs.lotacao = ilRes.data;
@@ -327,7 +346,8 @@
     const fiscAdm = String(fd.get("fiscais_administrativos") || "").split(/\n|;/).map((s) => s.trim()).filter(Boolean);
     const fiscTec = String(fd.get("fiscais_tecnicos") || "").split(/\n|;/).map((s) => s.trim()).filter(Boolean);
     const meta = {
-      empresa_planilha: String(fd.get("fornecedor") || "").trim(),
+      empresa_nome: String(fd.get("fornecedor") || "").trim(),
+      tipo_contrato: String(fd.get("tipo_contrato") || "").trim(),
       abreviacao: String(fd.get("abreviacao") || "").trim(),
       lei: String(fd.get("lei") || "14.133").trim(),
       portaria: String(fd.get("portaria") || "").trim(),
@@ -398,11 +418,30 @@
     return "";
   }
 
+  function isLegacyPlanilhaContrato(c) {
+    if (!c) return true;
+    const rawOrig = norm(c?.raw?.origem);
+    const statusNorm = norm(c?.status);
+    if (rawOrig === "siloms" || rawOrig === "hub_manual") return false;
+    if (rawOrig === "planilha_scont" || statusNorm.includes("planilha")) return true;
+    return false;
+  }
+
+  function getContratoTipo(c) {
+    const t = String(c?.meta_gestao?.tipo_contrato || c?.tipo_contrato || "").trim();
+    return t;
+  }
+
   function getEmpresaDisplay(c) {
     const m = c?.meta_gestao || {};
     const forn = String(c?.fornecedor || "").trim();
-    if (m.empresa_planilha) return m.empresa_planilha;
-    if (forn && !/^\d+#?$/.test(forn)) return forn;
+    if (forn && !/^\d+#?$/.test(forn) && !isLikelySilomsCode(forn)) return forn;
+    const rawCff = normSilomsCode(c?.raw?.CD_CFF || c?.raw?.CODEMP || forn);
+    if (rawCff && hs.fornecedoresByCode && hs.fornecedoresByCode.has(rawCff)) {
+      const razao = cleanFornecedorName(hs.fornecedoresByCode.get(rawCff)?.razao_social, rawCff);
+      if (razao) return razao;
+    }
+    if (m.empresa_nome) return m.empresa_nome;
     return m.abreviacao || forn || "Fornecedor não informado";
   }
 
@@ -684,13 +723,24 @@
   }
 
   // ---- 1. ABA CONTRATOS (Visual Executivo Liquid Glass + Comissões + Pessoa + Todos Subprocessos) ----
-  function renderContratosListHTML() {
-    const q = norm(hs.q);
-    const list = hs.contratos.filter((c) => {
-      if (hs.cttFilter === "v90" && !(c.prazo_vigencia_dias != null && c.prazo_vigencia_dias <= 90)) return false;
-      if (hs.cttFilter === "rsc" && !(Number(c.rsc_total_pendentes || 0) > 0)) return false;
-      if (hs.cttFilter === "sem_meta" && (getFiscalTitularDisplay(c) && c.meta_gestao?.portaria)) return false;
-      if (hs.cttFilter === "pend") {
+  function filterContratosList(contratosList = hs.contratos, opts = {}) {
+    const q = norm(opts.q !== undefined ? opts.q : hs.q);
+    const cttFilter = opts.cttFilter !== undefined ? opts.cttFilter : hs.cttFilter;
+    const cttTipo = opts.cttTipo !== undefined ? opts.cttTipo : hs.cttTipo;
+    return (contratosList || []).filter((c) => {
+      if (isLegacyPlanilhaContrato(c)) return false;
+      const tipoCtt = getContratoTipo(c);
+      if (cttTipo && cttTipo !== "all") {
+        if (cttTipo === "__sem_tipo__") {
+          if (tipoCtt) return false;
+        } else if (norm(tipoCtt) !== norm(cttTipo)) {
+          return false;
+        }
+      }
+      if (cttFilter === "v90" && !(c.prazo_vigencia_dias != null && c.prazo_vigencia_dias <= 90)) return false;
+      if (cttFilter === "rsc" && !(Number(c.rsc_total_pendentes || 0) > 0)) return false;
+      if (cttFilter === "sem_meta" && (getFiscalTitularDisplay(c) && c.meta_gestao?.portaria)) return false;
+      if (cttFilter === "pend") {
         const lk = getLinksForContrato(c);
         const nfAtiva = lk.nfs.some((n) => getLiqStageNum(n) < 8);
         if (!lk.empsTram.length && !lk.allProcs.length && !nfAtiva) return false;
@@ -698,11 +748,76 @@
       if (q) {
         const m = c.meta_gestao || {};
         const comTxt = getContratoComissao(c).map((x) => `${x.nome} ${x.guerra} ${x.papel}`).join(" ");
-        const hay = norm(`${c.numero_contrato} ${c.pag} ${getEmpresaDisplay(c)} ${c.objeto} ${c.acao} ${m.abreviacao || ""} ${m.portaria || ""} ${m.lei || ""} ${comTxt}`);
+        const hay = norm(`${c.numero_contrato} ${c.pag} ${getEmpresaDisplay(c)} ${c.objeto} ${c.acao} ${tipoCtt} ${m.abreviacao || ""} ${m.portaria || ""} ${m.lei || ""} ${comTxt}`);
         if (!hay.includes(q)) return false;
       }
       return true;
     });
+  }
+
+  function renderContratoTipoDropdownHTML() {
+    const counts = new Map();
+    let semTipoCount = 0;
+    const extraTypes = [];
+    const ccoNormSet = new Set(CONTRACT_TYPES_CCO.map((t) => norm(t)));
+    hs.contratos.forEach((c) => {
+      const t = getContratoTipo(c);
+      if (!t) {
+        semTipoCount += 1;
+        return;
+      }
+      const key = norm(t);
+      counts.set(key, (counts.get(key) || 0) + 1);
+      if (!ccoNormSet.has(key) && !extraTypes.some((x) => norm(x) === key)) {
+        extraTypes.push(t);
+      }
+    });
+    const orderedTypes = [...CONTRACT_TYPES_CCO, ...extraTypes];
+    const activeLabel = hs.cttTipo === "all"
+      ? "Todos os tipos"
+      : (hs.cttTipo === "__sem_tipo__" ? "Sem classificação" : hs.cttTipo);
+    const activeCnt = hs.cttTipo === "all"
+      ? hs.contratos.length
+      : (hs.cttTipo === "__sem_tipo__" ? semTipoCount : (counts.get(norm(hs.cttTipo)) || 0));
+
+    return `
+      <div class="mo-dd-wrap" id="sh-ctt-tipo-dd">
+        <button type="button" class="mo-dd-trigger" id="sh-ctt-tipo-btn" aria-haspopup="listbox" aria-expanded="${hs.cttTipoOpen ? "true" : "false"}" onclick="window.SCONT_SILOMS_HUB.toggleCttTipoMenu(event)">
+          <span class="mo-dd-trigger-main">
+            <span class="mo-dd-prefix">Tipo de contrato:</span>
+            <span class="mo-dd-value">${esc(activeLabel)}</span>
+            <span class="mo-dd-badge tabular">${activeCnt}</span>
+          </span>
+          <svg class="mo-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="mo-dd-menu ${hs.cttTipoOpen ? "open" : ""}" id="sh-ctt-tipo-menu" role="listbox" aria-label="Filtrar por tipo de contrato">
+          <button type="button" class="mo-dd-opt ${hs.cttTipo === "all" ? "active" : ""}" role="option" aria-selected="${hs.cttTipo === "all" ? "true" : "false"}" onclick="window.SCONT_SILOMS_HUB.setCttTipo('all')">
+            <span>Todos os tipos</span>
+            <span class="mo-dd-opt-cnt tabular">${hs.contratos.length}</span>
+          </button>
+          <div class="mo-dd-sep" role="separator"></div>
+          ${orderedTypes.map((tipo) => {
+            const cnt = counts.get(norm(tipo)) || 0;
+            const isAct = norm(hs.cttTipo) === norm(tipo);
+            return `
+              <button type="button" class="mo-dd-opt ${isAct ? "active" : ""}" role="option" aria-selected="${isAct ? "true" : "false"}" onclick="window.SCONT_SILOMS_HUB.setCttTipo('${esc(tipo)}')">
+                <span>${esc(tipo)}</span>
+                <span class="mo-dd-opt-cnt tabular">${cnt}</span>
+              </button>`;
+          }).join("")}
+          ${semTipoCount > 0 ? `
+            <div class="mo-dd-sep" role="separator"></div>
+            <button type="button" class="mo-dd-opt ${hs.cttTipo === "__sem_tipo__" ? "active" : ""}" role="option" aria-selected="${hs.cttTipo === "__sem_tipo__" ? "true" : "false"}" onclick="window.SCONT_SILOMS_HUB.setCttTipo('__sem_tipo__')">
+              <span>Sem classificação</span>
+              <span class="mo-dd-opt-cnt tabular">${semTipoCount}</span>
+            </button>` : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderContratosListHTML() {
+    const list = filterContratosList();
 
     if (!list.length) return `<div class="glass-card sh-empty">Nenhum contrato encontrado neste filtro.</div>`;
     return `
@@ -713,6 +828,7 @@
             const vigTone = dias == null ? "" : (dias <= 0 ? "err" : (dias <= 90 ? "warn" : "ok"));
             const execPct = Number(c.valor_total) > 0 ? Math.min(100, Math.round((Number(c.valor_liquidado) / Number(c.valor_total)) * 100)) : 0;
             const meta = c.meta_gestao || {};
+            const tipoCtt = getContratoTipo(c);
             const fiscal = getFiscalTitularDisplay(c);
             const empresa = getEmpresaDisplay(c);
             const lk = getLinksForContrato(c);
@@ -726,6 +842,7 @@
                     <div class="sh-ctt-main">
                       <div class="sh-ctt-top">
                         <strong class="sh-ctt-num" data-flip-id="ctt-num-${esc(c.numero_contrato)}">${esc(c.numero_contrato)}</strong>
+                        ${tipoCtt ? `<span class="sh-pill sh-pill-tipo">${esc(tipoCtt)}</span>` : ""}
                         ${meta.abreviacao ? `<span class="sh-pill sh-pill-brand">${esc(meta.abreviacao)}</span>` : ""}
                         ${meta.lei ? `<span class="sh-pill">Lei ${esc(meta.lei)}</span>` : ""}
                         ${dias != null ? `<span class="sh-pill ${vigTone} tabular" data-flip-id="ctt-vig-${esc(c.numero_contrato)}">${dias <= 0 ? `Vencido (${dias}d)` : `${dias}d p/ vencer`}</span>` : ""}
@@ -749,7 +866,7 @@
                         <div class="sh-fin-val tabular">${esc(fmtBRL(c.valor_total))}</div>
                         <div class="sh-fin-sub tabular">Emp. ${esc(fmtBRLCompact(c.valor_empenhado))} · Liq. ${execPct}%</div>
                         <div class="sh-bar"><span style="width:${execPct}%;"></span></div>
-                      ` : `<span class="sh-pill">${esc(c.status || "Planilha da Subseção")}</span>`}
+                      ` : `<span class="sh-pill">${esc(c.status || "SILOMS")}</span>`}
                       <div class="mo-expand-hint"><span class="mo-chevron" data-flip-id="ctt-chev-${esc(c.numero_contrato)}" aria-hidden="true">▾</span></div>
                     </div>
                   </div>
@@ -804,10 +921,11 @@
           ${renderHubSearch(
             "hub-contratos",
             hs.q,
-            "Buscar contrato, PAG, empresa, objeto, portaria, lei ou fiscal...",
+            "Buscar contrato, tipo, PAG, empresa, objeto, portaria, lei ou fiscal...",
             "window.SCONT_SILOMS_HUB.setQuery(this.value,'hub-contratos',false)",
             "window.SCONT_SILOMS_HUB.setQuery(this.value,'hub-contratos',true)"
           )}
+          ${renderContratoTipoDropdownHTML()}
           <button type="button" class="ck-btn" onclick="window.SCONT_SILOMS_HUB.setCttView('pessoas')">Consultar por Fiscal</button>
           <button type="button" class="ck-btn primary" onclick="window.SCONT_SILOMS_HUB.toggleCreateCtt()">+ Cadastrar Contrato</button>
         </div>
@@ -831,6 +949,10 @@
             <input name="pag" class="ck-input" placeholder="PAG (ex.: 67273.001234/2026-00)" />
             <input name="fornecedor" class="ck-input" placeholder="Empresa contratada" />
             <input name="abreviacao" class="ck-input" placeholder="Abreviação (ex.: TELEFONICA)" />
+            <select name="tipo_contrato" class="ck-input">
+              <option value="">Tipo de contrato (CCO)...</option>
+              ${CONTRACT_TYPES_CCO.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join("")}
+            </select>
             <input name="objeto" class="ck-input" style="grid-column:1 / -1;" placeholder="Objeto do contrato" />
             <input name="portaria" class="ck-input" placeholder="Portaria de fiscalização (ex.: 385/EI)" />
             <input name="lei" class="ck-input" placeholder="Lei (14.133 ou 8.666)" value="14.133" />
@@ -970,6 +1092,10 @@
                 <input name="vencimento_mapa" class="ck-input" placeholder="Data Mapa Comparativo" value="${esc(meta.vencimento_mapa || "")}" />
                 <input name="criterio_reajuste" class="ck-input" placeholder="Critério (Proposta / Mapa)" value="${esc(meta.criterio_reajuste || "")}" />
                 <input name="abreviacao" class="ck-input" placeholder="Abreviação empresa" value="${esc(meta.abreviacao || "")}" />
+                <select name="tipo_contrato" class="ck-input" style="grid-column:1 / -1;">
+                  <option value="">Tipo de contrato (CCO)...</option>
+                  ${CONTRACT_TYPES_CCO.map((t) => `<option value="${esc(t)}" ${norm(meta.tipo_contrato) === norm(t) ? "selected" : ""}>${esc(t)}</option>`).join("")}
+                </select>
                 <input name="email_fiscal" class="ck-input" style="grid-column:1 / -1;" placeholder="E-mail institucional do fiscal (ex.: fulano@fab.mil.br)" value="${esc(meta.email_fiscal || "")}" />
                 <textarea name="fiscais_administrativos" class="ck-textarea" style="min-height:54px;" placeholder="Fiscais Administrativos (1 por linha)">${esc(fiscAdmStr)}</textarea>
                 <textarea name="fiscais_tecnicos" class="ck-textarea" style="min-height:54px;" placeholder="Fiscais Técnicos (1 por linha)">${esc(fiscTecStr)}</textarea>
@@ -1157,7 +1283,7 @@
         <div class="glass-card sh-kpi clickable" onclick="window.SCONT_SILOMS_HUB.setDilFilter('historico')">
           <span class="sh-kpi-lbl">Histórico Registrado</span>
           <span class="sh-kpi-val tabular">${historico.length}</span>
-          <span class="sh-kpi-sub">planilha e painel da Subseção</span>
+          <span class="sh-kpi-sub">SILOMS e painel da Subseção</span>
         </div>
         <div class="glass-card sh-kpi">
           <span class="sh-kpi-lbl">Automação E-mail</span>
@@ -2120,8 +2246,57 @@
         updateResultsOnly();
       }
     },
-    setCttView(v) { hs.cttView = v; rerender(); },
-    setCttFilter(f) { hs.cttFilter = f; hs.cttView = "lista"; rerender(); },
+    setCttView(v) { hs.cttView = v; hs.cttTipoOpen = false; rerender(); },
+    setCttFilter(f) { hs.cttFilter = f; hs.cttView = "lista"; hs.cttTipoOpen = false; rerender(); },
+    setCttTipo(t) {
+      hs.cttTipo = t || "all";
+      hs.cttTipoOpen = false;
+      const menu = document.getElementById("sh-ctt-tipo-menu");
+      const btn = document.getElementById("sh-ctt-tipo-btn");
+      if (btn) btn.setAttribute("aria-expanded", "false");
+      if (menu && window.ScontMotion && typeof window.ScontMotion.menuClose === "function") {
+        window.ScontMotion.menuClose(menu, btn);
+      }
+      rerender();
+    },
+    toggleCttTipoMenu(e) {
+      if (e) e.stopPropagation();
+      const menu = document.getElementById("sh-ctt-tipo-menu");
+      const btn = document.getElementById("sh-ctt-tipo-btn");
+      if (!menu || !btn) {
+        hs.cttTipoOpen = !hs.cttTipoOpen;
+        rerender();
+        return;
+      }
+      const next = !menu.classList.contains("open");
+      hs.cttTipoOpen = next;
+      btn.setAttribute("aria-expanded", next ? "true" : "false");
+      if (next) {
+        if (window.ScontMotion && typeof window.ScontMotion.menuOpen === "function") {
+          window.ScontMotion.menuOpen(menu, btn);
+        } else {
+          menu.classList.add("open");
+        }
+      } else if (window.ScontMotion && typeof window.ScontMotion.menuClose === "function") {
+        window.ScontMotion.menuClose(menu, btn);
+      } else {
+        menu.classList.remove("open");
+      }
+    },
+    closeCttTipoMenu() {
+      if (!hs.cttTipoOpen) return;
+      hs.cttTipoOpen = false;
+      const menu = document.getElementById("sh-ctt-tipo-menu");
+      const btn = document.getElementById("sh-ctt-tipo-btn");
+      if (btn) btn.setAttribute("aria-expanded", "false");
+      if (menu) {
+        if (window.ScontMotion && typeof window.ScontMotion.menuClose === "function") {
+          window.ScontMotion.menuClose(menu, btn);
+        } else {
+          menu.classList.remove("open");
+        }
+      }
+    },
     setPersonQuery(v, immediate = false) {
       hs.personQuery = v;
       const isImm = immediate === true || !String(v || "").trim();
@@ -2144,6 +2319,21 @@
     },
     setEmpYear(y) { hs.empYear = y; hs.empYearManual = true; rerender(); },
     setEmpFilter(f) { hs.empFilter = f; rerender(); },
+    _contratosHelpers: {
+      CONTRACT_TYPES_CCO,
+      isLegacyPlanilhaContrato,
+      getContratoTipo,
+      getEmpresaDisplay,
+      filterContratosList,
+      setStateForTest(patch) {
+        if (patch && typeof patch === "object") {
+          Object.assign(hs, patch);
+          rerender();
+        }
+      },
+      renderContratosTab,
+      renderContratosListHTML,
+    },
     _empenhosHelpers: {
       normSilomsCode,
       extractEmpSilomsCode,
@@ -2351,6 +2541,7 @@
         criterio_reajuste: crit || (vp ? "Proposta" : "Mapa Comparativo"),
         data_reajuste: /mapa/i.test(crit) ? (vm || vp) : (vp || vm),
         abreviacao: String(fd.get("abreviacao") || "").trim(),
+        tipo_contrato: String(fd.get("tipo_contrato") || "").trim(),
         email_fiscal: String(fd.get("email_fiscal") || "").trim(),
         fiscais_administrativos: fiscAdm,
         fiscais_tecnicos: fiscTec,
@@ -2437,6 +2628,8 @@
       hs.subtab = "contratos";
       hs.cttView = "lista";
       hs.cttFilter = "all";
+      hs.cttTipo = "all";
+      hs.cttTipoOpen = false;
       hs.q = "";
       hs.expandedCtt = num;
       if (host().switchTab) host().switchTab("siloms_hub");
@@ -2447,4 +2640,16 @@
       if (host().switchTab) host().switchTab("siloms_hub");
     },
   };
+
+  document.addEventListener("click", (e) => {
+    if (!hs.cttTipoOpen) return;
+    if (!e.target.closest || !e.target.closest("#sh-ctt-tipo-dd")) {
+      window.SCONT_SILOMS_HUB.closeCttTipoMenu();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && hs.cttTipoOpen) {
+      window.SCONT_SILOMS_HUB.closeCttTipoMenu();
+    }
+  });
 })();

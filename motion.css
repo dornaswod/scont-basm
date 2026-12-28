@@ -1,0 +1,394 @@
+/* ============================================================================
+ * SCONT · BASM — Sistema de Motion (CSS)
+ * Carregado APÓS o <style> inline de index.html (sobrescreve regras legadas).
+ * GPU-only (transform/opacity/clip-path) · curva única ease-out resize
+ * Respeita prefers-reduced-motion. API JS em motion.js (window.ScontMotion).
+ * Documentação: skills/ui-animacoes.md
+ * ========================================================================== */
+:root {
+  --mo-ease-out: cubic-bezier(0.22, 1, 0.36, 1);   /* = GSAP power3.out */
+  --mo-dur-fade: 0.22s;
+  --mo-dur-resize: 0.46s;
+  --mo-dur-icon: 0.42s;
+}
+
+/* ---------------------------------------------------------------------------
+ * 1) Transição de entrada de aba — contida no viewport da área de conteúdo
+ * ------------------------------------------------------------------------- */
+.app-content,
+.pdf-app-shell {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  overflow: hidden;
+  overflow: clip;
+}
+@keyframes moTabRise {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.top-header { position: relative; }
+.tab-enter-right,
+.tab-enter-left {
+  animation: moTabRise 0.24s var(--mo-ease-out) backwards;
+  will-change: transform, opacity;
+}
+/* O shell do PDF fica clipado; só o conteúdo interno sobe/entra */
+.pdf-app-shell.tab-enter-right,
+.pdf-app-shell.tab-enter-left { animation: none; will-change: auto; }
+.pdf-app-shell.tab-enter-right > *,
+.pdf-app-shell.tab-enter-left > * {
+  animation: moTabRise 0.24s var(--mo-ease-out) backwards;
+}
+
+/* ---------------------------------------------------------------------------
+ * 2) Card expandido unificado + ease-out resize
+ *    Container, fundo, raio e sombra vivem no MESMO elemento animado.
+ * ------------------------------------------------------------------------- */
+html body .mo-morph-card {
+  position: relative;
+  transition:
+    background-color var(--mo-dur-resize) var(--mo-ease-out),
+    border-color var(--mo-dur-resize) var(--mo-ease-out),
+    box-shadow var(--mo-dur-resize) var(--mo-ease-out);
+}
+html body .mo-morph-card::after { content: none; display: none; }
+html body .mo-morph-card.is-expanded {
+  background: rgba(255, 255, 255, 0.98);
+  border-color: rgba(var(--accent-rgb), 0.24);
+  box-shadow: 0 18px 38px rgba(10, 35, 70, 0.12), 0 2px 8px rgba(10, 35, 70, 0.06);
+}
+/* Durante o resize o próprio container recorta o conteúdo (nada flutua por cima) */
+.mo-morph-card.is-morphing,
+.is-resizing { overflow: hidden; overflow: clip; }
+
+/* Chevron de card/acordeão (glifo ▾ → SVG mascarado, rotação 180° fluida) */
+.mo-chevron,
+.hub-flow-chevron {
+  font-size: 0;
+  line-height: 0;
+  width: 14px;
+  height: 14px;
+  display: inline-block;
+  background-color: currentColor;
+  -webkit-mask: var(--mo-chev-mask) center / contain no-repeat;
+          mask: var(--mo-chev-mask) center / contain no-repeat;
+  transition: transform var(--mo-dur-icon) var(--mo-ease-out), color 0.2s ease;
+}
+:root {
+  --mo-chev-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+}
+
+/* <details> animados (altura via JS) + chevron */
+details > summary { list-style: none; display: flex; align-items: center; gap: 6px; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::after {
+  content: "";
+  margin-left: auto;
+  width: 12px; height: 12px; flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask: var(--mo-chev-mask) center / contain no-repeat;
+          mask: var(--mo-chev-mask) center / contain no-repeat;
+  transition: transform var(--mo-dur-icon) var(--mo-ease-out);
+}
+details[open] > summary::after { transform: rotate(180deg); }
+details.is-resizing { overflow: hidden; overflow: clip; }
+
+/* ---------------------------------------------------------------------------
+ * 3) Flipping chevron (SVG .mo-chev) — dropdowns e disclosure
+ * ------------------------------------------------------------------------- */
+.mo-chev {
+  flex-shrink: 0;
+  transform: rotate(0deg);
+  transition: transform var(--mo-dur-icon) var(--mo-ease-out);
+  will-change: transform;
+}
+[aria-expanded="true"] > .mo-chev,
+[aria-expanded="true"] .mo-chev,
+.is-open > .mo-chev { transform: rotate(180deg); }
+
+/* + Novo: "+" vira "×" (morph) enquanto o menu está aberto */
+.hub-new-subproc-btn > span[aria-hidden="true"] {
+  display: inline-block;
+  transition: transform var(--mo-dur-icon) var(--mo-ease-out);
+}
+.hub-new-subproc-btn[aria-expanded="true"] > span[aria-hidden="true"] { transform: rotate(135deg); }
+
+/* Menu "+ Novo": morph orgânico (clip-path + translate via WAAPI em motion.js) */
+.hub-new-menu.open { animation: none; }
+.hub-new-menu.is-closing { pointer-events: none; }
+.hub-new-menu { will-change: transform, clip-path, opacity; }
+
+/* Busca: micro-animação enquanto filtra (sem salto de layout) */
+.mo-search-field { overflow: hidden; }
+.mo-search-field .mo-search-ico { transition: opacity 0.2s ease, transform 0.36s var(--mo-ease-out); }
+.mo-search-morph.is-filtering .mo-search-field .mo-search-ico {
+  opacity: 0;
+  transform: scale(0.5) rotate(-80deg);
+}
+.mo-search-spinner {
+  right: auto;
+  left: 11px;
+  width: 14px;
+  height: 14px;
+  transform: scale(0.4) rotate(-80deg);
+  transition: opacity 0.2s ease, transform 0.36s var(--mo-ease-out);
+}
+.mo-search-morph.is-filtering .mo-search-spinner {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+  animation: moSearchSpin 0.7s linear infinite;
+}
+.mo-search-morph.is-filtering .mo-search-input { padding-right: 32px; } /* mantém o padding: sem salto */
+.mo-search-field::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(var(--accent-rgb), 0.85), transparent);
+  transform: translate3d(-100%, 0, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+.mo-search-morph.is-filtering .mo-search-field::after {
+  opacity: 1;
+  animation: moSearchSweep 0.9s var(--mo-ease-out) infinite;
+}
+@keyframes moSearchSweep {
+  from { transform: translate3d(-100%, 0, 0); }
+  to   { transform: translate3d(100%, 0, 0); }
+}
+/* resultados "respiram" enquanto a busca filtra (opacity apenas) */
+#mov-list-slot, #sh-results-slot { transition: opacity 0.2s ease; }
+body:has(.mo-search-morph.is-filtering) #mov-list-slot,
+body:has(.mo-search-morph.is-filtering) #sh-results-slot { opacity: 0.62; }
+
+/* ---------------------------------------------------------------------------
+ * 4) Morphing icons — cross-morph com escala + rotação sutis
+ * ------------------------------------------------------------------------- */
+.mo-icon {
+  position: relative;
+  display: inline-flex;
+  width: 1em;
+  height: 1em;
+  font-size: var(--mo-icon-size, 16px);
+  flex-shrink: 0;
+  color: inherit;
+}
+.mo-icon > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transform: scale(0.45) rotate(-70deg);
+  transition: opacity 0.26s ease, transform var(--mo-dur-icon) var(--mo-ease-out);
+  will-change: transform, opacity;
+}
+.mo-icon > svg.is-on { opacity: 1; transform: scale(1) rotate(0deg); }
+.mo-icon > svg.is-on ~ svg { transform: scale(0.45) rotate(70deg); }
+
+/* Botão atualizar: gira só o glifo ativo e fica verde no check */
+.icon-pill-btn.spinning .mo-icon > svg { animation: none; }
+.icon-pill-btn.spinning .mo-icon > svg.is-on { animation: spin 0.9s linear infinite; }
+.icon-pill-btn .mo-icon[data-state="check"] { color: var(--green, #1B7A50); }
+.icon-pill-btn:active { transform: scale(0.92); }
+.icon-pill-btn { transition: transform 0.16s var(--mo-ease-out), background-color 0.18s ease; }
+
+/* Copiar → Copiado (✓ entra com escala/rotação; texto do botão preservado) */
+.mini-copy-link,
+.ck-btn.is-copied { display: inline-flex; align-items: center; }
+.mini-copy-link::before,
+.ck-btn::before {
+  content: "";
+  width: 0;
+  height: 11px;
+  margin-right: 0;
+  opacity: 0;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E") center / contain no-repeat;
+  transform: scale(0.3) rotate(-60deg);
+  transition: width var(--mo-dur-icon) var(--mo-ease-out), margin var(--mo-dur-icon) var(--mo-ease-out),
+              opacity 0.2s ease, transform var(--mo-dur-icon) var(--mo-ease-out);
+}
+.mini-copy-link.is-copied,
+.ck-btn.is-copied { color: var(--green, #1B7A50); }
+.mini-copy-link.is-copied::before,
+.ck-btn.is-copied::before {
+  width: 11px;
+  margin-right: 4px;
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+
+/* Filtro ativo: ✓ entra com pop elástico leve */
+.filter-chip::before {
+  content: "";
+  width: 0; height: 11px; margin-right: -6px; opacity: 0; flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.filter-chip.active::before {
+  width: 11px; margin-right: 0; opacity: 1;
+  animation: moChipCheck 0.42s var(--mo-ease-out) backwards;
+}
+@keyframes moChipCheck {
+  from { opacity: 0; transform: scale(0.3) rotate(-70deg); }
+  to   { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+/* Bolinha de prioridade: pulso suave ao mudar de nível */
+.prio-dot-core { transition: background-color 0.3s var(--mo-ease-out), box-shadow 0.3s var(--mo-ease-out), transform 0.42s var(--mo-ease-out); }
+.prio-dot-core.is-pulsing { animation: moDotPulse 0.5s var(--mo-ease-out); }
+@keyframes moDotPulse {
+  0% { transform: scale(0.4); }
+  55% { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+
+/* Botões de ação de cards: feedback tátil */
+.k-card button:active, .sh-ctt-card button:active, .sh-row-card button:active,
+.text-action-btn:active, .mov-expand-btn:active { transform: scale(0.96); }
+
+/* Botões de texto "Ver todas / Recolher" com chevron */
+.text-action-btn .mo-chev, .mov-expand-btn .mo-chev { margin-left: 2px; }
+
+/* ---------------------------------------------------------------------------
+ * 5) Diagonal badge pop — sininho (WAAPI em motion.js; origem inferior-esquerda)
+ * ------------------------------------------------------------------------- */
+.hub-notif-badge { transform-origin: 0% 100%; will-change: transform, opacity; }
+.hub-notif-btn.is-ringing svg { transform-origin: 50% 12%; }
+
+/* ---------------------------------------------------------------------------
+ * 6) Stacking banners (estilo notificações empilhadas)
+ * ------------------------------------------------------------------------- */
+.mo-banner-stack {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  left: 50%;
+  width: min(440px, calc(100vw - 24px));
+  height: 0;
+  transform: translateX(-50%);
+  z-index: 1200;
+  pointer-events: none;
+  transition: height 0.46s var(--mo-ease-out);
+}
+.mo-banner {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.94);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+          backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(11, 42, 82, 0.10);
+  box-shadow: 0 14px 34px rgba(10, 35, 70, 0.18), 0 2px 6px rgba(10, 35, 70, 0.08);
+  color: var(--text-card, #132842);
+  transform-origin: 50% 0%;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+  transition: transform 0.5s var(--mo-ease-out), opacity 0.32s ease;
+  will-change: transform, opacity;
+}
+.mo-banner.is-dragging { transition: none; }
+.mo-banner.is-behind { pointer-events: none; }
+.mo-banner-stack.is-expanded .mo-banner.is-behind { pointer-events: auto; }
+.mo-banner-ico {
+  width: 28px; height: 28px; border-radius: 9px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(var(--accent-rgb, 20, 103, 204), 0.12);
+  color: var(--accent-text, #164f92);
+}
+.mo-banner.tone-success .mo-banner-ico { background: rgba(27, 122, 80, 0.12); color: #1B7A50; }
+.mo-banner.tone-warning .mo-banner-ico { background: rgba(138, 90, 0, 0.12); color: #8A5A00; }
+.mo-banner.tone-error   .mo-banner-ico { background: rgba(184, 50, 39, 0.12); color: #B83227; }
+.mo-banner-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mo-banner-title { font-size: 13px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-title, #0B1F3A); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mo-banner-msg { font-size: 12.5px; line-height: 1.35; color: var(--text-body, #334863); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mo-banner-action {
+  align-self: center; border: none; background: rgba(var(--accent-rgb, 20, 103, 204), 0.10);
+  color: var(--accent-text, #164f92); font-size: 12px; font-weight: 600;
+  border-radius: 999px; padding: 5px 11px; cursor: pointer; flex-shrink: 0;
+}
+.mo-banner-close {
+  align-self: flex-start; width: 22px; height: 22px; border: none; border-radius: 50%;
+  background: rgba(11, 42, 82, 0.07); color: var(--text-meta, #5A6D84);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; padding: 0;
+}
+.mo-banner-close:hover { background: rgba(11, 42, 82, 0.14); }
+.mo-banner-count {
+  position: absolute; top: -6px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px;
+  border-radius: 999px; background: var(--accent, #1467CC); color: #fff; font-size: 11px; font-weight: 700;
+  display: none; align-items: center; justify-content: center; border: 1.5px solid #fff;
+}
+.mo-banner.has-count .mo-banner-count { display: inline-flex; }
+
+/* ---------------------------------------------------------------------------
+ * 7) Reasoning scroll — passos de IA com auto-scroll e máscara de fade
+ * ------------------------------------------------------------------------- */
+.mo-reason {
+  --mo-reason-rows: 3;
+  --mo-reason-row-h: 30px;
+  --mo-fade-t: 0px;
+  --mo-fade-b: 0px;
+  border-radius: 14px;
+  background: rgba(var(--accent-rgb, 20, 103, 204), 0.05);
+  border: 1px solid rgba(var(--accent-rgb, 20, 103, 204), 0.14);
+  padding: 8px 10px 6px;
+  min-width: 0;
+}
+.mo-reason-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.mo-reason-title { font-size: 11px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: var(--text-meta, #5A6D84); }
+.mo-reason-status { font-size: 11px; color: var(--text-subtle, #7C8EA3); font-variant-numeric: tabular-nums; }
+.mo-reason-viewport {
+  height: calc(var(--mo-reason-rows) * var(--mo-reason-row-h));
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--mo-fade-t), #000 calc(100% - var(--mo-fade-b)), transparent 100%);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 var(--mo-fade-t), #000 calc(100% - var(--mo-fade-b)), transparent 100%);
+}
+.mo-reason-viewport::-webkit-scrollbar { display: none; }
+.mo-reason-list { list-style: none; margin: 0; padding: 0; }
+.mo-reason-step {
+  min-height: var(--mo-reason-row-h);
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12.5px; line-height: 1.3; color: var(--text-body, #334863);
+  opacity: 0.46;
+  transition: opacity 0.4s var(--mo-ease-out), transform 0.5s var(--mo-ease-out), color 0.3s ease;
+}
+.mo-reason-step[data-state="done"] { opacity: 0.74; }
+.mo-reason-step[data-state="active"] { opacity: 1; color: var(--text-title, #0B1F3A); font-weight: 500; }
+.mo-reason-step[data-state="error"] { opacity: 1; color: #B83227; }
+.mo-reason-step.is-entering { animation: moReasonIn 0.42s var(--mo-ease-out) backwards; }
+@keyframes moReasonIn { from { opacity: 0; transform: translate3d(0, 8px, 0); } }
+.mo-reason-step .mo-icon { --mo-icon-size: 14px; }
+.mo-reason-step[data-state="active"] .mo-icon { color: var(--accent, #1467CC); }
+.mo-reason-step[data-state="done"] .mo-icon { color: #1B7A50; }
+.mo-reason-step[data-state="error"] .mo-icon { color: #B83227; }
+.mo-reason-step .mo-icon > svg.is-on.mo-spin { animation: spin 0.8s linear infinite; }
+.mo-reason-txt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------------------------------------------------------------------------
+ * Acessibilidade — prefers-reduced-motion
+ * ------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .tab-enter-right, .tab-enter-left,
+  .pdf-app-shell.tab-enter-right > *, .pdf-app-shell.tab-enter-left > * { animation: none !important; }
+  html body .mo-morph-card, .mo-chevron, .hub-flow-chevron, .mo-chev, details > summary::after,
+  .mo-icon > svg, .mini-copy-link::before, .mo-search-spinner, .mo-search-field .mo-search-ico,
+  .mo-banner, .mo-banner-stack, .mo-reason-step, .prio-dot-core,
+  .hub-new-subproc-btn > span[aria-hidden="true"] { transition: none !important; }
+  .filter-chip.active::before, .prio-dot-core.is-pulsing, .mo-reason-step.is-entering,
+  .mo-search-morph.is-filtering .mo-search-field::after { animation: none !important; }
+}

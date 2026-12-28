@@ -18,6 +18,8 @@ Front-end estático (PWA vanilla HTML/CSS/JS) publicado no **GitHub Pages**, int
 | Visão geral da arquitetura híbrida (GitHub Pages + Supabase + iMac BASM) | [skills/arquitetura-hibrida.md](skills/arquitetura-hibrida.md) |
 | Regras de nomenclatura e allowlist de matching legado | [skills/nomenclatura-contratos.md](skills/nomenclatura-contratos.md) |
 | Editar UI, CSS, JS, PWA, `sw.js` ou entregas Git | [skills/frontend-pwa.md](skills/frontend-pwa.md) |
+| Regras de negócio da SCONT (SILOMS-first, taxonomia CCO, ePAG `3770023927`, Pompeo/Aguiar, escalonamento) | [skills/regras-negocio-scont.md](skills/regras-negocio-scont.md) |
+| Sistema de animações a 60 fps (`window.ScontMotion`) | [skills/ui-animacoes.md](skills/ui-animacoes.md) |
 | Integração com SILOMS/Playwright, `--dry-run`, `mac1`/`mac2` e `local-ai` | [skills/integracao-siloms.md](skills/integracao-siloms.md) |
 | Índice das skills e regras estáveis | [skills/CONTEXT.md](skills/CONTEXT.md) |
 | Validar shell, nomenclatura, contrato Supabase e links ICM | [_tools/CONTEXT.md](_tools/CONTEXT.md) |
@@ -27,6 +29,7 @@ Front-end estático (PWA vanilla HTML/CSS/JS) publicado no **GitHub Pages**, int
 - `_tools/check-shell.py`
 - `_tools/check-naming.py`
 - `_tools/check-supabase.py`
+- `_tools/check-business-rules.py`
 
 ## Consumidores externos conhecidos
 - GitHub Pages (publica a raiz estática deste repositório).

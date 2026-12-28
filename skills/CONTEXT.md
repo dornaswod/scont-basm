@@ -6,6 +6,8 @@ Fábrica (L3): documentação de regras que não mudam a cada execução. Carreg
 - [arquitetura-hibrida.md](arquitetura-hibrida.md) — Os 3 pilares (GitHub Pages + Supabase + daemon local no iMac da BASM) e contratos invioláveis.
 - [nomenclatura-contratos.md](nomenclatura-contratos.md) — Regra obrigatória `"Subseção de Contratos"` e allowlist de nomes legados para matching interno.
 - [frontend-pwa.md](frontend-pwa.md) — Regras de HTML/CSS/JS vanilla, Service Worker, UI/negócio, segurança RLS e entregas Git.
+- [regras-negocio-scont.md](regras-negocio-scont.md) — Fonte única SILOMS, taxonomia CCO (11 tipos), padrão ePAG `3770023927`, sugestão Pompeo/Aguiar e exclusão da chefia no escalonamento.
+- [ui-animacoes.md](ui-animacoes.md) — Sistema de animações a 60 fps (`window.ScontMotion`): `ease-out resize`, `flipping chevron`, `morphing icons`, `diagonal badge pop`, `stacking banners` e `reasoning scroll`.
 - [integracao-siloms.md](integracao-siloms.md) — Regras do agente local SILOMS/Playwright (`--dry-run`, `mac1`/`mac2`, macOS 13) e uso de `local-ai`.
 
 ## Check

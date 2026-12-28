@@ -15,7 +15,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=46"></script>
+  <script defer src="motion.js?v=48"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -2324,7 +2324,119 @@
       gap: 10px;
     }
 
+    /* Sugestão inteligente de responsável + nota discreta de escalonamento */
+    .team-escalation-note {
+      font-size: 11.5px;
+      color: var(--text-meta);
+      line-height: 1.4;
+      margin: 8px 2px 0;
+    }
+    .chefia-tag {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: rgba(var(--accent-rgb), 0.09);
+      color: var(--accent-text);
+      white-space: nowrap;
+    }
+    .suggest-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 6px;
+    }
+    .suggest-pill {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: var(--radius-pill);
+      border: 1px solid rgba(var(--accent-rgb), 0.22);
+      background: rgba(var(--accent-rgb), 0.06);
+      color: var(--accent-text);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      max-width: 100%;
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+    }
+    .suggest-pill.juridico {
+      border-color: rgba(138, 90, 0, 0.28);
+      background: rgba(138, 90, 0, 0.08);
+      color: #7A4F00;
+    }
+    .suggest-pill:hover {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+    .suggest-pill.juridico:hover {
+      background: #8A5A00;
+      border-color: #8A5A00;
+      color: #FFFFFF;
+    }
+    .suggest-card {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(244, 248, 255, 0.94) 100%);
+      border: 1px solid rgba(var(--accent-rgb), 0.16);
+      border-radius: 14px;
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .suggest-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .suggest-profile-tag {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: rgba(var(--accent-rgb), 0.10);
+      color: var(--accent-text);
+    }
+    .suggest-profile-tag.juridico {
+      background: rgba(138, 90, 0, 0.12);
+      color: #7A4F00;
+    }
+    .suggest-reasons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .suggest-reason-chip {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: rgba(11, 42, 82, 0.055);
+      color: var(--text-body);
+    }
+    .suggest-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .suggest-ai-summary {
+      font-size: 12px;
+      color: var(--text-body);
+      line-height: 1.42;
+      padding: 7px 9px;
+      border-radius: 10px;
+      background: rgba(var(--accent-rgb), 0.05);
+      border: 1px solid rgba(var(--accent-rgb), 0.12);
+    }
+
   </style>
+  <link rel="stylesheet" href="motion.css?v=48" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -2368,7 +2480,7 @@
           <button type="button" id="hub-new-subproc-btn" class="hub-new-subproc-btn" style="display:none;" onclick="window.SCONT_NEW_MENU && window.SCONT_NEW_MENU.toggle(event)" aria-haspopup="menu" aria-expanded="false" aria-label="Criar novo item">
             <span aria-hidden="true">+</span>
             <span>Novo</span>
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            <svg class="mo-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
           <div id="hub-notif-wrap" class="hub-notif-wrap" style="display:none;">
             <button type="button" id="hub-notif-btn" class="icon-pill-btn hub-notif-btn" onclick="window.SCONT_NOTIF && window.SCONT_NOTIF.toggle()" aria-label="Central de atividades e notificações" title="Notificações e execuções em andamento">
@@ -2377,7 +2489,10 @@
             </button>
           </div>
           <button type="button" id="refresh-btn" class="icon-pill-btn" onclick="refreshAllData()" aria-label="Atualizar dados">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            <span class="mo-icon" data-state="refresh" style="--mo-icon-size:16px" aria-hidden="true">
+              <svg data-s="refresh" class="is-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              <svg data-s="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            </span>
           </button>
           <button type="button" id="profile-pill-btn" class="profile-pill-btn" onclick="openProfileMenu()" aria-label="Abrir perfil e personalização"></button>
         </div>
@@ -2598,7 +2713,8 @@
       processes: [],
       movements: [],
       dispatchLogs: [],
-      handoffsByProc: {}
+      handoffsByProc: {},
+      aiAssignCache: {}
     };
 
     const ui = {
@@ -2992,7 +3108,10 @@
           await loadHandoffsForProcess(ui.detailDoc, true);
           renderDetailSheet();
         }
-        if (!silent) showToast('Dados atualizados');
+        if (!silent) {
+          showToast('Dados atualizados');
+          if (btn && window.ScontMotion) window.ScontMotion.iconFlash(btn, 'check', 1400);
+        }
       } catch (err) {
         console.error(err);
         showToast('Erro ao carregar dados do Supabase');
@@ -3437,7 +3556,7 @@
         btn.innerHTML = `
           ${renderAvatar(profile, 26)}
           <span class="profile-pill-name">${esc(profile.shortName)}</span>
-          <svg class="profile-pill-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-meta);"><polyline points="6 9 12 15 18 9"/></svg>
+          <svg class="profile-pill-chevron mo-chev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-meta);"><polyline points="6 9 12 15 18 9"/></svg>
         `;
       }
     }
@@ -3811,14 +3930,286 @@
       return Math.round(sum / member.completedDays.length);
     }
 
+    function isExcludedFromEscalation(member) {
+      if (!member) return true;
+      if (String(member.role || '').toLowerCase() === 'gestor') return true;
+      const n = String(member.name || member.shortName || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      return /\bdornas\b/.test(n);
+    }
+
+    function getOperationalTeam(teamList = state.team) {
+      return (teamList || []).filter(m => !isExcludedFromEscalation(m));
+    }
+
     function getMemberStats(member) {
       const assignedAll = getBaseProcesses().filter(p => p.assigneeId === member.id);
       const count = assignedAll.length;
       const points = assignedAll.reduce((acc, p) => acc + (TYPE_META[p.tipo]?.weight || 1), 0);
-      const overloaded = count > Number(state.settings.limite_processos || 3) || points > Number(state.settings.limite_pontos || 8);
-      const leaveConflict = member.onLeave && count > 0;
-      return { assignedAll, count, points, overloaded, leaveConflict, avgDays: getMemberAvgInt(member) };
+      const excluded = isExcludedFromEscalation(member);
+      const overloaded = !excluded && (count > Number(state.settings.limite_processos || 3) || points > Number(state.settings.limite_pontos || 8));
+      const leaveConflict = !excluded && Boolean(member.onLeave && count > 0);
+      return { assignedAll, count, points, overloaded, leaveConflict, excluded, avgDays: getMemberAvgInt(member) };
     }
+
+    /* ==========================================================================
+       SUGESTÃO INTELIGENTE DE RESPONSÁVEL (POMPEO JURÍDICO · AGUIAR OPERACIONAL)
+       ========================================================================== */
+    const LEGAL_ASSIGNEE_RULES = [
+      { label: 'CJU / AGU', re: /\b(cju|agu|consultoria juridica|parecer juridico|parecer referencial|parecer da cju)\b/i },
+      { label: 'Termo Aditivo', re: /\b(termo aditivo|aditivo|aditamento|prorrogacao contratual|acrescimo|supressao)\b/i },
+      { label: 'Apostilamento', re: /\b(apostilamento|termo de apostilamento|apostila)\b/i },
+      { label: 'Minuta Jurídica', re: /\b(minuta juridica|minuta de termo|minuta contratual|minuta de contrato|minuta do aditivo|analise de minuta)\b/i },
+      { label: 'Sanção / Penalidade', re: /\b(sancao|penalidade|processo sancionatorio|processo administrativo punitivo|multa contratual|advertencia|impedimento de licitar|inidoneidade|rescisao unilateral|notificacao extrajudicial|defesa previa|recurso administrativo)\b/i },
+      { label: 'Instrução Jurídica', re: /\b(instrucao juridica|analise juridica|juridic[oa]|reequilibrio economico|repactuacao|nulidade|rescisao contratual)\b/i }
+    ];
+    const LEGAL_DEMAND_TYPES = new Set(['Termo Aditivo', 'Prazo Legal / CJU', 'Apostilamento']);
+
+    function normAssignText(s) {
+      return String(s || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function findOperationalMemberByKeyword(teamList, keyword) {
+      const ops = getOperationalTeam(teamList);
+      const rx = new RegExp(`\\b${keyword}\\b`, 'i');
+      return ops.find(m => rx.test(normAssignText(`${m.name || ''} ${m.shortName || ''}`))) || null;
+    }
+
+    function suggestAssigneeForProcess(p, teamList = state.team) {
+      const reasons = [];
+      const titleNorm = normAssignText(`${p?.nome || ''} ${p?.fluxo || ''}`);
+      const histItems = Array.isArray(p?.historicoSiloms) ? p.historicoSiloms : [];
+      const histNorm = normAssignText([
+        p?.despachoTexto || '',
+        ...histItems.slice(0, 8).map(h => `${h?.setor_ug || ''} ${h?.texto || ''}`)
+      ].join(' '));
+
+      if (LEGAL_DEMAND_TYPES.has(p?.tipo)) {
+        reasons.push(`Tipo: ${p.tipo}`);
+      }
+      if (p?.cjuStatus && p.cjuStatus !== 'nao_necessita') {
+        reasons.push('Trâmite CJU ativo');
+      }
+
+      LEGAL_ASSIGNEE_RULES.forEach(rule => {
+        const hitTitle = rule.re.test(titleNorm);
+        const hitHist = !hitTitle && rule.re.test(histNorm);
+        if (hitTitle) reasons.push(`${rule.label} no título/fluxo`);
+        else if (hitHist) reasons.push(`${rule.label} no histórico`);
+      });
+
+      const isLegal = reasons.length > 0;
+      const profile = isLegal ? 'juridico' : 'operacional';
+      const targetKeyword = isLegal ? 'pompeo' : 'aguiar';
+      const targetLabel = isLegal ? 'Sgt Pompeo' : 'Sgt Aguiar';
+      const profileLabel = isLegal ? 'Análise Jurídica' : 'Operacional';
+      const member = findOperationalMemberByKeyword(teamList, targetKeyword);
+      const finalReasons = isLegal
+        ? Array.from(new Set(reasons)).slice(0, 4)
+        : ['Sem gatilhos jurídicos/CJU', 'Rotina operacional da Subseção de Contratos'];
+      const confidence = isLegal ? (reasons.length >= 2 || LEGAL_DEMAND_TYPES.has(p?.tipo) ? 'alta' : 'media') : 'alta';
+      const summary = isLegal
+        ? `Sugerido ${member ? member.shortName : targetLabel} (análise jurídica) por: ${finalReasons.join(' · ')}.`
+        : `Sugerido ${member ? member.shortName : targetLabel} (rotina operacional da Subseção de Contratos).`;
+
+      return {
+        profile,
+        profileLabel,
+        targetLabel: member ? member.shortName : targetLabel,
+        member,
+        memberId: member ? member.id : null,
+        confidence,
+        reasons: finalReasons,
+        summary,
+        isAlreadyAssigned: Boolean(member && p?.assigneeId === member.id),
+        onLeaveWarning: Boolean(member && member.onLeave)
+      };
+    }
+
+    async function applySuggestedAssignee(doc, e) {
+      if (e) e.stopPropagation();
+      if (!isGestor()) return;
+      const p = state.processes.find(x => x.doc === doc);
+      if (!p) return;
+      const sug = suggestAssigneeForProcess(p);
+      if (!sug.memberId) {
+        showToast(`${sug.targetLabel} não encontrado no efetivo ativo.`);
+        return;
+      }
+      await assignMemberQuick(doc, sug.memberId);
+    }
+
+    async function runAiAssigneeReasoning(doc) {
+      const p = state.processes.find(x => x.doc === doc);
+      if (!p) return;
+      const hostEl = document.getElementById(`ai-assign-reason-slot-${doc}`);
+      const btnEl = document.getElementById(`ai-assign-btn-${doc}`);
+      const localSug = suggestAssigneeForProcess(p);
+
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Analisando…'; }
+      const reasonCtrl = hostEl && window.ScontMotion && typeof window.ScontMotion.reasoningMount === 'function'
+        ? window.ScontMotion.reasoningMount(hostEl, {
+            title: 'Sugestão de Responsável · IA',
+            rows: 3,
+            steps: [
+              'Lendo título, tipo de demanda e fluxo do subprocesso',
+              'Varrendo histórico de despachos e status CJU',
+              'Avaliando critério jurídico (Pompeo) vs operacional (Aguiar)',
+              'Consolidando justificativa e recomendação'
+            ],
+            active: 0
+          })
+        : null;
+
+      const t1 = reasonCtrl ? setTimeout(() => reasonCtrl.setActive(1), 420) : null;
+      const t2 = reasonCtrl ? setTimeout(() => reasonCtrl.setActive(2), 950) : null;
+
+      try {
+        const sessRes = sb ? await sb.auth.getSession() : null;
+        const token = sessRes?.data?.session?.access_token;
+        if (!CFG.SUPABASE_URL || !token) throw new Error('Sessão indisponível para consulta à IA.');
+
+        const ctx = {
+          doc: p.doc,
+          pag: p.pag,
+          nome: p.nome,
+          tipo: p.tipo,
+          fluxo: p.fluxo,
+          cju_status: p.cjuStatus,
+          despacho_atual: p.despachoTexto,
+          historico_recente: (p.historicoSiloms || []).slice(0, 6).map(h => ({
+            data: h.data_br || h.data || '',
+            setor: h.setor_ug || '',
+            texto: String(h.texto || '').slice(0, 260)
+          })),
+          heuristica_local: {
+            sugerido: localSug.targetLabel,
+            perfil: localSug.profile,
+            criterios: localSug.reasons
+          }
+        };
+
+        const resp = await fetch(`${CFG.SUPABASE_URL}/functions/v1/cockpit-ai`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+            'apikey': CFG.SUPABASE_ANON_KEY || ''
+          },
+          body: JSON.stringify({ mode: 'sugerir_responsavel', context: ctx })
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+
+        if (reasonCtrl) {
+          const aiSteps = Array.isArray(data.etapas_raciocinio) && data.etapas_raciocinio.length
+            ? data.etapas_raciocinio
+            : [
+                `Enquadramento: ${data.perfil === 'juridico' ? 'Análise Jurídica' : 'Operacional'}`,
+                data.justificativa || localSug.summary
+              ];
+          reasonCtrl.setSteps(aiSteps.map(s => ({ label: String(s), state: 'done' })), aiSteps.length - 1);
+          reasonCtrl.complete(`Sugerido: ${data.responsavel || localSug.targetLabel}`);
+        }
+
+        state.aiAssignCache[doc] = {
+          responsavel: data.responsavel || localSug.targetLabel,
+          perfil: data.perfil === 'juridico' ? 'juridico' : 'operacional',
+          confianca: data.confianca || localSug.confidence,
+          etapas: Array.isArray(data.etapas_raciocinio) ? data.etapas_raciocinio : [],
+          justificativa: data.justificativa || localSug.summary
+        };
+
+        const sumEl = document.getElementById(`ai-assign-summary-${doc}`);
+        if (sumEl) {
+          sumEl.innerHTML = `<strong>IA (${esc(state.aiAssignCache[doc].responsavel)}):</strong> ${esc(state.aiAssignCache[doc].justificativa)}`;
+          sumEl.style.display = 'block';
+        }
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = 'Reavaliar com IA'; }
+      } catch (err) {
+        if (reasonCtrl) {
+          const fallbackSteps = [
+            `Título/Tipo: ${p.tipo} · ${(p.nome || '').split(' — ')[0].slice(0, 60)}`,
+            ...localSug.reasons.map(r => `Critério detectado: ${r}`),
+            `Recomendação determinística: ${localSug.targetLabel} (${localSug.profileLabel})`
+          ];
+          reasonCtrl.setSteps(fallbackSteps.map(s => ({ label: s, state: 'done' })), fallbackSteps.length - 1);
+          reasonCtrl.complete('Critério local aplicado');
+        }
+        state.aiAssignCache[doc] = {
+          responsavel: localSug.targetLabel,
+          perfil: localSug.profile,
+          confianca: localSug.confidence,
+          etapas: localSug.reasons,
+          justificativa: `${localSug.summary} (IA indisponível no momento: ${err.message || err})`
+        };
+        const sumEl = document.getElementById(`ai-assign-summary-${doc}`);
+        if (sumEl) {
+          sumEl.innerHTML = `<strong>Critério consolidado:</strong> ${esc(localSug.summary)}`;
+          sumEl.style.display = 'block';
+        }
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = 'Justificar com IA'; }
+      } finally {
+        clearTimeout(t1);
+        clearTimeout(t2);
+      }
+    }
+
+    function renderAssigneeSuggestionCard(p, gestor) {
+      const sug = suggestAssigneeForProcess(p);
+      const aiCached = state.aiAssignCache[p.doc] || null;
+      const targetName = aiCached?.responsavel || sug.targetLabel;
+      const targetProf = aiCached?.perfil || sug.profile;
+      const targetMember = findOperationalMemberByKeyword(state.team, targetProf === 'juridico' ? 'pompeo' : 'aguiar') || sug.member;
+      const alreadyMatches = Boolean(targetMember && p.assigneeId === targetMember.id);
+
+      return `
+        <div class="suggest-card" data-suggest-profile="${esc(targetProf)}">
+          <div class="suggest-card-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong style="font-size:12.5px;color:var(--text-title);">Sugestão de Responsável: ${esc(targetName)}</strong>
+              <span class="suggest-profile-tag ${esc(targetProf)}">${targetProf === 'juridico' ? 'Análise Jurídica' : 'Operacional'}</span>
+              ${sug.onLeaveWarning ? `<span class="leave-tag">Férias</span>` : ''}
+            </div>
+            ${gestor ? `
+              <button type="button" class="mini-copy-link" id="ai-assign-btn-${esc(p.doc)}" onclick="runAiAssigneeReasoning('${esc(p.doc)}')">${aiCached ? 'Reavaliar com IA' : 'Justificar com IA'}</button>
+            ` : ''}
+          </div>
+          <div class="suggest-reasons">
+            ${sug.reasons.map(r => `<span class="suggest-reason-chip">${esc(r)}</span>`).join('')}
+          </div>
+          <div id="ai-assign-reason-slot-${esc(p.doc)}"></div>
+          <div id="ai-assign-summary-${esc(p.doc)}" class="suggest-ai-summary" style="${aiCached ? 'display:block;' : 'display:none;'}">
+            ${aiCached ? `<strong>IA (${esc(aiCached.responsavel)}):</strong> ${esc(aiCached.justificativa)}` : ''}
+          </div>
+          ${gestor ? `
+            <div class="suggest-actions">
+              ${alreadyMatches ? `
+                <span class="row-meta" style="color:var(--green);font-weight:600;">✓ Atribuído conforme sugestão</span>
+              ` : (targetMember ? `
+                <button type="button" class="btn-sm primary" onclick="assignMemberQuick('${esc(p.doc)}','${esc(targetMember.id)}')">Aplicar ${esc(targetMember.shortName)} (1 clique)</button>
+              ` : '')}
+              <button type="button" class="btn-sm" onclick="toggleDetailPanel('handoff')">Ajustar manualmente</button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    window.SCONT_TEAM_INTEL = {
+      LEGAL_ASSIGNEE_RULES,
+      LEGAL_DEMAND_TYPES,
+      isExcludedFromEscalation,
+      getOperationalTeam,
+      suggestAssigneeForProcess,
+      getMemberStats
+    };
 
     function getGreeting() {
       const h = new Date().getHours();
@@ -4098,7 +4489,10 @@
         ? Math.round(outside.reduce((acc, p) => acc + p.diasParado, 0) / outside.length)
         : 0;
 
-      const teamStats = state.team.map(m => ({ member: m, stats: getMemberStats(m) }));
+      const operationalTeam = getOperationalTeam();
+      const teamStats = operationalTeam
+        .map(m => ({ member: m, stats: getMemberStats(m) }))
+        .sort((a, b) => b.stats.points - a.stats.points || b.stats.count - a.stats.count);
       const overloaded = teamStats.filter(t => t.stats.overloaded || t.stats.leaveConflict);
 
       const urgentesAtivas = scoped.filter(p => p.prioridade === 'urgente');
@@ -4248,8 +4642,9 @@
           <div class="card-header">
             <h2 class="card-heading">Últimas movimentações</h2>
             ${scopedMovs.length > 0 ? `
-              <button type="button" class="text-action-btn" onclick="toggleOverviewMovements()">
-                ${ui.overviewMovementsExpanded ? 'Recolher' : `Ver todas as movimentações (${scopedMovs.length})`}
+              <button type="button" class="text-action-btn" aria-expanded="${ui.overviewMovementsExpanded ? 'true' : 'false'}" onclick="toggleOverviewMovements()">
+                <span>${ui.overviewMovementsExpanded ? 'Recolher' : `Ver todas as movimentações (${scopedMovs.length})`}</span>
+                <svg class="mo-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
               </button>
             ` : ''}
           </div>
@@ -4350,6 +4745,7 @@
                 `;
               }).join('')}
             </div>
+            <p class="team-escalation-note">Chefia/supervisão (1T Int Dornas) não entra no escalonamento, balanceamento de carga nem no ranking de volume de rotina.</p>
           </section>
         ` : ''}
       `;
@@ -4403,12 +4799,20 @@
     }
 
     function toggleOverviewMovements(forceVal) {
-      ui.overviewMovementsExpanded = typeof forceVal === 'boolean' ? forceVal : !ui.overviewMovementsExpanded;
-      if (!ui.overviewMovementsExpanded) {
-        ui.movFilter = 'todas';
-        ui.movSearch = '';
+      const next = typeof forceVal === 'boolean' ? forceVal : !ui.overviewMovementsExpanded;
+      const mutate = () => {
+        ui.overviewMovementsExpanded = next;
+        if (!ui.overviewMovementsExpanded) {
+          ui.movFilter = 'todas';
+          ui.movSearch = '';
+        }
+        renderAll();
+      };
+      if (window.ScontMotion && document.getElementById('overview-movements-card')) {
+        window.ScontMotion.resize('#overview-movements-card', mutate, { fade: '#mov-list-slot' });
+      } else {
+        mutate();
       }
-      renderAll();
     }
 
     function setOverviewMovFilter(filterId) {
@@ -4515,6 +4919,17 @@
                   ` : ''}
                   ${lastNote ? `<div class="k-note-preview"><strong>${esc(lastNote.author)}:</strong> ${esc(lastNote.text)}</div>` : ''}
                   ${window.SCONT_FLOW_SUMMARY ? window.SCONT_FLOW_SUMMARY.renderCardBlock(p, { compact: true }) : ''}
+                  ${isGestor() && !member ? (() => {
+                    const sug = suggestAssigneeForProcess(p);
+                    return sug.memberId ? `
+                      <div class="suggest-strip" onclick="event.stopPropagation()">
+                        <button type="button" class="suggest-pill ${esc(sug.profile)}" onclick="applySuggestedAssignee('${esc(p.doc)}', event)" title="${esc(sug.summary)}">
+                          <span>Sugestão: ${esc(sug.targetLabel)}</span>
+                          <span style="opacity:.78;">· ${sug.profile === 'juridico' ? 'Jurídico' : 'Operacional'} · Aplicar</span>
+                        </button>
+                      </div>
+                    ` : '';
+                  })() : ''}
                   <div class="k-footer">
                     ${isGestor() ? `
                       <div class="fanout-wrap" onclick="event.stopPropagation()">
@@ -4738,6 +5153,10 @@
       if (opts.closePopover) ui.detailPrioPopoverOpen = false;
       if (ui.detailDoc === doc) renderDetailSheet();
       renderAll();
+      if (window.ScontMotion) {
+        const dots = Array.from(document.querySelectorAll(`.card-prio-dot[onclick*="${doc}"] .prio-dot-core, .sheet-prio-trigger .prio-dot-core`));
+        window.ScontMotion.pulse(dots);
+      }
 
       const ok = await updateProcessFields(p, patch, `Prioridade definida: ${lbl}`);
       if (!ok) {
@@ -5027,9 +5446,28 @@
     }
 
     function toggleDetailPanel(panelName) {
-      ui.detailMoreMenuOpen = false;
-      ui.detailActionPanel = ui.detailActionPanel === panelName ? null : panelName;
-      renderDetailSheet();
+      const mutate = () => {
+        ui.detailMoreMenuOpen = false;
+        ui.detailActionPanel = ui.detailActionPanel === panelName ? null : panelName;
+        renderDetailSheet();
+      };
+      if (window.ScontMotion && document.getElementById('detail-body')) {
+        window.ScontMotion.resize('#detail-body', mutate, { fade: '.detail-tool-panel' });
+      } else {
+        mutate();
+      }
+    }
+
+    function toggleDetailHistory() {
+      const mutate = () => {
+        ui.detailHistoryExpanded = !ui.detailHistoryExpanded;
+        renderDetailSheet();
+      };
+      if (window.ScontMotion && document.getElementById('detail-history-card')) {
+        window.ScontMotion.resize('#detail-history-card', mutate, { fade: '.timeline-list' });
+      } else {
+        mutate();
+      }
     }
 
     function renderDetailToolPanel(p, gestor, assignee, handoffs, chargeMsg) {
@@ -5238,7 +5676,7 @@
               <button type="button" class="sheet-cat-trigger ${gestor ? '' : 'is-readonly'}" ${gestor ? 'onclick="toggleDetailCatPopover(event)"' : ''} title="Tipo de demanda: ${esc(p.tipo)}${gestor ? ' · Clique para alterar' : ''}" aria-label="Tipo de demanda: ${esc(p.tipo)}" aria-expanded="${ui.detailCatPopoverOpen ? 'true' : 'false'}">
                 <span class="dot-8" style="background:${typeColor};"></span>
                 <span>${esc(p.tipo)}</span>
-                ${gestor ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="opacity:.65;"><polyline points="6 9 12 15 18 9"/></svg>' : ''}
+                ${gestor ? '<svg class="mo-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="opacity:.65;"><polyline points="6 9 12 15 18 9"/></svg>' : ''}
               </button>
               ${gestor && ui.detailCatPopoverOpen ? `
                 <div class="micro-popover" role="menu" aria-label="Tipo de demanda" onclick="event.stopPropagation()">
@@ -5335,6 +5773,8 @@
 
         ${window.SCONT_SILOMS_HUB ? window.SCONT_SILOMS_HUB.renderContractBridgeForProcess(p) : ''}
 
+        ${renderAssigneeSuggestionCard(p, gestor)}
+
         ${assuntoTexto ? `
           <div class="sheet-card">
             <div class="sheet-section-label">Detalhamento / Assunto</div>
@@ -5387,11 +5827,11 @@
           <section class="detail-obs-col" aria-label="Encaminhamento e últimas movimentações">
             ${window.SCONT_FWD ? window.SCONT_FWD.renderCard(p, typeof gestor !== "undefined" ? !!gestor : false) : ""}
 
-            <div class="sheet-card">
+            <div id="detail-history-card" class="sheet-card">
               <div class="sheet-section-label">
                 <span>${ui.detailHistoryExpanded ? `Histórico completo (${hist.length})` : `Últimas ${Math.min(3, hist.length)} movimentações`}</span>
                 <div style="display:flex;align-items:center;gap:8px;">
-                  ${hist.length > 3 ? `<button type="button" class="mini-copy-link" onclick="ui.detailHistoryExpanded=!ui.detailHistoryExpanded;renderDetailSheet()">${ui.detailHistoryExpanded ? 'Recolher' : `Histórico completo (${hist.length})`}</button>` : ''}
+                  ${hist.length > 3 ? `<button type="button" class="mini-copy-link" aria-expanded="${ui.detailHistoryExpanded ? 'true' : 'false'}" onclick="toggleDetailHistory()"><span>${ui.detailHistoryExpanded ? 'Recolher' : `Histórico completo (${hist.length})`}</span><svg class="mo-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:3px;" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>` : ''}
                   ${p.silomsDetailUrl ? `<a class="mini-copy-link" href="${esc(p.silomsDetailUrl)}" target="_blank" rel="noopener">SILOMS ↗</a>` : ''}
                 </div>
               </div>
@@ -5447,7 +5887,10 @@
       const member = getMember(ui.redistMemberId);
       if (!member) return;
       const stats = getMemberStats(member);
-      const others = state.team.filter(m => m.id !== member.id && !m.onLeave).map(m => ({ m, s: getMemberStats(m) })).sort((a, b) => a.s.points - b.s.points);
+      const others = getOperationalTeam()
+        .filter(m => m.id !== member.id && !m.onLeave)
+        .map(m => ({ m, s: getMemberStats(m) }))
+        .sort((a, b) => a.s.points - b.s.points);
 
       document.getElementById('redist-body').innerHTML = `
         <div class="sheet-top">
@@ -5608,17 +6051,20 @@
         </div>
 
         <div class="sheet-card" style="padding:0;overflow:hidden;">
-          <div style="padding:12px 14px 8px;" class="sheet-section-label">Efetivo ativo</div>
+          <div style="padding:12px 14px 4px;" class="sheet-section-label">Efetivo ativo</div>
+          <div style="padding:0 14px 10px;font-size:11.5px;color:var(--text-meta);line-height:1.38;">A chefia/supervisão (1T Int Dornas) não entra no escalonamento nem no cálculo de carga operacional.</div>
           ${state.team.map(m => {
+            const excluded = isExcludedFromEscalation(m);
             const st = getMemberStats(m);
-            const avgTag = st.avgDays !== null ? `<span class="avg-pill" title="Tempo médio de despacho">⌀ ${formatDaysInt(st.avgDays)}</span>` : '';
+            const avgTag = !excluded && st.avgDays !== null ? `<span class="avg-pill" title="Tempo médio de despacho">⌀ ${formatDaysInt(st.avgDays)}</span>` : '';
             return `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-top:1px solid var(--hairline);">
               <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
                 <span class="member-identity" style="font-size:13.5px;">${renderAvatar(m, 22)}<span>${esc(m.name)}</span></span>
                 <span style="font-size:11px;color:var(--text-meta);display:inline-flex;align-items:center;gap:6px;padding-left:28px;">
-                  <span class="tabular">${st.count} proc. · ${st.points} pts</span>
-                  ${avgTag}
+                  ${excluded
+                    ? `<span class="chefia-tag">Chefia · fora do escalonamento</span>`
+                    : `<span class="tabular">${st.count} proc. · ${st.points} pts</span>${avgTag}`}
                 </span>
               </div>
               <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
@@ -5652,14 +6098,19 @@
        CLIPBOARD & TOAST
        ========================================================================== */
     function copyText(text, msg) {
+      const triggerEl = document.activeElement;
+      const done = () => {
+        showToast(msg || 'Copiado');
+        if (window.ScontMotion) window.ScontMotion.flashCopied(triggerEl);
+      };
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(() => showToast(msg || 'Copiado')).catch(() => fallbackCopy(text, msg));
+        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, msg, triggerEl));
       } else {
-        fallbackCopy(text, msg);
+        fallbackCopy(text, msg, triggerEl);
       }
     }
 
-    function fallbackCopy(text, msg) {
+    function fallbackCopy(text, msg, triggerEl) {
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.style.position = 'fixed';
@@ -5670,6 +6121,7 @@
       document.execCommand('copy');
       document.body.removeChild(ta);
       showToast(msg || 'Copiado');
+      if (window.ScontMotion) window.ScontMotion.flashCopied(triggerEl);
     }
 
     let toastTimer = null;
@@ -5703,7 +6155,10 @@
         isOpen = false;
         const menu = document.getElementById('hub-new-menu');
         const btn = document.getElementById('hub-new-subproc-btn');
-        if (menu) menu.classList.remove('open');
+        if (menu) {
+          if (window.ScontMotion) window.ScontMotion.menuClose(menu, btn);
+          else menu.classList.remove('open');
+        }
         if (btn) btn.setAttribute('aria-expanded', 'false');
       }
       function toggle(e) {
@@ -5715,7 +6170,8 @@
         if (!menu) return;
         if (isOpen) {
           positionMenu();
-          menu.classList.add('open');
+          if (window.ScontMotion) window.ScontMotion.menuOpen(menu, btn);
+          else menu.classList.add('open');
           if (btn) btn.setAttribute('aria-expanded', 'true');
         } else {
           close();
@@ -5778,13 +6234,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=46';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=48';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=46';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=48';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -5792,7 +6248,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=46';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=48';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
