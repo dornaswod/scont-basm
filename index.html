@@ -1229,6 +1229,12 @@
       .tabbar-morph, .tabbar-morph::before, .tabbar-morph .dock-label, .tab-btn, .tab-btn svg { transition: none !important; }
     }
 
+    /* Colapso universal (grid 0fr->1fr): "card que já existia oculto" */
+    .mo-collapse { display: grid; grid-template-rows: 0fr; opacity: 0; transform: translateY(6px) scale(0.988); transform-origin: top center; transition: grid-template-rows .46s var(--motion-glide), opacity .28s ease, transform .46s var(--motion-glide); }
+    .mo-collapse > .mo-collapse-inner { min-height: 0; overflow: hidden; }
+    .mo-collapse.open, .open > .mo-collapse { grid-template-rows: 1fr; opacity: 1; transform: translateY(0) scale(1); }
+    @media (prefers-reduced-motion: reduce) { .mo-collapse { transition: none !important; } }
+
     /* Bottom Sheets (container morphing) */
     .sheet-backdrop {
       position: fixed;
@@ -3085,6 +3091,16 @@
       const idx = tabs.findIndex(b => b.dataset.tab === ui.tab);
       nav.style.setProperty('--index', String(Math.max(0, idx)));
     }
+    // Entrada suave (porte de anki.js enter()) para views/cards dinâmicos
+    const _reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    function enter(el, x = 0, y = 10, delay = 0) {
+      if (!el?.animate || _reducedMotion.matches) return;
+      el.animate(
+        [{ opacity: 0.5, transform: `translate3d(${x}px,${y}px,0) scale(.988)` }, { opacity: 1, transform: 'translate3d(0,0,0) scale(1)' }],
+        { duration: 480, delay, fill: 'backwards', easing: 'cubic-bezier(.26,.72,.12,1)' }
+      );
+    }
+    window.scontEnter = enter;
     function resetDock() {
       const nav = document.getElementById('scont-tabbar');
       const scroller = document.querySelector('#app-content .scroll-view');
@@ -4787,13 +4803,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=23';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=43';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=22';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=42';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -4801,7 +4817,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=23';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=42';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
