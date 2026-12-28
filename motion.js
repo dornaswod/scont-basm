@@ -39,6 +39,46 @@
   // Ciclo de vida por escopo (equivalente a gsap.context() por lista/aba)
   const _contexts = new Map();
   const _openSearches = new Set();
+  const _searchTimers = new Map();
+
+  function setSearchLoading(id, loading) {
+    if (!id) return;
+    const wrap = document.querySelector(`.mo-search-morph[data-mo-search="${CSS.escape(id)}"]`);
+    if (wrap) wrap.classList.toggle("is-filtering", Boolean(loading));
+  }
+
+  function scheduleSearch(id, fn, opts = {}) {
+    if (typeof fn !== "function") return;
+    const key = String(id || "default");
+    const delay = typeof opts.delay === "number" ? opts.delay : 300;
+    const immediate = Boolean(opts.immediate);
+
+    if (_searchTimers.has(key)) {
+      clearTimeout(_searchTimers.get(key));
+      _searchTimers.delete(key);
+    }
+
+    if (immediate || delay <= 0) {
+      setSearchLoading(key, true);
+      try {
+        fn();
+      } finally {
+        requestAnimationFrame(() => setSearchLoading(key, false));
+      }
+      return;
+    }
+
+    setSearchLoading(key, true);
+    const timer = setTimeout(() => {
+      _searchTimers.delete(key);
+      try {
+        fn();
+      } finally {
+        requestAnimationFrame(() => setSearchLoading(key, false));
+      }
+    }, delay);
+    _searchTimers.set(key, timer);
+  }
 
   function revertScope(scopeKey) {
     if (!scopeKey) return;
@@ -157,67 +197,84 @@
     if (!animTargets.length) return null;
 
     const ctx = gsap.context(() => {
-      gsap.set(animTargets, { y: 60, opacity: 0 });
+      // Anima apenas entrada sutil (uma única vez) — nunca oculta cards ao rolar para cima,
+      // evitando conflito visual com a barra horizontal inferior.
+      const scRect =
+        scroller === window
+          ? { top: 0, bottom: window.innerHeight }
+          : scroller.getBoundingClientRect();
+      const belowFold = [];
+      const inView = [];
 
-      ScrollTrigger.batch(animTargets, {
-        scroller,
-        start: "top 88%",
-        onEnter: (batch) => {
-          gsap.to(batch, {
+      animTargets.forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.top <= scRect.bottom + 40) inView.push(el);
+        else belowFold.push(el);
+      });
+
+      if (inView.length) {
+        gsap.fromTo(
+          inView,
+          { y: 10, opacity: 0 },
+          {
             y: 0,
             opacity: 1,
-            duration: 0.9,
-            ease: "power3.out",
-            stagger: 0.08,
+            duration: 0.26,
+            ease: "power2.out",
+            stagger: { each: 0.02, from: "start", amount: 0.14 },
             overwrite: true,
-            clearProps: "transform",
-          });
-        },
-        onLeaveBack: (batch) => {
-          const hideable = batch.filter((el) => !isElementExpanded(el));
-          if (!hideable.length) return;
-          gsap.to(hideable, {
-            y: 60,
-            opacity: 0,
-            duration: 0.5,
-            ease: "power2.in",
-            stagger: 0.04,
-            overwrite: true,
-          });
-        },
-      });
+            clearProps: "transform,opacity",
+          }
+        );
+      }
+
+      if (belowFold.length) {
+        gsap.set(belowFold, { y: 12, opacity: 0 });
+        ScrollTrigger.batch(belowFold, {
+          scroller,
+          start: "top 98%",
+          once: true,
+          onEnter: (batch) => {
+            gsap.to(batch, {
+              y: 0,
+              opacity: 1,
+              duration: 0.26,
+              ease: "power2.out",
+              stagger: { each: 0.02, amount: 0.10 },
+              overwrite: true,
+              clearProps: "transform,opacity",
+            });
+          },
+        });
+      }
     }, containerEl);
 
     _contexts.set(scopeKey, { ctx, root: containerEl });
 
-    // Garante cálculo imediato para elementos já visíveis na dobra inicial
+    // Garante que nenhum card fique preso invisível após layout/refresh
     requestAnimationFrame(() => {
       if (!containerEl.isConnected) return;
       try {
         ScrollTrigger.refresh();
       } catch (_) {}
-      // Proteção extra: garante que itens visíveis no viewport do scroller
-      // nunca fiquem presos em opacity:0 caso o scrollHeight == clientHeight
       const scRect =
         scroller === window
           ? { top: 0, bottom: window.innerHeight }
           : scroller.getBoundingClientRect();
-      const thresholdY = scRect.top + (scRect.bottom - scRect.top) * 0.92;
       const visibleStillHidden = animTargets.filter((el) => {
         if (!el.isConnected) return false;
         const r = el.getBoundingClientRect();
         const op = parseFloat(getComputedStyle(el).opacity || "1");
-        return r.top < thresholdY && r.bottom > scRect.top && op < 0.05;
+        return r.top < scRect.bottom + 20 && r.bottom > scRect.top && op < 0.1;
       });
       if (visibleStillHidden.length) {
         gsap.to(visibleStillHidden, {
           y: 0,
           opacity: 1,
-          duration: 0.9,
-          ease: "power3.out",
-          stagger: 0.08,
+          duration: 0.22,
+          ease: "power2.out",
           overwrite: true,
-          clearProps: "transform",
+          clearProps: "transform,opacity",
         });
       }
     });
@@ -291,12 +348,12 @@
         ? Array.from(cardEl.querySelectorAll(".mo-detail-stagger"))
         : [];
       if (newDetailItems.length) {
-        gsap.set(newDetailItems, { opacity: 0, y: 12 });
+        gsap.set(newDetailItems, { opacity: 0, y: 6 });
       }
 
       Flip.from(state, {
-        duration: 0.52,
-        ease: "power3.inOut",
+        duration: 0.28,
+        ease: "power2.out",
         absolute: false,
         nested: true,
         prune: true,
@@ -309,12 +366,12 @@
         gsap.to(newDetailItems, {
           y: 0,
           opacity: 1,
-          duration: 0.35,
-          stagger: 0.04,
+          duration: 0.22,
+          stagger: 0.02,
           ease: "power2.out",
-          delay: 0.12,
+          delay: 0.05,
           overwrite: true,
-          clearProps: "transform",
+          clearProps: "transform,opacity",
         });
       }
     };
@@ -364,8 +421,8 @@
     const state = Flip.getState(targets, { simple: true });
     mutate();
     Flip.from(state, {
-      duration: opts.duration || 0.44,
-      ease: opts.ease || "power3.inOut",
+      duration: opts.duration || 0.26,
+      ease: opts.ease || "power2.out",
       absolute: false,
       nested: true,
       prune: true,
@@ -383,16 +440,16 @@
       if (items.length) {
         gsap.fromTo(
           items,
-          { opacity: 0, y: 10 },
+          { opacity: 0, y: 6 },
           {
             opacity: 1,
             y: 0,
-            duration: 0.3,
-            stagger: 0.03,
+            duration: 0.2,
+            stagger: 0.018,
             ease: "power2.out",
-            delay: 0.08,
+            delay: 0.04,
             overwrite: true,
-            clearProps: "transform",
+            clearProps: "transform,opacity",
           }
         );
       }
@@ -409,6 +466,7 @@
     placeholder = "Buscar...",
     buttonLabel = "Buscar",
     onInputExpr = "",
+    onEnterExpr = "",
     ariaLabel = "Buscar",
     extraClass = "",
   }) {
@@ -421,6 +479,9 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    const keydownAttr = onEnterExpr
+      ? `onkeydown="if(event.key==='Enter'){event.preventDefault();${onEnterExpr}}"`
+      : "";
 
     return `
       <div class="mo-search-morph ${isOpen ? "is-open" : ""} ${escAttr(extraClass)}" data-mo-search="${escAttr(id)}" data-flip-id="mo-search-${escAttr(id)}">
@@ -430,7 +491,8 @@
         </button>
         <div class="mo-search-field">
           <svg class="mo-search-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="search" class="mo-search-input" data-mo-search-input="${escAttr(id)}" placeholder="${escAttr(placeholder)}" value="${escAttr(valStr)}" ${onInputExpr ? `oninput="${onInputExpr}"` : ""} autocomplete="off" />
+          <input type="search" class="mo-search-input" data-mo-search-input="${escAttr(id)}" placeholder="${escAttr(placeholder)}" value="${escAttr(valStr)}" ${onInputExpr ? `oninput="${onInputExpr}"` : ""} ${keydownAttr} autocomplete="off" />
+          <span class="mo-search-spinner" aria-hidden="true"></span>
           <button type="button" class="mo-search-close" data-mo-search-close="${escAttr(id)}" aria-label="Fechar busca" title="Fechar (Esc)">✕</button>
         </div>
       </div>
@@ -481,8 +543,8 @@
     mutate();
 
     Flip.from(state, {
-      duration: open ? 0.42 : 0.34,
-      ease: "power3.inOut",
+      duration: open ? 0.24 : 0.2,
+      ease: "power2.out",
       absolute: false,
       prune: true,
       simple: true,
@@ -594,6 +656,8 @@
     flipContainer,
     renderMorphSearch,
     setSearchOpen,
+    setSearchLoading,
+    scheduleSearch,
     restoreSearchFocus,
     isSearchOpen: (id) => _openSearches.has(id),
     refresh,

@@ -15,7 +15,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=44"></script>
+  <script defer src="motion.js?v=45"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -55,10 +55,10 @@
       --radius-md: 13px;
       --radius-sm: 9px;
       --radius-pill: 999px;
-      --motion-glide: cubic-bezier(.26, .72, .12, 1);
-      --motion-settle: cubic-bezier(.28, .78, .18, 1.045);
-      --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
-      --ease: cubic-bezier(.26, .72, .12, 1);
+      --motion-glide: cubic-bezier(0.22, 1, 0.36, 1);
+      --motion-settle: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     *, *::before, *::after {
@@ -775,7 +775,7 @@
       overflow-x: hidden;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
-      padding: 4px 16px 24px;
+      padding: 4px 16px calc(96px + env(safe-area-inset-bottom, 0px));
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -784,13 +784,15 @@
     @media (min-width: 980px) {
       .kanban-track {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(var(--kanban-cols, 2), minmax(0, 1fr));
         gap: 16px;
         overflow-x: hidden;
         scroll-snap-type: none;
         padding: 4px 28px 0;
       }
-      .kanban-col { flex: auto; width: auto; padding: 4px 2px 24px; }
+      .kanban-track[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kanban-track[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .kanban-col { flex: auto; width: auto; padding: 4px 2px calc(104px + env(safe-area-inset-bottom, 0px)); }
     }
 
     .desktop-col-title { display: none; }
@@ -1117,10 +1119,10 @@
     }
 
     .tabbar-morph {
-      transition: width .55s var(--motion-settle),
-                  border-radius .55s var(--motion-glide),
-                  padding .55s var(--motion-glide),
-                  box-shadow .4s var(--motion-glide);
+      transition: width .28s var(--motion-glide),
+                  border-radius .28s var(--motion-glide),
+                  padding .28s var(--motion-glide),
+                  box-shadow .24s var(--motion-glide);
     }
 
     .tabbar-morph.is-compact {
@@ -1342,6 +1344,26 @@
       min-width: 0;
     }
     .mo-search-input::placeholder { color: var(--text-subtle); }
+    .mo-search-spinner {
+      position: absolute;
+      right: 34px;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      border: 1.8px solid rgba(var(--accent-rgb), 0.20);
+      border-top-color: var(--accent);
+      opacity: 0;
+      transform: scale(0.75);
+      transition: opacity 0.16s ease, transform 0.16s ease;
+      pointer-events: none;
+    }
+    .mo-search-morph.is-filtering .mo-search-spinner {
+      opacity: 1;
+      transform: scale(1);
+      animation: moSearchSpin 0.65s linear infinite;
+    }
+    .mo-search-morph.is-filtering .mo-search-input { padding-right: 52px; }
+    @keyframes moSearchSpin { to { transform: rotate(360deg); } }
     .mo-search-close {
       position: absolute;
       right: 6px;
@@ -1974,7 +1996,7 @@
         </div>
       </div>
       <div class="pdf-iframe-wrap">
-        <iframe id="pag-pdf-iframe" class="pdf-iframe" title="PAG BASM App" allow="clipboard-read; clipboard-write"></iframe>
+        <iframe id="pag-pdf-iframe" class="pdf-iframe" title="Editor de PDF do PAG" allow="clipboard-read; clipboard-write"></iframe>
       </div>
     </section>
 
@@ -2560,7 +2582,7 @@
         prioridadeMotivo: r.prioridade_motivo || '',
         nome: r.nome_objeto || `Subprocesso ${r.nr_documento}`,
         coluna: col,
-        naMinhaCaixa: [r.na_minha_caixa, r.meu_perfil, r.in_inbox].find(v => typeof v === 'boolean'),
+        naMinhaCaixa: [r.na_minha_caixa, r.in_my_inbox, r.meu_perfil, r.in_inbox].find(v => typeof v === 'boolean'),
         ugAtual: r.ug_atual || 'BASM',
         setorAtual: r.setor_atual || 'SCONT',
         diasParado: Number(r.dias_uteis_parado ?? 0),
@@ -2675,7 +2697,7 @@
           bar = document.createElement('div');
           bar.id = 'dev-sim-bar';
           bar.className = 'dev-sim-bar';
-          bar.innerHTML = '<span>Modo Dev · Visão do Efetivo</span><button type="button" onclick="toggleDevEfetivoMode(false)">Voltar para Gestor</button>';
+          bar.innerHTML = '<span>Simulação · Visão do Efetivo</span><button type="button" onclick="toggleDevEfetivoMode(false)">Voltar para Gestor</button>';
           document.body.appendChild(bar);
         }
       } else if (bar) {
@@ -3631,7 +3653,7 @@
           <section class="glass-card">
             <div class="card-header">
               <h2 class="card-heading">Inércia fora da SCONT</h2>
-              <span class="row-meta">SLA 5d / 15d</span>
+              <span class="row-meta">Prazos 5d / 15d</span>
             </div>
             ${lollipopData.length ? `
               <div class="lollipop-wrap">
@@ -3748,6 +3770,18 @@
       if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(slot, { scope: 'movements' });
     }
 
+    function scheduleMovSearch(val, immediate = false) {
+      ui.movSearch = val;
+      if (window.SCONT_MOTION && typeof window.SCONT_MOTION.scheduleSearch === 'function') {
+        window.SCONT_MOTION.scheduleSearch('mov-search', updateMovementsListDOM, {
+          delay: 300,
+          immediate: Boolean(immediate) || !String(val || '').trim()
+        });
+      } else {
+        updateMovementsListDOM();
+      }
+    }
+
     function renderMovements() {
       const filters = [
         { id: 'todas', label: 'Todas' },
@@ -3761,10 +3795,11 @@
             value: ui.movSearch,
             placeholder: 'Buscar movimentação, Nr. Doc ou objeto',
             buttonLabel: 'Buscar movimentação',
-            onInputExpr: 'ui.movSearch=this.value;updateMovementsListDOM()',
+            onInputExpr: 'scheduleMovSearch(this.value,false)',
+            onEnterExpr: 'scheduleMovSearch(this.value,true)',
             ariaLabel: 'Buscar movimentação'
           })
-        : `<div class="search-field-wrap"><svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" class="search-input" placeholder="Buscar movimentação, Nr. Doc ou objeto" value="${esc(ui.movSearch)}" oninput="ui.movSearch=this.value;updateMovementsListDOM()" /></div>`;
+        : `<div class="search-field-wrap"><svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" class="search-input" placeholder="Buscar movimentação, Nr. Doc ou objeto" value="${esc(ui.movSearch)}" oninput="scheduleMovSearch(this.value,false)" onkeydown="if(event.key==='Enter'){event.preventDefault();scheduleMovSearch(this.value,true);}" /></div>`;
 
       return `
         <div class="mo-search-row" style="margin-bottom:10px;display:flex;align-items:center;gap:8px;">
@@ -3817,12 +3852,13 @@
         { idx: 1, key: 'basm', label: 'Na BASM' },
         { idx: 2, key: 'externo', label: 'Externos' }
       ];
-      const counts = [];
-      const html = cols.map(col => {
-        const items = filterForColumn(col.key);
-        counts.push(items.length);
+      const builtCols = cols.map(col => ({ ...col, items: filterForColumn(col.key) }));
+      const counts = builtCols.map(c => c.items.length);
+      const visibleCols = builtCols.filter(c => c.key !== 'externo' || c.items.length > 0);
+      const html = visibleCols.map(col => {
+        const items = col.items;
         return `
-          <div class="kanban-col" data-col="${col.idx}">
+          <div class="kanban-col" data-col="${col.idx}" data-col-key="${col.key}">
             <div class="desktop-col-title"><span>${col.label}</span><span class="tabular">${items.length}</span></div>
             ${items.length ? items.map(p => {
               const st = getProcessStatus(p);
@@ -3887,7 +3923,7 @@
           </div>
         `;
       }).join('');
-      return { counts, html };
+      return { counts, visibleCount: visibleCols.length, html };
     }
 
     function updateKanbanColumnsDOM() {
@@ -3899,18 +3935,27 @@
           window.SCONT_MOTION.revertScope('kanban-col-1');
           window.SCONT_MOTION.revertScope('kanban-col-2');
         }
+        track.dataset.cols = String(built.visibleCount);
+        track.style.setProperty('--kanban-cols', String(built.visibleCount));
         track.innerHTML = built.html;
         if (window.SCONT_MOTION) window.SCONT_MOTION.initKanbanScroll(track);
       }
-      ['Na SCONT', 'Na BASM', 'Externos'].forEach((lbl, idx) => {
-        const btn = document.getElementById(`seg-btn-${idx}`);
-        if (btn) btn.textContent = `${lbl} (${built.counts[idx]})`;
-      });
+    }
+
+    function scheduleKanbanSearch(val, immediate = false) {
+      ui.kanbanSearch = val;
+      if (window.SCONT_MOTION && typeof window.SCONT_MOTION.scheduleSearch === 'function') {
+        window.SCONT_MOTION.scheduleSearch('kanban-search', updateKanbanColumnsDOM, {
+          delay: 300,
+          immediate: Boolean(immediate) || !String(val || '').trim()
+        });
+      } else {
+        updateKanbanColumnsDOM();
+      }
     }
 
     function renderKanban() {
       const built = buildKanbanColumnsHTML();
-      const labels = ['Na SCONT', 'Na BASM', 'Externos'];
       const base = getBaseProcesses();
       const totalEmp = state.processes.filter(isEmpenho).length;
 
@@ -3925,15 +3970,6 @@
       return `
         <div class="kanban-shell">
           <div class="kanban-top-bar">
-            <div class="segmented-control" role="tablist">
-              <div id="seg-thumb" class="segmented-thumb" style="transform:translateX(${ui.kanbanCol * 100}%);"></div>
-              ${labels.map((lbl, idx) => `
-                <button type="button" id="seg-btn-${idx}" class="segmented-btn ${ui.kanbanCol === idx ? 'active' : ''}" onclick="jumpToColumn(${idx}, true)">
-                  ${lbl} (${built.counts[idx]})
-                </button>
-              `).join('')}
-            </div>
-
             <div class="mo-search-row" style="display:flex;align-items:center;gap:8px;">
               ${window.SCONT_MOTION
                 ? window.SCONT_MOTION.renderMorphSearch({
@@ -3941,10 +3977,11 @@
                     value: ui.kanbanSearch,
                     placeholder: 'Buscar Nr. Doc, PAG, SIGAD, objeto ou despacho',
                     buttonLabel: 'Buscar processo',
-                    onInputExpr: 'ui.kanbanSearch=this.value;updateKanbanColumnsDOM()',
+                    onInputExpr: 'scheduleKanbanSearch(this.value,false)',
+                    onEnterExpr: 'scheduleKanbanSearch(this.value,true)',
                     ariaLabel: 'Buscar processo no quadro'
                   })
-                : `<div class="search-field-wrap"><svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" class="search-input" placeholder="Buscar Nr. Doc, PAG, SIGAD, objeto ou despacho" value="${esc(ui.kanbanSearch)}" oninput="ui.kanbanSearch=this.value;updateKanbanColumnsDOM()" /></div>`}
+                : `<div class="search-field-wrap"><svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" class="search-input" placeholder="Buscar Nr. Doc, PAG, SIGAD, objeto ou despacho" value="${esc(ui.kanbanSearch)}" oninput="scheduleKanbanSearch(this.value,false)" onkeydown="if(event.key==='Enter'){event.preventDefault();scheduleKanbanSearch(this.value,true);}" /></div>`}
             </div>
 
             ${activeFilterParts.length ? `
@@ -3956,11 +3993,11 @@
 
             <div class="chips-scroller">
               <button type="button" class="filter-chip ${ui.showEmpenhos ? 'active' : ''}" onclick="toggleEmpenhos()">
-                ${ui.showEmpenhos ? `Empenhos ON (${totalEmp})` : `Sem empenhos (${totalEmp})`}
+                ${ui.showEmpenhos ? `Com empenhos (${totalEmp})` : `Sem empenhos (${totalEmp})`}
               </button>
               ${ui.scope === 'all' ? `
                 <button type="button" class="filter-chip ${ui.kanbanMember === 'all' ? 'active' : ''}" onclick="ui.kanbanMember='all';renderAll()">Todos (${base.length})</button>
-                <button type="button" class="filter-chip ${ui.kanbanMember === 'unassigned' ? 'active' : ''}" onclick="ui.kanbanMember='unassigned';renderAll()">Sem dono (${base.filter(p => !p.assigneeId).length})</button>
+                <button type="button" class="filter-chip ${ui.kanbanMember === 'unassigned' ? 'active' : ''}" onclick="ui.kanbanMember='unassigned';renderAll()">Sem responsável (${base.filter(p => !p.assigneeId).length})</button>
                 ${state.team.map(m => {
                   const cnt = base.filter(p => p.assigneeId === m.id).length;
                   return `<button type="button" class="filter-chip ${ui.kanbanMember === m.id ? 'active' : ''}" onclick="ui.kanbanMember='${m.id}';renderAll()">${esc(m.shortName)} (${cnt})</button>`;
@@ -3975,25 +4012,20 @@
             </div>
           </div>
 
-          <div id="kanban-track" class="kanban-track">${built.html}</div>
+          <div id="kanban-track" class="kanban-track" data-cols="${built.visibleCount}" style="--kanban-cols:${built.visibleCount};">${built.html}</div>
         </div>
       `;
     }
 
     function updateSegmentedUI(idx) {
       ui.kanbanCol = idx;
-      const thumb = document.getElementById('seg-thumb');
-      if (thumb) thumb.style.transform = `translateX(${idx * 100}%)`;
-      for (let i = 0; i < 3; i++) {
-        const btn = document.getElementById(`seg-btn-${i}`);
-        if (btn) btn.classList.toggle('active', i === idx);
-      }
     }
 
     function jumpToColumn(idx, smooth = true) {
-      const clamped = Math.max(0, Math.min(2, idx));
-      updateSegmentedUI(clamped);
       const track = document.getElementById('kanban-track');
+      const maxCol = track ? Math.max(0, track.querySelectorAll('.kanban-col').length - 1) : 1;
+      const clamped = Math.max(0, Math.min(maxCol, idx));
+      updateSegmentedUI(clamped);
       if (!track || window.innerWidth >= 980) return;
       isProgrammaticScroll = true;
       clearTimeout(progTimer);
@@ -4967,16 +4999,16 @@
         if (window.SCONT_COCKPIT && typeof window.SCONT_COCKPIT.teardown === 'function') window.SCONT_COCKPIT.teardown();
       };
       async function ensureAssetsLoaded() {
-        window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet };
+        window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=44';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=45';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=44';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=45';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -4984,7 +5016,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=44';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=45';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });

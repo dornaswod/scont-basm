@@ -352,34 +352,80 @@
   // ---------------------------------------------------------------------------
   // Posse do subprocesso: o SILOMS só libera editar/assinar/anexar/encaminhar
   // documentos que estão na caixa (perfil) ativa do usuário.
-  // 1) Flag booleana vinda do banco/scanner (na_minha_caixa | meu_perfil | in_inbox)
-  // 2) Fallback: local atual (setor_atual/ug_atual) pertence às caixas da Subseção.
+  // 1) Se alguma flag booleana do scanner (na_minha_caixa | in_my_inbox | meu_perfil | in_inbox)
+  //    estiver explícita como true, libera imediatamente (inclui perfis extras da sessão).
+  // 2) Normaliza localização atual (ug_atual / setor_atual / local_atual / perfil_atual),
+  //    tratando separadores ("·", "•", "-", "–", "—", "/", "|"), prefixo de OM ("BASM"),
+  //    espaços e caixa alta/baixa, e compara com as caixas do perfil ativo do usuário.
   // ---------------------------------------------------------------------------
   function _normBox(s) {
-    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+    return String(s || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toUpperCase()
+      .replace(/[·•–—|]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  function _extractUgAndSetor(proc) {
+    let ug = _normBox(proc?.ugAtual ?? proc?.ug_atual ?? proc?.om_atual ?? "");
+    let setorRaw = String(proc?.setorAtual ?? proc?.setor_atual ?? proc?.local_atual ?? proc?.perfil_atual ?? "").trim();
+    // Se setor vier concatenado como "BASM · GESTOR DE CONTRATOS" ou "BASM - GESTOR DE CONTRATOS"
+    const sepMatch = setorRaw.match(/^\s*([A-Z0-9-]{2,12})\s*[·•\-–—/|:]\s*(.+)$/i);
+    if (sepMatch) {
+      const prefixNorm = _normBox(sepMatch[1]);
+      if (!ug || prefixNorm === ug || prefixNorm === "BASM") {
+        if (!ug) ug = prefixNorm;
+        setorRaw = sepMatch[2].trim();
+      }
+    }
+    let setor = _normBox(setorRaw);
+    // Remove prefixo redundante de OM no início do setor (ex.: "BASM GESTOR DE CONTRATOS")
+    if (setor.startsWith("BASM ")) {
+      if (!ug) ug = "BASM";
+      setor = setor.slice(5).trim();
+    } else if (ug && setor.startsWith(`${ug} `)) {
+      setor = setor.slice(ug.length + 1).trim();
+    }
+    return { ug, setor };
+  }
+  function _boxMatches(setorNorm, candidateNorm) {
+    if (!setorNorm || !candidateNorm) return false;
+    if (setorNorm === candidateNorm) return true;
+    const escaped = candidateNorm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^A-Z0-9])${escaped}([^A-Z0-9]|$)`).test(setorNorm);
   }
   function isSubprocessoNaMinhaCaixa(proc) {
     if (!proc) return false;
     const raw = proc.raw || proc._raw || {};
-    for (const k of ["na_minha_caixa", "meu_perfil", "in_inbox"]) {
-      if (typeof proc[k] === "boolean") return proc[k];
-      if (typeof raw[k] === "boolean") return raw[k];
+    // 1) Se o scanner/banco confirmou explicitamente true (ex.: filtro "Exibir somente documentos no meu perfil"), libera
+    for (const k of ["na_minha_caixa", "in_my_inbox", "meu_perfil", "in_inbox", "naMinhaCaixa"]) {
+      if (proc[k] === true || raw[k] === true) return true;
     }
-    if (typeof proc.naMinhaCaixa === "boolean") return proc.naMinhaCaixa;
-    const ug = _normBox(proc.ugAtual ?? proc.ug_atual);
-    const setor = _normBox(proc.setorAtual ?? proc.setor_atual ?? proc.local_atual ?? proc.perfil_atual);
+
+    // 2) Compara a localização normalizada do processo com o perfil/caixa ativa do usuário
+    const { ug, setor } = _extractUgAndSetor(proc);
     if (!setor) return false;
-    if (ug && !/BASM/.test(ug)) return false;
+    if (ug && !/\bBASM\b/.test(ug)) return false;
+
     const pm = getPerfilMap();
-    const boxes = [
-      "SUBSECAO DE CONTRATOS", "CELULA DE CONTRATOS", "SSCONT", "CCO", "GESTOR DE CONTRATOS",
-      "SCONT", pm.scont, pm.gestor,
-    ].map(_normBox).filter(Boolean);
-    return boxes.some((b) => setor === b || new RegExp(`(^|[^A-Z0-9])${b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Z0-9]|$)`).test(setor));
+    const h = host();
+    const userIsGestor = typeof h.isGestor === "function" ? Boolean(h.isGestor()) : true;
+
+    const scontBoxes = [
+      "SUBSECAO DE CONTRATOS", "CELULA DE CONTRATOS", "SSCONT", "CCO", "SCONT", "CONTRATOS", pm.scont,
+    ];
+    const gestorBoxes = ["GESTOR DE CONTRATOS", pm.gestor];
+    const activeBoxes = (userIsGestor ? [...gestorBoxes, ...scontBoxes] : scontBoxes)
+      .map(_normBox)
+      .filter(Boolean);
+
+    return activeBoxes.some((b) => _boxMatches(setor, b));
   }
   function localAtualLabel(proc) {
     const ug = String(proc?.ugAtual || proc?.ug_atual || "").trim();
     const setor = String(proc?.setorAtual || proc?.setor_atual || proc?.local_atual || proc?.perfil_atual || "").trim();
+    if (ug && setor && _normBox(setor).startsWith(_normBox(ug))) return setor;
     return [ug, setor].filter(Boolean).join(" · ") || "outra caixa";
   }
   function renderReadOnlyNotice(proc, idAttr) {
@@ -392,7 +438,7 @@
           </span>
           <div class="ck-readonly-txt">
             <div class="ck-readonly-title">Somente leitura</div>
-            <div class="ck-readonly-msg">Somente leitura — este processo está atualmente em <strong>${esc(loc)}</strong>. No SILOMS, encaminhamento, anexos e assinaturas só ficam disponíveis quando o documento está na sua caixa.</div>
+            <div class="ck-readonly-msg">Este processo está atualmente em <strong>${esc(loc)}</strong>. No SILOMS, encaminhamento, anexos e assinaturas só ficam disponíveis quando o documento está na sua caixa.</div>
           </div>
         </div>
       </div>`;
@@ -477,7 +523,7 @@
     }
     const mailto = `mailto:${encodeURIComponent(para)}?subject=${encodeURIComponent(assunto)}&body=${encodeURIComponent(corpo)}`;
     try { window.location.href = mailto; } catch {}
-    copyText(`Para: ${para}\nAssunto: ${assunto}\n\n${corpo}`, "E-mail aberto e copiado (Zimbra direto na etapa 10D)");
+    copyText(`Para: ${para}\nAssunto: ${assunto}\n\n${corpo}`, "E-mail aberto e copiado");
     return true;
   }
 
@@ -600,22 +646,22 @@
     const isLocal = Boolean(cs.localAgentId && a && a.agent_id === cs.localAgentId);
     if (!a || !a.last_heartbeat_at) {
       if (cs.localAgent && cs.localAgent.ok) {
-        return { code: "online", label: `Este computador (${cs.localAgent.agent_id})`, isLocal: true };
+        return { code: "online", label: "Este computador conectado", isLocal: true };
       }
-      return { code: "offline", label: "Estação offline", isLocal: false };
+      return { code: "offline", label: "Estação desconectada", isLocal: false };
     }
     if ((Date.now() - new Date(a.last_heartbeat_at).getTime()) / 1000 > STALE_SEC) {
       return { code: "offline", label: "Estação sem sinal", isLocal };
     }
-    const baseLabel = isLocal ? "Este computador" : (a.agent_id === "imac-basm-intraer" ? "Base" : a.agent_id);
+    const baseLabel = isLocal ? "Este computador" : (a.agent_id === "imac-basm-intraer" ? "Estação da Base" : "Estação");
     const m = {
-      online: `${baseLabel} online`,
+      online: `${baseLabel} conectada`,
       busy: `${baseLabel} · processando`,
       waiting_auth: `${baseLabel} · aguardando login`,
       error: `Atenção (${baseLabel})`,
-      offline: "Estação offline",
+      offline: "Estação desconectada",
     };
-    return { code: a.status || "online", label: m[a.status] || `${baseLabel} online`, isLocal };
+    return { code: a.status || "online", label: m[a.status] || `${baseLabel} conectada`, isLocal };
   }
 
   let _lastLocalProbeAt = 0;
@@ -1217,7 +1263,7 @@
           group: "sync_hub_done",
           level: "ok",
           title: "Painéis SILOMS atualizados",
-          detail: `Contratos: ${cnts.contratos ?? 0} · Empenhos: ${cnts.empenhos ?? 0} · NFs: ${cnts.liquidacao ?? 0} · Lotação: ${cnts.lotacao ?? 0}`,
+          detail: `Contratos: ${cnts.contratos ?? 0} · Empenhos: ${cnts.empenhos ?? 0} · NFs: ${cnts.liquidacao ?? 0} · Crédito Disponível: ${cnts.lotacao ?? 0}`,
         });
       } else if (j.status === "completed" && j.action === "flows") {
         if (typeof loadFlowsCatalog === "function") loadFlowsCatalog(true);
@@ -1359,7 +1405,7 @@
       { label: "Sincronizar catálogo de perfis SILOMS", cat: "SILOMS", run: () => enqueueJob("siloms", "profiles", "read_only", { headless: cs.form.headless }) },
       { label: "Abrir login do SILOMS no iMac", cat: "SILOMS", run: () => enqueueJob("siloms", "auth", "read_only", {}) },
       { label: "Atualizar painel da seção agora", cat: "Painel", run: () => enqueueJob("collector", "sync", "read_only", {}) },
-      { label: "Abrir Estação & Preferências", cat: "Sistema", run: () => openSheet({ type: "station" }) },
+      { label: "Abrir Estação e Preferências", cat: "Sistema", run: () => openSheet({ type: "station" }) },
     ];
   }
 
@@ -1625,7 +1671,7 @@
                 <div class="ck-ai-body">${esc(aiMerit.resumo_merito || "")}</div>
                 ${aiMerit.acao_sugerida ? `<div class="ck-ai-sug"><strong>Ação:</strong> ${esc(aiMerit.acao_sugerida)}</div>` : ""}
                 ${aiMerit.despacho_saneador ? `<div style="margin-top:8px;"><button type="button" class="ck-btn" id="ck-ai-use-merit-desp" style="height:28px;font-size:12px;">Aplicar despacho sugerido</button></div>` : ""}
-              ` : `<div class="ck-ai-hint">Avalia o mérito do processo sob demanda (com cache por movimentação).</div>`}
+              ` : `<div class="ck-ai-hint">Avalia o mérito do processo sob demanda (salvo por movimentação).</div>`}
             </div>` : ""}
         </div>
 
@@ -1678,7 +1724,7 @@
             <div class="ck-fiscal-mail">
               <div class="ck-fiscal-mail-head">
                 <span class="ck-fiscal-mail-title"><span class="ck-fiscal-mail-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span><span>E-mail para o Fiscal</span></span>
-                <span class="ck-fiscal-badge">Zimbra direto na 10D</span>
+                <span class="ck-fiscal-badge">Envio via Zimbra</span>
               </div>
               <input type="email" id="ck-fiscal-mail-to" class="ck-input" style="height:34px;font-size:12.5px;" value="${esc(fiscalMail.para || "")}" placeholder="E-mail do fiscal (ex.: fulano@fab.mil.br)" />
               <input type="text" id="ck-fiscal-mail-subj" class="ck-input" style="height:32px;font-size:12px;" value="${esc(fiscalMail.assunto)}" />
@@ -1737,7 +1783,7 @@
       </div>` : ""}
 
       <div class="ck-kv">
-        <div class="ck-kv-row"><span class="ck-kv-k">Status</span><span class="ck-kv-v">${esc(stLabel(job.status))}</span></div>
+        <div class="ck-kv-row"><span class="ck-kv-k">Situação</span><span class="ck-kv-v">${esc(stLabel(job.status))}</span></div>
         ${job.preview_summary?.total_na_grid != null ? `<div class="ck-kv-row"><span class="ck-kv-k">Processos na caixa</span><span class="ck-kv-v tabular">${esc(job.preview_summary.total_na_grid)}</span></div>` : ""}
         ${job.preview_summary?.inspecionados != null ? `<div class="ck-kv-row"><span class="ck-kv-k">Processos verificados</span><span class="ck-kv-v tabular">${esc(job.preview_summary.inspecionados)}</span></div>` : ""}
         <div class="ck-kv-row"><span class="ck-kv-k">${job.mode === "execute" ? "Encaminhados" : "Prontos para envio"}</span><span class="ck-kv-v tabular">${items.length}</span></div>
@@ -1892,7 +1938,7 @@
     if (cs.sheet.type === "alert") {
       const al = cs.sheet.data.alert || {};
       const actions = buildCleanFallbackActions(al);
-      titleEl.textContent = al.remetente_categoria === "controle_interno" ? "Retorno do Controle Interno" : "Conferência & Encaminhamento";
+      titleEl.textContent = al.remetente_categoria === "controle_interno" ? "Retorno do Controle Interno" : "Conferência e Encaminhamento";
       bodyEl.innerHTML = renderAlertSheet(cs.sheet);
 
       const ta = bodyEl.querySelector("#ck-draft-despacho");
@@ -2058,7 +2104,7 @@
       });
 
     } else if (cs.sheet.type === "station") {
-      titleEl.textContent = "Estação da Base & Preferências";
+      titleEl.textContent = "Estação da Base e Preferências";
       bodyEl.innerHTML = renderStationSheet();
       const dp = bodyEl.querySelector("#ck-sh-despacho");
       if (dp) dp.oninput = () => (cs.form.despacho = dp.value);
@@ -2890,7 +2936,7 @@
         <div class="ck-sub">${esc(subtitle)}</div>
       </div>
       <div class="ck-top-right">
-        <button type="button" class="ck-station-pill" data-ck-act="station" title="Status da estação e preferências">
+        <button type="button" class="ck-station-pill" data-ck-act="station" title="Situação da estação e preferências">
           <span class="ck-dot ${esc(st.code)}"></span>
           <span data-station-label>${esc(st.label)}</span>
         </button>
@@ -3247,7 +3293,7 @@
                 <span class="ck-fiscal-mail-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span>
                 <span>E-mail para o Fiscal</span>
               </span>
-              <span class="ck-fiscal-badge">Zimbra direto na 10D</span>
+              <span class="ck-fiscal-badge">Envio via Zimbra</span>
             </div>
             <input type="email" class="ck-input" style="height:34px;font-size:12.5px;" value="${esc(st.fiscalMail.para || "")}" placeholder="E-mail do fiscal (ex.: fulano@fab.mil.br)" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','para',this.value)" />
             <input type="text" class="ck-input" style="height:32px;font-size:12px;" value="${esc(st.fiscalMail.assunto || "")}" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','assunto',this.value)" />
@@ -3477,13 +3523,29 @@
     return profilesState.items.filter((it) => normSearchText(`${it.perfil} ${it.descricao || ""}`).includes(q)).slice(0, 60);
   }
 
+  function renderProfileListItems({ query = "", isHub = false, inlineDoc = "" }) {
+    const filtered = getFilteredProfiles(query);
+    const qTrim = (query || "").trim();
+    const hasExact = qTrim && profilesState.items.some((x) => normSearchText(x.perfil) === normSearchText(qTrim));
+    return `
+      ${filtered.map((it) => `
+        <button type="button" class="ck-prof-opt" data-prof-pick="${esc(it.perfil)}" ${isHub ? `onclick="window.SCONT_FWD.selectCustomPerfil('${esc(inlineDoc)}', this.dataset.profPick)"` : ""}>
+          <span class="ck-prof-opt-name">${esc(it.perfil)}</span>
+          ${it.descricao ? `<span class="ck-prof-opt-desc">${esc(it.descricao)}</span>` : ""}
+        </button>`).join("")}
+      ${!filtered.length && !qTrim ? `<div style="font-size:11.5px;color:var(--text-meta);padding:6px 4px;">${profilesState.loading ? "Carregando catálogo..." : "Catálogo vazio. Clique em Sincronizar ou digite um perfil livre."}</div>` : ""}
+      ${qTrim && !hasExact ? `
+        <button type="button" class="ck-prof-opt" style="border-style:dashed;" data-prof-pick="${esc(qTrim)}" ${isHub ? `onclick="window.SCONT_FWD.selectCustomPerfil('${esc(inlineDoc)}', this.dataset.profPick)"` : ""}>
+          <span class="ck-prof-opt-name">Usar perfil livre: “${esc(qTrim)}”</span>
+          <span class="ck-prof-opt-desc">Perfil personalizado — será localizado no SILOMS</span>
+        </button>` : ""}
+    `;
+  }
+
   function renderProfilePickerBlock({ scopeId, selectedPerfil = "", canSync = false, inlineDoc = "" }) {
     if (!profilePickerState[scopeId]) profilePickerState[scopeId] = { open: false, query: "" };
     const pst = profilePickerState[scopeId];
     const isHub = !!inlineDoc;
-    const filtered = pst.open ? getFilteredProfiles(pst.query) : [];
-    const qTrim = (pst.query || "").trim();
-    const hasExact = qTrim && profilesState.items.some((x) => normSearchText(x.perfil) === normSearchText(qTrim));
 
     return `
       <div class="ck-prof-wrap" data-prof-scope="${esc(scopeId)}">
@@ -3500,21 +3562,11 @@
         ${pst.open ? `
           <div class="ck-prof-picker">
             <div class="ck-prof-search-row">
-              <input type="text" class="ck-input" style="height:32px;font-size:12px;flex:1;" placeholder="Pesquisar perfil real do SILOMS ou digitar nome livre..." value="${esc(pst.query || "")}" data-prof-search="${esc(scopeId)}" ${isHub ? `oninput="window.SCONT_PROFILES.searchHub('${esc(inlineDoc)}', this.value)"` : ""} />
+              <input type="text" class="ck-input" style="height:32px;font-size:12px;flex:1;" placeholder="Pesquisar perfil real do SILOMS ou digitar nome livre..." value="${esc(pst.query || "")}" data-prof-search="${esc(scopeId)}" ${isHub ? `oninput="window.SCONT_PROFILES.searchHub('${esc(inlineDoc)}', this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();window.SCONT_PROFILES.searchHub('${esc(inlineDoc)}', this.value, true);}"` : ""} />
               ${canSync ? `<button type="button" class="ck-btn quiet" style="height:32px;font-size:11px;white-space:nowrap;" data-prof-sync="${esc(scopeId)}" ${isHub ? `onclick="window.SCONT_PROFILES.syncCatalog()"` : ""}>Sincronizar</button>` : ""}
             </div>
-            <div class="ck-prof-list">
-              ${filtered.map((it) => `
-                <button type="button" class="ck-prof-opt" data-prof-pick="${esc(it.perfil)}" ${isHub ? `onclick="window.SCONT_FWD.selectCustomPerfil('${esc(inlineDoc)}', this.dataset.profPick)"` : ""}>
-                  <span class="ck-prof-opt-name">${esc(it.perfil)}</span>
-                  ${it.descricao ? `<span class="ck-prof-opt-desc">${esc(it.descricao)}</span>` : ""}
-                </button>`).join("")}
-              ${!filtered.length && !qTrim ? `<div style="font-size:11.5px;color:var(--text-meta);padding:6px 4px;">${profilesState.loading ? "Carregando catálogo..." : "Catálogo vazio. Clique em Sincronizar ou digite um perfil livre."}</div>` : ""}
-              ${qTrim && !hasExact ? `
-                <button type="button" class="ck-prof-opt" style="border-style:dashed;" data-prof-pick="${esc(qTrim)}" ${isHub ? `onclick="window.SCONT_FWD.selectCustomPerfil('${esc(inlineDoc)}', this.dataset.profPick)"` : ""}>
-                  <span class="ck-prof-opt-name">Usar perfil livre: “${esc(qTrim)}”</span>
-                  <span class="ck-prof-opt-desc">Fallback manual — será buscado no modal do SILOMS</span>
-                </button>` : ""}
+            <div class="ck-prof-list" data-prof-list="${esc(scopeId)}">
+              ${renderProfileListItems({ query: pst.query, isHub, inlineDoc })}
             </div>
             <div class="ck-prof-foot">
               <span class="tabular">${profilesState.items.length} perfil(is) no catálogo${profilesState.updatedAt ? ` · ${fmtDate(profilesState.updatedAt)}` : ""}</span>
@@ -3540,24 +3592,43 @@
     if (clr) clr.onclick = () => onClear();
     const syncBtn = wrap.querySelector(`[data-prof-sync="${scopeId}"]`);
     if (syncBtn) syncBtn.onclick = () => window.SCONT_PROFILES.syncCatalog();
+    const bindPickButtons = (listEl) => {
+      if (!listEl) return;
+      listEl.querySelectorAll("[data-prof-pick]").forEach((opt) => {
+        opt.onclick = () => {
+          profilePickerState[scopeId].open = false;
+          onSelect(opt.dataset.profPick);
+        };
+      });
+    };
+    const listEl = wrap.querySelector(`[data-prof-list="${scopeId}"]`);
+    bindPickButtons(listEl);
     const search = wrap.querySelector(`[data-prof-search="${scopeId}"]`);
     if (search) {
-      search.oninput = () => {
+      let timer = null;
+      const applyFilter = () => {
         profilePickerState[scopeId].query = search.value;
-        const pos = search.selectionStart || search.value.length;
-        renderSheet();
-        const nextInp = document.querySelector(`[data-prof-search="${scopeId}"]`);
-        if (nextInp) { nextInp.focus(); try { nextInp.setSelectionRange(pos, pos); } catch {} }
+        const target = wrap.querySelector(`[data-prof-list="${scopeId}"]`);
+        if (target) {
+          target.innerHTML = renderProfileListItems({ query: search.value, isHub: false });
+          bindPickButtons(target);
+        }
+      };
+      search.oninput = () => {
+        clearTimeout(timer);
+        timer = setTimeout(applyFilter, 260);
+      };
+      search.onkeydown = (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          clearTimeout(timer);
+          applyFilter();
+        }
       };
     }
-    wrap.querySelectorAll("[data-prof-pick]").forEach((opt) => {
-      opt.onclick = () => {
-        profilePickerState[scopeId].open = false;
-        onSelect(opt.dataset.profPick);
-      };
-    });
   }
 
+  const _profHubTimers = {};
   window.SCONT_PROFILES = {
     load: loadProfilesCatalog,
     toggleHub(doc) {
@@ -3567,19 +3638,25 @@
       if (profilePickerState[sid].open) loadProfilesCatalog(false);
       rerenderHubCard(doc);
     },
-    searchHub(doc, val) {
+    searchHub(doc, val, immediate = false) {
       const sid = `hub-${doc}`;
       if (!profilePickerState[sid]) profilePickerState[sid] = { open: true, query: "" };
       profilePickerState[sid].query = val;
-      rerenderHubCard(doc);
-      const nextInp = document.querySelector(`[data-prof-search="${sid}"]`);
-      if (nextInp) { nextInp.focus(); try { nextInp.setSelectionRange(val.length, val.length); } catch {} }
+      clearTimeout(_profHubTimers[sid]);
+      const apply = () => {
+        const listEl = document.querySelector(`[data-prof-list="${CSS.escape(sid)}"]`);
+        if (listEl) {
+          listEl.innerHTML = renderProfileListItems({ query: val, isHub: true, inlineDoc: doc });
+        }
+      };
+      if (immediate) apply();
+      else _profHubTimers[sid] = setTimeout(apply, 260);
     },
     syncCatalog() {
       if (!cs.authorized) { toast("Sincronização de catálogo disponível apenas na estação autorizada."); return; }
       enqueueJob("siloms", "profiles", "read_only", { headless: cs.form.headless }, {
         toastTitle: "Sincronizando catálogo de perfis",
-        toastDetail: "Lendo perfis reais do SILOMS (adicionaretapa)...",
+        toastDetail: "Lendo perfis disponíveis no SILOMS...",
       });
     },
   };
@@ -4108,7 +4185,7 @@
             headless: cs.form.headless,
           },
           {
-            toastTitle: `Prévia de upload enviada · Doc ${inst.docId}`,
+            toastTitle: `Prévia de envio preparada · Doc ${inst.docId}`,
             toastDetail: "Confirme na Cabine assim que a conferência concluir.",
           }
         );
@@ -4378,8 +4455,8 @@
       group: `dl_ready_${docId}`,
       level: "ok",
       title: isZip ? `Pacote pronto: ${filename}` : `PDF pronto: ${filename}`,
-      detail: "Link seguro válido por 5 minutos.",
-      actionLabel: isZip ? "Baixar .zip" : "Abrir PDF",
+      detail: "Acesso seguro válido por 5 minutos.",
+      actionLabel: isZip ? "Baixar pacote" : "Abrir PDF",
       onAction: () => window.open(url, "_blank", "noopener,noreferrer"),
       ttl: 12000,
     });
@@ -4448,15 +4525,15 @@
               </button>` : ""}
             ${readOnly ? "" : `
             <button type="button" class="mini-copy-link" onclick="window.SCONT_DOCS_PANEL.toggleUploader('${esc(docId)}')">
-              ${st.showUploader ? "Ocultar upload" : "+ Anexar PDF"}
+              ${st.showUploader ? "Ocultar envio" : "+ Anexar PDF"}
             </button>`}
           </div>
         </div>
 
         ${st.readyDownload ? `
           <div class="hub-docs-dl-ready">
-            <span><strong>${esc(st.readyDownload.filename)}</strong> pronto (link 5 min)</span>
-            <a class="ck-btn primary" style="height:26px;font-size:11.5px;text-decoration:none;" href="${esc(st.readyDownload.url)}" target="_blank" rel="noopener noreferrer">${st.readyDownload.isZip ? "Baixar .zip ↗" : "Abrir PDF ↗"}</a>
+            <span><strong>${esc(st.readyDownload.filename)}</strong> pronto (disponível por 5 min)</span>
+            <a class="ck-btn primary" style="height:26px;font-size:11.5px;text-decoration:none;" href="${esc(st.readyDownload.url)}" target="_blank" rel="noopener noreferrer">${st.readyDownload.isZip ? "Baixar pacote ↗" : "Abrir PDF ↗"}</a>
           </div>` : ""}
 
         ${st.docs.length ? `
@@ -4544,7 +4621,7 @@
     },
     async downloadDoc(docId, idx) {
       const st = docsPanelState[String(docId)];
-      if (!st || !cs.authorized) return toast("Download direto requer a estação autorizada online.");
+      if (!st || !cs.authorized) return toast("Baixar diretamente requer a estação autorizada conectada.");
       const d = st.docs[idx];
       if (!d) return;
       st.downloadingKey = `${d.seq}:${d.nuxeo_id || d.documento}`;
@@ -4564,7 +4641,7 @@
         {
           background: true,
           toastTitle: `Baixando ${d.documento}…`,
-          toastDetail: "Download direto autenticado (link válido por 5 min).",
+          toastDetail: "Arquivo autenticado (acesso válido por 5 min).",
         }
       );
       if (job && job.id) {
@@ -4595,8 +4672,8 @@
         },
         {
           background: true,
-          toastTitle: `Baixando ${st.docs.length} anexo(s) (.zip)…`,
-          toastDetail: "Download paralelo direto do SILOMS.",
+          toastTitle: `Baixando ${st.docs.length} anexo(s)…`,
+          toastDetail: "Baixando anexos diretamente do SILOMS.",
         }
       );
       if (job && job.id) {
@@ -4935,12 +5012,12 @@
                     <input type="text" class="ck-input" id="ns-flow-search" style="height:32px;font-size:12px;flex:1;" placeholder="Pesquisar fluxo (CCO aparece no topo)..." value="${esc(flowsState.query || "")}" />
                     ${cs.authorized ? `<button type="button" class="ck-btn quiet" id="ns-flow-sync" style="height:32px;font-size:11px;white-space:nowrap;">Sincronizar</button>` : ""}
                   </div>
-                  <div class="ck-prof-list">
+                  <div class="ck-prof-list" id="ns-flow-list">
                     ${filteredFlows.map((fl) => {
                       const isCco = /cco/i.test(String(fl.fluxo || ""));
                       return `<button type="button" class="ck-prof-opt" data-flow-pick="${esc(fl.fluxo)}">
                         <span class="ck-prof-opt-name">${isCco ? `<span class="ck-cco-badge">CCO</span> ` : ""}${esc(fl.fluxo)}</span>
-                        ${fl.descricao || fl.id_fluxo ? `<span class="ck-prof-opt-desc">${esc([fl.id_fluxo ? `ID ${fl.id_fluxo}` : "", fl.descricao].filter(Boolean).join(" · "))}</span>` : ""}
+                        ${fl.descricao || fl.id_fluxo ? `<span class="ck-prof-opt-desc">${esc([fl.id_fluxo ? `Código ${fl.id_fluxo}` : "", fl.descricao].filter(Boolean).join(" · "))}</span>` : ""}
                       </button>`;
                     }).join("")}
                     ${!filteredFlows.length && !qFlow ? `<div style="font-size:11.5px;color:var(--text-meta);padding:6px 4px;">${flowsState.loading ? "Carregando fluxos..." : "Nenhum fluxo sincronizado ainda. Clique em Sincronizar ou digite o nome."}</div>` : ""}
@@ -5088,24 +5165,54 @@
         toastDetail: "O catálogo será atualizado automaticamente (CCO primeiro).",
       });
     }
+    const bindFlowPickButtons = (scope) => {
+      if (!scope) return;
+      scope.querySelectorAll("[data-flow-pick]").forEach((btn) => {
+        btn.onclick = () => {
+          newSubState.fluxo = btn.dataset.flowPick;
+          flowsState.pickerOpen = false;
+          flowsState.query = "";
+          renderSheet();
+        };
+      });
+    };
+    bindFlowPickButtons(bodyEl);
     const fSearch = bodyEl.querySelector("#ns-flow-search");
     if (fSearch) {
-      fSearch.oninput = () => {
+      let flowTimer = null;
+      const applyFlowFilter = () => {
         flowsState.query = fSearch.value;
-        const pos = fSearch.selectionStart || fSearch.value.length;
-        renderSheet();
-        const nextInp = document.querySelector("#ns-flow-search");
-        if (nextInp) { nextInp.focus(); try { nextInp.setSelectionRange(pos, pos); } catch {} }
+        const listEl = bodyEl.querySelector("#ns-flow-list");
+        if (!listEl) return;
+        const filtered = getFilteredFlows(flowsState.query);
+        const qFlow = (flowsState.query || "").trim();
+        listEl.innerHTML = `
+          ${filtered.map((fl) => {
+            const isCco = /cco/i.test(String(fl.fluxo || ""));
+            return `<button type="button" class="ck-prof-opt" data-flow-pick="${esc(fl.fluxo)}">
+              <span class="ck-prof-opt-name">${isCco ? `<span class="ck-cco-badge">CCO</span> ` : ""}${esc(fl.fluxo)}</span>
+              ${fl.descricao || fl.id_fluxo ? `<span class="ck-prof-opt-desc">${esc([fl.id_fluxo ? `Código ${fl.id_fluxo}` : "", fl.descricao].filter(Boolean).join(" · "))}</span>` : ""}
+            </button>`;
+          }).join("")}
+          ${!filtered.length && !qFlow ? `<div style="font-size:11.5px;color:var(--text-meta);padding:6px 4px;">${flowsState.loading ? "Carregando fluxos..." : "Nenhum fluxo sincronizado ainda. Clique em Sincronizar ou digite o nome."}</div>` : ""}
+          ${qFlow ? `<button type="button" class="ck-prof-opt" style="border-style:dashed;" data-flow-pick="${esc(qFlow)}">
+            <span class="ck-prof-opt-name">Usar fluxo digitado: “${esc(qFlow)}”</span>
+          </button>` : ""}
+        `;
+        bindFlowPickButtons(listEl);
+      };
+      fSearch.oninput = () => {
+        clearTimeout(flowTimer);
+        flowTimer = setTimeout(applyFlowFilter, 260);
+      };
+      fSearch.onkeydown = (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          clearTimeout(flowTimer);
+          applyFlowFilter();
+        }
       };
     }
-    bodyEl.querySelectorAll("[data-flow-pick]").forEach((btn) => {
-      btn.onclick = () => {
-        newSubState.fluxo = btn.dataset.flowPick;
-        flowsState.pickerOpen = false;
-        flowsState.query = "";
-        renderSheet();
-      };
-    });
 
     const cancelBtn = bodyEl.querySelector("#ns-cancel-btn");
     if (cancelBtn) cancelBtn.onclick = () => closeSheet();
@@ -5578,7 +5685,7 @@
           <div class="hub-notif-sec-lbl">Diligências Contratuais (${dilSum.radarCount} no radar)</div>
           <div class="hub-notif-item warn clickable" onclick="window.SCONT_NOTIF.openDiligencias()">
             <div class="hub-notif-item-top">
-              <strong>Reajustes & Prorrogações pendentes</strong>
+              <strong>Reajustes e Prorrogações pendentes</strong>
               <span class="sh-pill warn">${dilSum.radarCount}</span>
             </div>
             <div class="hub-notif-item-desc">${esc(dilSum.topAlerts.slice(0, 2).map((a) => `${a.numero_contrato} (${a.tipo_alerta.replace("ALERTA ", "")})`).join(" · "))}</div>
@@ -5651,13 +5758,13 @@
     enqueueSyncHub(modules = "all") {
       return enqueueJob("siloms", "sync_hub", "read_only", { modules, headless: cs.form.headless }, {
         toastTitle: "Sincronizando módulos do SILOMS",
-        toastDetail: "Contratos, Empenhos, Liquidação e Lotação atualizando em segundo plano…",
+        toastDetail: "Contratos, Empenhos, Liquidação e Crédito Disponível atualizando em segundo plano…",
       });
     },
     enqueueZimbraDraft({ para, assunto, corpo }) {
       return enqueueJob("zimbra", "draft_send", "execute", { para, assunto, corpo, headless: cs.form.headless }, {
         toastTitle: `Enviando diligência para ${para}`,
-        toastDetail: "Acompanhe o status na Central de Notificações (sino no topo).",
+        toastDetail: "Acompanhe a situação na Central de Notificações (sino no topo).",
       });
     },
   };
