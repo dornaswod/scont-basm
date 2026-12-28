@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Executa todas as validações ICM e de shell do repositório scont-basm."""
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog="_tools/validar",
+        description="Valida links ICM, shell PWA/sw.js, nomenclatura, contrato Supabase e regras de negócio SCONT.",
+    )
+    parser.parse_args()
+
+    checks = [
+        ("links.py", [sys.executable, "-I", str(ROOT / "_tools" / "links.py")]),
+        ("check-shell.py", [sys.executable, str(ROOT / "_tools" / "check-shell.py")]),
+        ("check-naming.py", [sys.executable, str(ROOT / "_tools" / "check-naming.py")]),
+        ("check-supabase.py", [sys.executable, str(ROOT / "_tools" / "check-supabase.py")]),
+        ("check-business-rules.py", [sys.executable, str(ROOT / "_tools" / "check-business-rules.py")]),
+    ]
+    for name, cmd in checks:
+        print(f"==> Executando {name}...")
+        rc = subprocess.call(cmd, cwd=str(ROOT))
+        if rc != 0:
+            print(f"FALHA em {name} (exit={rc})", file=sys.stderr)
+            return rc
+    print("OK: todas as validacoes de scont-basm passaram sem erros.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

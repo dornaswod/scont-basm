@@ -25,7 +25,7 @@ Lista exata adotada pela seção (levantada de `CONTROLE DE CONTRATOS – CCO`, 
 
 ## 3. Criação de Novo Subprocesso — Responsável (Unidade do ePAG)
 - **Padrão obrigatório pré-selecionado:** **1T Int Dornas** (código `3770023927`, nome de guerra `DORNAS`).
-- No modal de Novo Subprocesso (`cockpit.js`), o campo **Responsável (Unidade do ePAG)** usa combobox de busca inteligente com **`flipping chevron`** (`.mo-chev`), atalhos rápidos da equipe (`1T Int Dornas`, `Sgt Pompeo`, `Sgt Aguiar`) e busca com debounce por nome ou nome de guerra no catálogo de pessoas (`siloms_pessoas` + consulta sob demanda no SILOMS), eliminando a digitação manual de códigos numéricos.
+- No modal de Novo Subprocesso (`cockpit.js`), o campo **Responsável (Unidade do ePAG)** usa combobox de busca inteligente com **`flipping chevron`** (`.mo-chev`), atalhos rápidos da equipe (`1T Int Dornas`, `Sgt Pompeo`, `Sgt Aguiar`) e busca com debounce por nome ou nome de guerra no catálogo de pessoas (`siloms_people` + consulta sob demanda `search_people` no SILOMS), eliminando a digitação manual de códigos numéricos.
 - O valor escolhido segue ponta a ponta no payload `create_subprocess` (`responsavel_epag` + `responsavel_epag_nome` + `responsavel_epag_guerra`) → `scont-agent/plugins/siloms.py` (`--responsavel-epag`) → `siloms-cli/siloms_cli.py` (`#vCD_COMISSAO_PESSOA` / `#IMAGE8` → `aqs01017w`).
 - Na tela de confirmação, exibe sempre o nome legível do responsável (ex.: `Responsável: 1T Int Dornas`), nunca código numérico cru.
 

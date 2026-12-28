@@ -15,7 +15,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=49"></script>
+  <script defer src="motion.js?v=50"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -2436,7 +2436,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="motion.css?v=49" />
+  <link rel="stylesheet" href="motion.css?v=50" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -2556,21 +2556,19 @@
   <div id="hub-notif-backdrop" class="hub-notif-backdrop" onclick="window.SCONT_NOTIF && window.SCONT_NOTIF.close()"></div>
   <div id="hub-notif-popover" class="hub-notif-popover" role="dialog" aria-label="Central de Notificações"></div>
 
-  <!-- Gaveta Placeholder Empenho -->
-  <div id="empenho-backdrop" class="sheet-backdrop" onclick="closeSheet('empenho', event)">
-    <div class="sheet-panel" style="max-width:440px;" onclick="event.stopPropagation()">
+  <!-- Gaveta Solicitação de Empenho, Reforço e Anulação -->
+  <div id="empenho-backdrop" class="sheet-backdrop" onclick="if(window.SCONT_NEW_EMPENHO){window.SCONT_NEW_EMPENHO.close(event);}else{closeSheet('empenho', event);}">
+    <div class="sheet-panel emp-sheet-panel" onclick="event.stopPropagation()">
       <div class="sheet-handle"></div>
-      <div class="sheet-body">
+      <div id="empenho-sheet-body" class="sheet-body">
         <div class="sheet-top">
-          <h2 class="sheet-title">Novo Empenho</h2>
-          <button type="button" class="close-circle" onclick="closeSheet('empenho')" aria-label="Fechar">
+          <h2 class="sheet-title">Solicitação de Empenho</h2>
+          <button type="button" class="close-circle" onclick="if(window.SCONT_NEW_EMPENHO){window.SCONT_NEW_EMPENHO.close();}else{closeSheet('empenho');}" aria-label="Fechar">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
         <div class="empenho-placeholder-box">
-          <span class="empenho-placeholder-badge">Em preparação</span>
-          <p class="empenho-placeholder-text">O fluxo dedicado para criação e acompanhamento de empenhos será conectado diretamente na etapa de empenhos da Subseção de Contratos.</p>
-          <button type="button" class="sheet-btn primary" style="width:100%;" onclick="closeSheet('empenho')">Entendi</button>
+          <p class="empenho-placeholder-text">Carregando carteira de contratos e créditos disponíveis...</p>
         </div>
       </div>
     </div>
@@ -6183,8 +6181,12 @@
           window.SCONT_NEW_SUBPROCESS.open();
         }
       }
-      function openEmpenho() {
+      function openEmpenho(opts) {
         close();
+        if (window.SCONT_NEW_EMPENHO && typeof window.SCONT_NEW_EMPENHO.open === 'function') {
+          window.SCONT_NEW_EMPENHO.open(opts || {});
+          return;
+        }
         const el = document.getElementById('empenho-backdrop');
         if (el) el.classList.add('open');
       }
@@ -6269,13 +6271,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=49';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=50';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=49';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=50';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -6283,7 +6285,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=49';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=50';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });

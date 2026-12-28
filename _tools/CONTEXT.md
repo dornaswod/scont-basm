@@ -3,6 +3,7 @@
 Todos os scripts são Python 3 (biblioteca padrão), executáveis (`chmod +x`), somente leitura e aceitam `--help`.
 
 ## Scripts
+- [validar](validar) — Executa em sequência todas as validações abaixo (`links.py`, `check-shell.py`, `check-naming.py`, `check-supabase.py` e `check-business-rules.py`), com suporte a `--help`.
 - [check-shell.py](check-shell.py) — Valida sintaxe JS (`node --check`), JSON de `manifest.webmanifest`, existência de cada entrada em `SHELL_ASSETS` (`sw.js`) e reporta drift entre `CACHE_NAME` e `?v=` em `index.html`.
 - [check-naming.py](check-naming.py) — Verifica ocorrências de nomes legados (`Célula de Contratos`, `Seção de Contratos`, `SSCONT`) fora da allowlist definida em [../skills/nomenclatura-contratos.md](../skills/nomenclatura-contratos.md).
 - [check-supabase.py](check-supabase.py) — Confirma que as tabelas invioláveis (`cockpit_jobs`, `cockpit_agent_status`, `cockpit_logs`, `cockpit_inbox`) e a Edge Function `cockpit-ai` continuam referenciadas intactas.

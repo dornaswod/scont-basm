@@ -20,11 +20,13 @@ Front-end estático (PWA vanilla HTML/CSS/JS) publicado no **GitHub Pages**, int
 | Editar UI, CSS, JS, PWA, `sw.js` ou entregas Git | [skills/frontend-pwa.md](skills/frontend-pwa.md) |
 | Regras de negócio da SCONT (SILOMS-first, taxonomia CCO, ePAG `3770023927`, Pompeo/Aguiar, escalonamento) | [skills/regras-negocio-scont.md](skills/regras-negocio-scont.md) |
 | Sistema de animações a 60 fps (`window.ScontMotion`) | [skills/ui-animacoes.md](skills/ui-animacoes.md) |
+| Solicitação de Empenho, Reforço e Anulação (campos reais SILOMS e `--dry-run`) | [skills/solicitacao-empenho.md](skills/solicitacao-empenho.md) |
 | Integração com SILOMS/Playwright, `--dry-run`, `mac1`/`mac2` e `local-ai` | [skills/integracao-siloms.md](skills/integracao-siloms.md) |
 | Índice das skills e regras estáveis | [skills/CONTEXT.md](skills/CONTEXT.md) |
 | Validar shell, nomenclatura, contrato Supabase e links ICM | [_tools/CONTEXT.md](_tools/CONTEXT.md) |
 
 ## Checagens rápidas (da raiz do repo)
+- `_tools/validar` (executa todas as checagens abaixo de uma vez; aceita `--help`)
 - `python3 -I _tools/links.py`
 - `_tools/check-shell.py`
 - `_tools/check-naming.py`

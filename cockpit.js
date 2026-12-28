@@ -780,6 +780,13 @@
       if (j.action === "reorder_docs" && j.mode === "execute") return `Reordenação de anexos · Doc ${j.params?.doc_id || ""}`;
       if (j.action === "create_subprocess" && j.mode === "dry_run") return `Preparação de novo subprocesso · ${j.params?.pag || ""}`;
       if (j.action === "create_subprocess" && j.mode === "execute") return `Criação de subprocesso · ${j.params?.pag || ""}`;
+      if (j.action === "request_empenho") {
+        const tipoLbl = j.params?.tipo === "reforco" ? "Reforço" : (j.params?.tipo === "anulacao" ? "Anulação" : "Empenho");
+        const alvo = j.params?.contrato || j.params?.empenho || "";
+        return j.mode === "execute"
+          ? `Envio de ${tipoLbl} no SILOMS${alvo ? ` · ${alvo}` : ""}`
+          : `Modo teste de ${tipoLbl}${alvo ? ` · ${alvo}` : ""}`;
+      }
       if (j.action === "run" && j.mode === "dry_run") return `Verificação SILOMS${suf}`;
       if (j.action === "run" && j.mode === "execute") return `Envio no SILOMS${suf}`;
       if (j.action === "forward") return `Encaminhamento SILOMS${suf}`;
@@ -1244,7 +1251,9 @@
               ? `reorder_docs:${j.params?.doc_id || j.id}`
               : j.action === "create_subprocess"
                 ? `create_subprocess:${j.id}`
-                : `batch:${j.plugin}:${j.action}`;
+                : j.action === "request_empenho"
+                  ? `request_empenho:${j.id}`
+                  : `batch:${j.plugin}:${j.action}`;
       if (byKey.has(sig)) {
         const kept = byKey.get(sig);
         kept._supersededIds = kept._supersededIds || [];
@@ -1256,7 +1265,7 @@
       list.push(j);
     });
     return list.sort((a, b) => {
-      const quickActions = new Set(["dispatch", "upload", "delete_doc", "reorder_docs", "create_subprocess"]);
+      const quickActions = new Set(["dispatch", "upload", "delete_doc", "reorder_docs", "create_subprocess", "request_empenho"]);
       const aRecent = quickActions.has(a.action) && (Date.now() - new Date(a.created_at).getTime()) < 300000 ? 1 : 0;
       const bRecent = quickActions.has(b.action) && (Date.now() - new Date(b.created_at).getTime()) < 300000 ? 1 : 0;
       if (aRecent !== bRecent) return bRecent - aRecent;
@@ -1289,6 +1298,7 @@
           delete_doc: `Exclusão de anexo pronta · Doc ${j.params?.doc_id || ""}`,
           reorder_docs: `Reordenação pronta · Doc ${j.params?.doc_id || ""}`,
           create_subprocess: `Novo subprocesso pronto · ${j.params?.pag || ""}`,
+          request_empenho: `Simulação de empenho conferida · ${j.params?.contrato || j.params?.empenho || ""}`,
         };
         pushToast({
           group: `ready_${j.action}`,
@@ -1300,6 +1310,9 @@
           onAction: () => { cs.view = "inbox"; if (host().switchTab) host().switchTab("cockpit"); rerender(); },
         });
         if (j.action === "upload" && typeof handleUploadDryRunUpdate === "function") handleUploadDryRunUpdate(j);
+        if (j.action === "request_empenho" && window.SCONT_NEW_EMPENHO && typeof window.SCONT_NEW_EMPENHO.onJobUpdate === "function") {
+          window.SCONT_NEW_EMPENHO.onJobUpdate(j);
+        }
       } else if (j.status === "completed" && j.action === "profiles") {
         if (typeof loadProfilesCatalog === "function") loadProfilesCatalog(true);
         const isBgProf = Boolean(j.params?.background);
@@ -1344,6 +1357,8 @@
             detail: `${plural(j.preview_summary?.total ?? 0, "fluxo disponível", "fluxos disponíveis")}.`,
           });
         }
+      } else if (j.status === "completed" && j.action === "search_people") {
+        if (typeof loadEpagPeopleCache === "function") loadEpagPeopleCache(true);
       } else if (j.status === "completed" && j.action === "list_docs") {
         const did = String(j.params?.doc_id || "");
         const docs = Array.isArray(j.preview_items) ? j.preview_items : (j.preview_summary?.documentos || []);
@@ -1365,7 +1380,11 @@
           delete_doc: `Anexo excluído no SILOMS · Doc ${j.params?.doc_id || ""}`,
           reorder_docs: `Ordem de anexos atualizada · Doc ${j.params?.doc_id || ""}`,
           create_subprocess: `Subprocesso criado no SILOMS · #${j.result_summary?.doc_id || ""}`,
+          request_empenho: `Solicitação registrada no SILOMS · ${j.params?.contrato || j.params?.empenho || ""}`,
         };
+        if (j.action === "request_empenho" && window.SCONT_NEW_EMPENHO && typeof window.SCONT_NEW_EMPENHO.onJobUpdate === "function") {
+          window.SCONT_NEW_EMPENHO.onJobUpdate(j);
+        }
         if (typeof handleMutationCompleted === "function") handleMutationCompleted(j);
         pushToast({
           group: `done_${j.action}`,
@@ -1379,6 +1398,9 @@
           onAction: () => openSheet({ type: "job", data: j }),
         });
       } else if (j.status === "failed") {
+        if (j.action === "request_empenho" && window.SCONT_NEW_EMPENHO && typeof window.SCONT_NEW_EMPENHO.onJobUpdate === "function") {
+          window.SCONT_NEW_EMPENHO.onJobUpdate(j);
+        }
         const d = diagnoseError(j.error_message, j);
         pushToast({
           group: "job_failed",
@@ -2665,8 +2687,18 @@
     if (cs.channel || !sb()) return;
     cs.channel = sb().channel("cockpit-live")
       .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_agent_status" }, () => scheduleRefresh(450))
-      .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_jobs" }, () => scheduleRefresh(350))
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "cockpit_logs" }, () => scheduleRefresh(500))
+      .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_jobs" }, (payload) => {
+        scheduleRefresh(350);
+        if (payload?.new?.action === "request_empenho" && window.SCONT_NEW_EMPENHO?.onJobUpdate) {
+          window.SCONT_NEW_EMPENHO.onJobUpdate(payload.new);
+        }
+      })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "cockpit_logs" }, (payload) => {
+        scheduleRefresh(500);
+        if (payload?.new && window.SCONT_NEW_EMPENHO?.onLogInsert) {
+          window.SCONT_NEW_EMPENHO.onLogInsert(payload.new);
+        }
+      })
       .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_inbox" }, () => scheduleRefresh(450))
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_pdf_audits" }, () => scheduleRefresh(400))
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_perfis_catalogo" }, () => {
@@ -2674,6 +2706,9 @@
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_fluxos_catalogo" }, () => {
         if (typeof loadFlowsCatalog === "function") loadFlowsCatalog(true);
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_people" }, () => {
+        if (typeof loadEpagPeopleCache === "function") loadEpagPeopleCache(true);
       })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "siloms_subprocess_docs" }, (payload) => {
         applySubprocessDocsRow(payload?.new);
@@ -5151,16 +5186,17 @@
           nomeCompleto: String(p.nome_completo || p.nome || label || "").trim(),
           codigo,
           sub: String(p.sub || p.om || p.unidade || p.posto_grad || "Cadastro SILOMS").trim(),
-          source: p.source || "siloms_pessoas",
+          source: p.source || "siloms_people",
         });
       };
 
-      // 1) Consulta tabela dedicada siloms_pessoas (populada pelo backend)
+      // 1) Consulta tabela dedicada siloms_people (populada pelo backend 6A)
       try {
         const { data, error } = await sb()
-          .from("siloms_pessoas")
+          .from("siloms_people")
           .select("*")
-          .limit(300);
+          .order("updated_at", { ascending: false })
+          .limit(500);
         if (!error && Array.isArray(data)) {
           data.forEach((r) => {
             const posto = String(r.posto_grad || r.posto || "").trim();
@@ -5173,20 +5209,40 @@
               guerra: guerra || extractWarName(label),
               nome_completo: completo,
               codigo: r.codigo_pessoa || r.cd_pessoa || r.codigo || "",
-              sub: [r.om || r.unidade || "BASM", completo && completo !== label ? completo : ""].filter(Boolean).join(" · "),
-              source: "siloms_pessoas",
+              sub: [r.sg_unidade || r.om || r.unidade || "BASM", completo && completo !== label ? completo : ""].filter(Boolean).join(" · "),
+              source: "siloms_people",
             });
           });
         }
       } catch {}
 
-      // 2) Complementa com militares conhecidos da aba Contratos (comissões de fiscalização)
+      // 2) Complementa com militares conhecidos da aba Contratos (comissões de fiscalização AQS08014W)
       try {
+        const comByCtt = window.SCONT_SILOMS_HUB?.getComissoes?.() || {};
+        Object.values(comByCtt).forEach((rows) => {
+          if (!Array.isArray(rows)) return;
+          rows.forEach((mb) => {
+            if (mb && mb.ativo === false) return;
+            const nm = String(mb.nome || mb.guerra || "").trim();
+            if (!nm) return;
+            pushPerson({
+              label: nm,
+              guerra: extractWarName(mb.nome_guerra || mb.guerra || nm),
+              nome_completo: nm,
+              codigo: mb.cd_comissao_pessoa || mb.codigo_pessoa || "",
+              sub: mb.tipo_funcao ? `${mb.tipo_funcao} · BASM` : "Comissão de Fiscalização",
+              source: "comissao_siloms",
+            });
+          });
+        });
         const hubContratos = window.SCONT_SILOMS_HUB?.getContratos?.() || [];
         if (Array.isArray(hubContratos)) {
           hubContratos.forEach((c) => {
             const m = c?.meta_gestao || {};
-            const membros = Array.isArray(m.comissao_membros) ? m.comissao_membros : [];
+            const silomsMembros = Array.isArray(m.comissao_siloms?.integrantes_ativos)
+              ? m.comissao_siloms.integrantes_ativos
+              : (Array.isArray(m.comissao_siloms) ? m.comissao_siloms : []);
+            const membros = [...silomsMembros, ...(Array.isArray(m.comissao_membros) ? m.comissao_membros : [])];
             membros.forEach((mb) => {
               const nm = String(mb.nome || mb.guerra || "").trim();
               if (!nm) return;
@@ -5194,8 +5250,8 @@
                 label: String(mb.guerra || nm).trim(),
                 guerra: extractWarName(mb.guerra || nm),
                 nome_completo: nm,
-                codigo: mb.codigo_pessoa || "",
-                sub: mb.papel ? `${mb.papel} · BASM` : "Comissão de Fiscalização",
+                codigo: mb.cd_comissao_pessoa || mb.codigo_pessoa || "",
+                sub: (mb.tipo_funcao || mb.papel) ? `${mb.tipo_funcao || mb.papel} · BASM` : "Comissão de Fiscalização",
                 source: "comissao",
               });
             });
@@ -5320,7 +5376,7 @@
         epagPeopleState.remoteSearching = true;
         updateEpagPeopleDropdownList();
         try {
-          await enqueueJob("siloms", "search_person", "read_only", { query: q, headless: cs.form.headless }, {
+          await enqueueJob("siloms", "search_people", "read_only", { query: q, unidade: "BASM" }, {
             background: true,
             toastTitle: `Consultando “${q}” no SILOMS`,
             toastDetail: "Assim que concluído, o nome aparecerá na lista de pessoas.",
@@ -6507,6 +6563,1078 @@
         toastTitle: `Enviando diligência para ${para}`,
         toastDetail: "Acompanhe a situação na Central de Notificações (sino no topo).",
       });
+    },
+  };
+
+  /* ==========================================================================
+     NOVA TELA DE SOLICITAÇÃO DE EMPENHO, REFORÇO E ANULAÇÃO (+ Novo -> Empenho)
+     ========================================================================== */
+  const empModalState = {
+    open: false,
+    tipo: "empenho", // empenho | reforco | anulacao
+    contratos: [],
+    empenhos: [],
+    creditos: [],
+    dataLoaded: false,
+    loadingData: false,
+    contractOpen: false,
+    contractQuery: "",
+    selectedContratoNum: "",
+    creditoOpen: false,
+    creditoQuery: "",
+    neOpen: false,
+    neQuery: "",
+    // Campos reais do SILOMS (aqs08040wse e aqs05056w)
+    ugRequisitante: "BASM",
+    projeto: "TU",
+    natureza: "",
+    subelemento: "",
+    creditoDisponivel: "",
+    valor: "", // SEMPRE em branco ao trocar contrato ou tipo para evitar erro humano
+    quantidadeAjuste: "",
+    modoAjuste: "valor", // valor | quantidade (Reforço e Anulação)
+    descricao: "",
+    observacao: "",
+    empenhoOrigem: "",
+    identificadorOrigem: "",
+    // Aviso de reaproveitamento inteligente
+    prefillSource: null,
+    // Andamento em tempo real (reasoning scroll e conferência)
+    activeJobId: "",
+    activeJobMode: "",
+    activeJobStatus: "",
+    reasoningCtrl: null,
+    lastResult: null,
+    error: "",
+    busy: false,
+  };
+
+  const EMPENHO_PROJECTS = [
+    { codigo: "TU", sigla: "GEST CRT", nome: "Gestão de Contratos" },
+    { codigo: "SA", sigla: "SAUDE", nome: "Área de Saúde" },
+  ];
+
+  function empNormDigits(v) {
+    return String(v || "").replace(/\D+/g, "");
+  }
+
+  function empFmtBRL(v) {
+    const num = Number(v);
+    if (!Number.isFinite(num)) return "R$ 0,00";
+    return num.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  }
+
+  function empParseDateSort(s) {
+    const str = String(s || "").trim();
+    const m = str.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])).getTime();
+    const t = Date.parse(str);
+    return Number.isFinite(t) ? t : 0;
+  }
+
+  function empTipoLabel(tipo) {
+    if (tipo === "reforco") return "Reforço";
+    if (tipo === "anulacao") return "Anulação";
+    return "Empenho";
+  }
+
+  function empGetSelectedContrato() {
+    if (!empModalState.selectedContratoNum) return null;
+    return empModalState.contratos.find((c) => String(c.numero_contrato || "") === empModalState.selectedContratoNum) || null;
+  }
+
+  function empGetContratoEmpresa(c) {
+    if (!c) return "";
+    if (window.SCONT_SILOMS_HUB?._contratosHelpers?.getEmpresaDisplay) {
+      return window.SCONT_SILOMS_HUB._contratosHelpers.getEmpresaDisplay(c);
+    }
+    return String(c.fornecedor || c.meta_gestao?.empresa_nome || "Fornecedor não informado").trim();
+  }
+
+  function empGetLinkedRecords(c) {
+    if (!c) return [];
+    const num = String(c.numero_contrato || "").trim().toUpperCase();
+    const pagDigits = empNormDigits(c.pag);
+    const matches = (empModalState.empenhos || []).filter((e) => {
+      if (num && String(e.contrato || "").trim().toUpperCase() === num) return true;
+      if (pagDigits.length >= 10 && empNormDigits(e.pag) === pagDigits) return true;
+      return false;
+    });
+    return matches.sort((a, b) => {
+      const da = empParseDateSort(a.data_emissao || a.updated_at);
+      const db = empParseDateSort(b.data_emissao || b.updated_at);
+      return db - da;
+    });
+  }
+
+  function empGetLinkedNEs(c) {
+    const linked = empGetLinkedRecords(c);
+    const seen = new Set();
+    const out = [];
+    linked.forEach((e) => {
+      const ne = String(e.ne || e.raw?.Empenho || "").trim();
+      const ident = String(e.identificador || e.raw?.Original || e.raw?.Identificador || "").trim();
+      if (!ne && !ident) return;
+      if (e.tipo_registro !== "empenho" && !/^20\d{2}NE/i.test(ne)) return;
+      const key = `${ne}|${ident}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({
+        ne,
+        identificador: ident,
+        credito: String(e.indicador_lotacao || e.raw?.["Indicador Lotação"] || e.raw?.["I/Lotação"] || "").trim(),
+        nd: String(e.nd || e.raw?.["N.D."] || "").trim(),
+        subelemento: String(e.subelemento || e.raw?.Sb || "").trim(),
+        valorAtual: e.valor_atual ?? e.valor_original ?? 0,
+        saldoLiquidar: e.valor_a_liquidar ?? 0,
+        data: String(e.data_emissao || e.raw?.Data || "").trim(),
+        situacao: String(e.situacao || e.status || "").trim(),
+        obs: String(e.raw?.Obs || "").trim(),
+      });
+    });
+    return out;
+  }
+
+  async function empEnsureData(force = false) {
+    if (empModalState.loadingData) return;
+    const hubCtts = window.SCONT_SILOMS_HUB?.getContratos?.() || [];
+    const hubEmps = window.SCONT_SILOMS_HUB?.getEmpenhos?.() || [];
+    const hubLots = window.SCONT_SILOMS_HUB?.getLotacao?.() || [];
+    if (!force && hubCtts.length > 0 && hubEmps.length > 0) {
+      empModalState.contratos = hubCtts;
+      empModalState.empenhos = hubEmps;
+      empModalState.creditos = hubLots;
+      empModalState.dataLoaded = true;
+      return;
+    }
+    if (!sb()) return;
+    empModalState.loadingData = true;
+    try {
+      const [cRes, eRes, lRes] = await Promise.all([
+        sb().from("siloms_contratos").select("*").order("numero_contrato", { ascending: true }).limit(500),
+        sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).limit(1000),
+        sb().from("siloms_lotacao").select("*").order("saldo", { ascending: false }).limit(500),
+      ]);
+      if (!cRes.error && Array.isArray(cRes.data)) {
+        empModalState.contratos = cRes.data.filter((c) => String(c?.raw?.origem || "").toLowerCase() !== "planilha_scont");
+      }
+      if (!eRes.error && Array.isArray(eRes.data)) empModalState.empenhos = eRes.data;
+      if (!lRes.error && Array.isArray(lRes.data)) empModalState.creditos = lRes.data;
+      empModalState.dataLoaded = true;
+    } catch (err) {
+      console.warn("SCONT_NEW_EMPENHO load:", err);
+    } finally {
+      empModalState.loadingData = false;
+    }
+  }
+
+  function empApplySmartPrefill(c) {
+    empModalState.valor = "";
+    empModalState.quantidadeAjuste = "";
+    empModalState.prefillSource = null;
+    if (!c) return;
+
+    const linked = empGetLinkedRecords(c);
+    const lastSol = linked.find((e) => e.tipo_registro === "solicitacao");
+    const lastAr = linked.find((e) => e.tipo_registro === "anulacao_reforco");
+    const lastEmp = linked.find((e) => e.tipo_registro === "empenho");
+    const primary = empModalState.tipo === "empenho"
+      ? (lastSol || lastAr || lastEmp)
+      : (lastAr || lastSol || lastEmp);
+
+    const tipoCtt = normSearchText(`${c.meta_gestao?.tipo_contrato || ""} ${c.objeto || ""} ${empGetContratoEmpresa(c)}`);
+    empModalState.projeto = /(gsau|saude|medic|hospital|clinic|laborator|credenciamento)/.test(tipoCtt) ? "SA" : "TU";
+    empModalState.ugRequisitante = String(primary?.raw?.["UG Exec"] || c.ug_exec || "BASM").trim().toUpperCase() || "BASM";
+
+    if (primary) {
+      const nd = String(primary.nd || primary.raw?.["N.D."] || lastSol?.nd || lastAr?.nd || "").replace(/\D+/g, "");
+      const sub = String(primary.subelemento || primary.raw?.Sb || lastSol?.subelemento || lastAr?.subelemento || "").replace(/\D+/g, "");
+      const cred = String(primary.indicador_lotacao || primary.raw?.["I/Lotação"] || primary.raw?.["Indicador Lotação"] || lastEmp?.indicador_lotacao || "").trim().toUpperCase();
+      const obs = String(primary.raw?.Obs || lastSol?.raw?.Obs || lastAr?.raw?.Obs || "").trim();
+
+      empModalState.natureza = nd || empModalState.natureza || "339039";
+      empModalState.subelemento = sub || empModalState.subelemento || "";
+      empModalState.creditoDisponivel = cred || "";
+      empModalState.descricao = obs || String(c.objeto || "").trim();
+      empModalState.observacao = obs || "";
+
+      const refNum = String(primary.identificador || primary.ne || primary.raw?.Solicitação || "").trim();
+      const refData = String(primary.data_emissao || primary.raw?.["Dt Solicitação"] || primary.raw?.Data || "").trim();
+      const refTipo = primary.tipo_registro === "solicitacao"
+        ? "última solicitação"
+        : (primary.tipo_registro === "anulacao_reforco" ? "última solicitação de ajuste" : "último empenho");
+      empModalState.prefillSource = {
+        tipo: refTipo,
+        numero: refNum || "registro anterior",
+        data: refData || "",
+      };
+    } else {
+      empModalState.natureza = "339039";
+      empModalState.subelemento = "";
+      empModalState.creditoDisponivel = "";
+      empModalState.descricao = String(c.objeto || "").trim();
+      empModalState.observacao = "";
+    }
+
+    const nes = empGetLinkedNEs(c);
+    if (nes.length > 0) {
+      empModalState.empenhoOrigem = nes[0].ne;
+      empModalState.identificadorOrigem = nes[0].identificador;
+    } else {
+      empModalState.empenhoOrigem = "";
+      empModalState.identificadorOrigem = "";
+    }
+  }
+
+  function empFocusValorInput() {
+    window.setTimeout(() => {
+      const sel = empModalState.tipo !== "empenho" && empModalState.modoAjuste === "quantidade"
+        ? "#emp-inp-qtd"
+        : "#emp-inp-valor";
+      const el = document.querySelector(sel);
+      if (el && typeof el.focus === "function") {
+        el.focus();
+        if (typeof el.select === "function") el.select();
+      }
+    }, 90);
+  }
+
+  function empStepsForMode(tipo, isExecute = false) {
+    const tela = tipo === "empenho"
+      ? "Abrindo tela de Nova solicitação para Contratos"
+      : "Abrindo tela de Anulação e Reforço no SILOMS";
+    const acaoFinal = isExecute
+      ? "Enviando solicitação definitiva no SILOMS"
+      : "Salvando tela de conferência no modo teste";
+    return [
+      "Validando sessão e perfil no SILOMS",
+      tela,
+      "Selecionando contrato e dados base",
+      "Preenchendo e conferindo todos os campos",
+      acaoFinal,
+    ];
+  }
+
+  function empMountReasoning(activeIdx = 0) {
+    const slot = document.getElementById("emp-reasoning-slot");
+    if (!slot) return;
+    if (empModalState.reasoningCtrl && typeof empModalState.reasoningCtrl.destroy === "function") {
+      try { empModalState.reasoningCtrl.destroy(); } catch {}
+    }
+    const steps = empStepsForMode(empModalState.tipo, empModalState.activeJobMode === "execute");
+    if (window.ScontMotion && typeof window.ScontMotion.reasoningMount === "function") {
+      empModalState.reasoningCtrl = window.ScontMotion.reasoningMount(slot, {
+        title: empModalState.activeJobMode === "execute"
+          ? `Executando ${empTipoLabel(empModalState.tipo)} no SILOMS`
+          : `Modo Teste · ${empTipoLabel(empModalState.tipo)} no SILOMS`,
+        rows: 3,
+        steps,
+        active: activeIdx,
+      });
+    } else {
+      slot.innerHTML = `<div class="emp-prefill-notice"><span class="emp-prefill-dot"></span><span>${esc(steps[activeIdx] || steps[0])}</span></div>`;
+    }
+  }
+
+  function empRenderFieldsBlockHtml() {
+    const c = empGetSelectedContrato();
+    const isEmpenho = empModalState.tipo === "empenho";
+    const tipoNome = empTipoLabel(empModalState.tipo);
+    const nes = empGetLinkedNEs(c);
+    const selectedNe = nes.find((x) => x.ne === empModalState.empenhoOrigem || x.identificador === empModalState.identificadorOrigem) || null;
+    const selectedCred = empModalState.creditos.find((x) => String(x.indicador || "").toUpperCase() === String(empModalState.creditoDisponivel || "").toUpperCase()) || null;
+
+    const prefillHtml = !c ? "" : (empModalState.prefillSource
+      ? `<div class="emp-prefill-notice">
+          <span class="emp-prefill-dot"></span>
+          <span>Campos preenchidos com base na ${esc(empModalState.prefillSource.tipo)}${empModalState.prefillSource.data ? ` de <strong>${esc(empModalState.prefillSource.data)}</strong>` : ""} (<strong>${esc(empModalState.prefillSource.numero)}</strong>). Informe apenas o novo valor.</span>
+        </div>`
+      : `<div class="emp-prefill-notice empty">
+          <span class="emp-prefill-dot"></span>
+          <span>Nenhuma solicitação anterior encontrada para este contrato no histórico. Confira os campos abaixo e informe o valor desejado.</span>
+        </div>`);
+
+    const valorSectionHtml = isEmpenho ? `
+      <div class="emp-valor-box emp-col-full">
+        <label class="emp-field-lbl" for="emp-inp-valor">
+          <span>Valor Total do Empenho (R$) <span class="emp-req-dot">*</span></span>
+          <span class="emp-field-hint">Sempre em branco por segurança</span>
+        </label>
+        <input id="emp-inp-valor" type="text" inputmode="decimal" class="emp-input emp-valor-input"
+          placeholder="0,00" value="${esc(empModalState.valor)}" autocomplete="off" />
+      </div>
+    ` : `
+      <div class="emp-valor-box emp-col-full">
+        <div class="emp-field-lbl" style="margin-bottom:6px;">
+          <span>Valor do ${esc(tipoNome)} <span class="emp-req-dot">*</span></span>
+          <span class="emp-field-hint">Preencha apenas valor unitário ou quantidade</span>
+        </div>
+        <div class="emp-adjust-toggle" role="tablist" aria-label="Forma de ajuste">
+          <button type="button" class="emp-adjust-btn ${empModalState.modoAjuste === "valor" ? "active" : ""}" data-emp-adjust="valor">Ajuste no valor unitário (R$)</button>
+          <button type="button" class="emp-adjust-btn ${empModalState.modoAjuste === "quantidade" ? "active" : ""}" data-emp-adjust="quantidade">Ajuste de quantidade</button>
+        </div>
+        ${empModalState.modoAjuste === "quantidade" ? `
+          <input id="emp-inp-qtd" type="text" inputmode="decimal" class="emp-input emp-valor-input"
+            placeholder="0,00" value="${esc(empModalState.quantidadeAjuste)}" autocomplete="off" />
+        ` : `
+          <input id="emp-inp-valor" type="text" inputmode="decimal" class="emp-input emp-valor-input"
+            placeholder="0,00" value="${esc(empModalState.valor)}" autocomplete="off" />
+        `}
+      </div>
+    `;
+
+    const empenhoFieldsHtml = `
+      <div class="emp-fields-grid">
+        ${valorSectionHtml}
+        <div>
+          <label class="emp-field-lbl" for="emp-inp-ug"><span>Unidade Requisitante <span class="emp-req-dot">*</span></span></label>
+          <input id="emp-inp-ug" type="text" class="emp-input" maxlength="9" value="${esc(empModalState.ugRequisitante)}" placeholder="BASM" />
+        </div>
+        <div>
+          <label class="emp-field-lbl" for="emp-inp-proj"><span>Projeto <span class="emp-req-dot">*</span></span></label>
+          <select id="emp-inp-proj" class="emp-select">
+            ${EMPENHO_PROJECTS.map((p) => `<option value="${esc(p.codigo)}" ${empModalState.projeto === p.codigo ? "selected" : ""}>${esc(p.codigo)} · ${esc(p.nome)}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label class="emp-field-lbl" for="emp-inp-nd"><span>Natureza de Despesa <span class="emp-req-dot">*</span></span></label>
+          <input id="emp-inp-nd" type="text" inputmode="numeric" class="emp-input" maxlength="8" value="${esc(empModalState.natureza)}" placeholder="339039" />
+        </div>
+        <div>
+          <label class="emp-field-lbl" for="emp-inp-sub"><span>Subelemento <span class="emp-req-dot">*</span></span></label>
+          <input id="emp-inp-sub" type="text" inputmode="numeric" class="emp-input" maxlength="2" value="${esc(empModalState.subelemento)}" placeholder="50" />
+        </div>
+
+        <div class="emp-col-full">
+          <div class="emp-field-lbl">
+            <span>Crédito Disponível <span class="emp-req-dot">*</span></span>
+            <span class="emp-field-hint">${selectedCred ? `Saldo livre: ${esc(empFmtBRL(selectedCred.saldo))}` : "Selecione o crédito correspondente"}</span>
+          </div>
+          <button type="button" id="emp-cred-trigger" class="emp-combo-trigger" aria-expanded="${empModalState.creditoOpen ? "true" : "false"}">
+            <span class="emp-combo-main">
+              <span class="emp-combo-title">${empModalState.creditoDisponivel ? esc(empModalState.creditoDisponivel) : "Selecionar Crédito Disponível"}</span>
+              <span class="emp-combo-sub">${selectedCred
+                ? `Natureza ${esc(selectedCred.natureza || "não informada")} · PTRES ${esc(selectedCred.ptres || "não informado")} · Saldo ${esc(empFmtBRL(selectedCred.saldo))}`
+                : "Escolha um crédito da unidade ou digite o código"}</span>
+            </span>
+            <svg class="mo-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          ${empModalState.creditoOpen ? `
+            <div class="emp-combo-panel" id="emp-cred-panel">
+              <input id="emp-cred-search" type="text" class="emp-combo-search" placeholder="Filtrar por código, natureza, plano interno ou PTRES..." value="${esc(empModalState.creditoQuery)}" />
+              <div class="emp-combo-list" id="emp-cred-list">${empRenderCreditOptionsHtml(empModalState.creditoQuery)}</div>
+            </div>
+          ` : ""}
+        </div>
+
+        <div class="emp-col-full">
+          <label class="emp-field-lbl" for="emp-inp-desc"><span>Descrição da Requisição <span class="emp-req-dot">*</span></span></label>
+          <textarea id="emp-inp-desc" class="emp-textarea" maxlength="4000" placeholder="Descreva o objeto da despesa para a requisição de empenho...">${esc(empModalState.descricao)}</textarea>
+        </div>
+
+        <div class="emp-col-full">
+          <label class="emp-field-lbl" for="emp-inp-obs">
+            <span>Observação da Solicitação</span>
+            <span class="emp-field-hint">Opcional</span>
+          </label>
+          <textarea id="emp-inp-obs" class="emp-textarea" style="min-height:60px;" maxlength="4000" placeholder="Informações complementares, ramal ou código do plano de trabalho...">${esc(empModalState.observacao)}</textarea>
+        </div>
+      </div>
+    `;
+
+    const reforcoAnulacaoFieldsHtml = `
+      <div class="emp-fields-grid">
+        <div class="emp-col-full">
+          <div class="emp-field-lbl">
+            <span>Nota de Empenho de Origem <span class="emp-req-dot">*</span></span>
+            <span class="emp-field-hint">${nes.length ? `${nes.length} vinculada${nes.length === 1 ? "" : "s"} ao contrato` : "Informe manualmente se não estiver listada"}</span>
+          </div>
+          ${nes.length ? `
+            <button type="button" id="emp-ne-trigger" class="emp-combo-trigger" aria-expanded="${empModalState.neOpen ? "true" : "false"}">
+              <span class="emp-combo-main">
+                <span class="emp-combo-title">${selectedNe ? `${esc(selectedNe.ne || selectedNe.identificador)}${selectedNe.identificador && selectedNe.ne ? ` · ${esc(selectedNe.identificador)}` : ""}` : "Selecionar Nota de Empenho"}</span>
+                <span class="emp-combo-sub">${selectedNe
+                  ? `${selectedNe.credito ? `Crédito Disponível ${esc(selectedNe.credito)} · ` : ""}Atual ${esc(empFmtBRL(selectedNe.valorAtual))} · A liquidar ${esc(empFmtBRL(selectedNe.saldoLiquidar))}`
+                  : "Escolha o empenho que receberá o ajuste"}</span>
+              </span>
+              <svg class="mo-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            ${empModalState.neOpen ? `
+              <div class="emp-combo-panel" id="emp-ne-panel">
+                <div class="emp-combo-list">
+                  ${nes.map((item) => {
+                    const active = item.ne === empModalState.empenhoOrigem && item.identificador === empModalState.identificadorOrigem;
+                    return `
+                      <button type="button" class="mo-dd-opt ${active ? "active" : ""}" data-emp-ne="${esc(item.ne)}" data-emp-ident="${esc(item.identificador)}">
+                        <span class="mo-dd-opt-body">
+                          <span>${esc(item.ne || item.identificador)}</span>
+                          <span class="mo-dd-opt-sub">${[item.identificador ? `ID ${item.identificador}` : "", item.credito ? `Crédito Disponível ${item.credito}` : "", item.data].filter(Boolean).join(" · ")}</span>
+                        </span>
+                        <span class="emp-saldo-badge ${Number(item.saldoLiquidar) > 0 ? "" : "zero"}">${esc(empFmtBRL(item.valorAtual))}</span>
+                      </button>`;
+                  }).join("")}
+                </div>
+              </div>
+            ` : ""}
+          ` : `
+            <div class="emp-fields-grid" style="margin-top:2px;">
+              <input id="emp-inp-ne-manual" type="text" class="emp-input" placeholder="Ex.: 2026NE001532" value="${esc(empModalState.empenhoOrigem)}" />
+              <input id="emp-inp-ident-manual" type="text" class="emp-input" placeholder="Identificador (ex.: 26E1465)" value="${esc(empModalState.identificadorOrigem)}" />
+            </div>
+          `}
+        </div>
+
+        ${valorSectionHtml}
+
+        <div class="emp-col-full">
+          <label class="emp-field-lbl" for="emp-inp-obs">
+            <span>Observação e Justificativa do ${esc(tipoNome)}</span>
+            <span class="emp-field-hint">Enviada ao SILOMS junto ao pedido</span>
+          </label>
+          <textarea id="emp-inp-obs" class="emp-textarea" maxlength="4000" placeholder="Informe a justificativa do ${esc(tipoNome.toLowerCase())}, ofício ou necessidade da unidade...">${esc(empModalState.observacao)}</textarea>
+        </div>
+      </div>
+    `;
+
+    return `${prefillHtml}${isEmpenho ? empenhoFieldsHtml : reforcoAnulacaoFieldsHtml}`;
+  }
+
+  function empRenderContractOptionsHtml(query = "") {
+    const q = normSearchText(query);
+    const list = (empModalState.contratos || []).filter((c) => {
+      if (!q) return true;
+      return normSearchText(`${c.numero_contrato} ${empGetContratoEmpresa(c)} ${c.pag} ${c.objeto}`).includes(q);
+    });
+    if (!list.length) {
+      return `<div class="ck-ns-resp-empty">${empModalState.loadingData ? "Carregando carteira de contratos..." : "Nenhum contrato encontrado para a busca informada."}</div>`;
+    }
+    return list.slice(0, 120).map((c) => {
+      const active = String(c.numero_contrato) === empModalState.selectedContratoNum;
+      const empNome = empGetContratoEmpresa(c);
+      const saldo = Number(c.valor_a_empenhar || 0);
+      return `
+        <button type="button" class="mo-dd-opt ${active ? "active" : ""}" role="option" aria-selected="${active ? "true" : "false"}" data-emp-ctt="${esc(c.numero_contrato)}">
+          <span class="mo-dd-opt-body">
+            <span>${esc(c.numero_contrato)} · ${esc(empNome.slice(0, 44))}</span>
+            <span class="mo-dd-opt-sub">${[c.pag ? `PAG ${c.pag}` : "", String(c.objeto || "").slice(0, 58)].filter(Boolean).join(" · ")}</span>
+          </span>
+          <span class="emp-saldo-badge ${saldo > 0 ? "" : "zero"}">${esc(empFmtBRL(saldo))}</span>
+        </button>`;
+    }).join("");
+  }
+
+  function empRenderCreditOptionsHtml(query = "") {
+    const q = normSearchText(query);
+    const qUp = String(query || "").trim().toUpperCase();
+    const list = (empModalState.creditos || []).filter((il) => {
+      if (!q) return true;
+      return normSearchText(`${il.indicador} ${il.natureza} ${il.subelemento} ${il.ptres} ${il.plano_interno} ${il.acao} ${il.notas_credito}`).includes(q);
+    });
+    const parts = list.slice(0, 60).map((il) => {
+      const code = String(il.indicador || "").trim().toUpperCase();
+      const active = code === String(empModalState.creditoDisponivel || "").toUpperCase();
+      const saldo = Number(il.saldo || 0);
+      return `
+        <button type="button" class="mo-dd-opt ${active ? "active" : ""}" data-emp-cred="${esc(code)}">
+          <span class="mo-dd-opt-body">
+            <span>${esc(code)}${il.plano_interno ? ` · PI ${esc(il.plano_interno)}` : ""}</span>
+            <span class="mo-dd-opt-sub">${[il.natureza ? `ND ${il.natureza}` : "", il.ptres ? `PTRES ${il.ptres}` : "", il.acao ? `Ação ${il.acao}` : ""].filter(Boolean).join(" · ")}</span>
+          </span>
+          <span class="emp-saldo-badge ${saldo > 0 ? "" : "zero"}">${esc(empFmtBRL(saldo))}</span>
+        </button>`;
+    });
+    if (qUp && !list.some((il) => String(il.indicador || "").toUpperCase() === qUp)) {
+      parts.push(`
+        <button type="button" class="mo-dd-opt" style="border-style:dashed;" data-emp-cred="${esc(qUp)}">
+          <span class="mo-dd-opt-body">
+            <span>Usar código “${esc(qUp)}”</span>
+            <span class="mo-dd-opt-sub">Selecionar este Crédito Disponível diretamente no SILOMS</span>
+          </span>
+        </button>`);
+    }
+    return parts.join("") || `<div class="ck-ns-resp-empty">Digite o código do Crédito Disponível para pesquisar.</div>`;
+  }
+
+  function empRenderConferenceHtml() {
+    const res = empModalState.lastResult;
+    if (!res) return "";
+    const campos = res.campos_conferidos || {};
+    const entries = Object.entries(campos).filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "");
+    const labelMap = {
+      contrato: "Contrato",
+      pag: "PAG",
+      ug_requisitante: "Unidade Requisitante",
+      projeto: "Projeto",
+      valor_total: "Valor Total",
+      quantidade: "Quantidade",
+      natureza: "Natureza de Despesa",
+      subelemento: "Subelemento",
+      credito_disponivel: "Crédito Disponível",
+      saldo_credito: "Saldo do Crédito Disponível",
+      descricao: "Descrição",
+      observacao: "Observação",
+      nota_empenho: "Nota de Empenho",
+      identificador: "Identificador",
+      ajuste_valor_unitario: "Ajuste no Valor Unitário",
+      ajuste_quantidade: "Ajuste de Quantidade",
+      ajuste_total: "Ajuste Total Calculado",
+      total_ajustado: "Novo Total do Empenho",
+    };
+    const isAwaiting = empModalState.activeJobStatus === "awaiting_approval" && empModalState.activeJobId;
+    return `
+      <div class="emp-conf-card">
+        <div class="emp-conf-title">Conferência dos campos preenchidos no SILOMS</div>
+        <div class="emp-conf-grid">
+          ${entries.map(([k, v]) => `
+            <div class="emp-conf-kv">
+              <span>${esc(labelMap[k] || k)}</span>
+              <strong>${esc(String(v))}</strong>
+            </div>
+          `).join("")}
+        </div>
+        ${res.screenshot_url ? `
+          <div class="emp-shot-wrap">
+            <img src="${esc(res.screenshot_url)}" alt="Captura de conferência da tela preenchida no SILOMS" loading="lazy" />
+          </div>
+        ` : ""}
+        ${isAwaiting ? `
+          <div class="emp-actions-bar" style="justify-content:space-between;">
+            <span class="emp-field-hint">Modo teste concluído sem enviar. Revise a imagem acima antes de confirmar.</span>
+            <button type="button" id="emp-confirm-real-btn" class="sheet-btn primary">Confirmar envio real no SILOMS</button>
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }
+
+  function renderEmpenhoModal() {
+    const body = document.getElementById("empenho-sheet-body");
+    if (!body) return;
+    const c = empGetSelectedContrato();
+    const totalCtts = empModalState.contratos.length;
+    const tipoNome = empTipoLabel(empModalState.tipo);
+
+    body.innerHTML = `
+      <div class="sheet-top">
+        <div>
+          <h2 class="sheet-title">Nova Solicitação · ${esc(tipoNome)}</h2>
+          <div class="emp-modal-sub">Preenchimento assistido com conferência obrigatória em modo teste antes do envio ao SILOMS.</div>
+        </div>
+        <button type="button" class="close-circle" onclick="window.SCONT_NEW_EMPENHO.close()" aria-label="Fechar">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="emp-modal-wrap">
+        <div class="emp-seg-bar" role="tablist" aria-label="Tipo de solicitação">
+          <button type="button" role="tab" aria-selected="${empModalState.tipo === "empenho" ? "true" : "false"}" class="emp-seg-btn ${empModalState.tipo === "empenho" ? "active" : ""}" data-emp-mode="empenho">Empenho</button>
+          <button type="button" role="tab" aria-selected="${empModalState.tipo === "reforco" ? "true" : "false"}" class="emp-seg-btn tone-reforco ${empModalState.tipo === "reforco" ? "active" : ""}" data-emp-mode="reforco">Reforço</button>
+          <button type="button" role="tab" aria-selected="${empModalState.tipo === "anulacao" ? "true" : "false"}" class="emp-seg-btn tone-anulacao ${empModalState.tipo === "anulacao" ? "active" : ""}" data-emp-mode="anulacao">Anulação</button>
+        </div>
+
+        <div class="emp-section-card">
+          <div>
+            <div class="emp-field-lbl">
+              <span>Contrato <span class="emp-req-dot">*</span></span>
+              <span class="emp-field-hint">${totalCtts ? `${totalCtts} contratos vigentes` : "Carregando carteira..."}</span>
+            </div>
+            <button type="button" id="emp-ctt-trigger" class="emp-combo-trigger" aria-expanded="${empModalState.contractOpen ? "true" : "false"}">
+              <span class="emp-combo-main">
+                <span class="emp-combo-title">${c ? `${esc(c.numero_contrato)} · ${esc(empGetContratoEmpresa(c))}` : "Pesquisar e selecionar contrato..."}</span>
+                <span class="emp-combo-sub">${c ? `${c.pag ? `PAG ${esc(c.pag)} · ` : ""}${esc(String(c.objeto || "").slice(0, 72))}` : "Busque pelo número do contrato, empresa, PAG ou objeto"}</span>
+              </span>
+              <svg class="mo-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            ${empModalState.contractOpen ? `
+              <div class="emp-combo-panel" id="emp-ctt-panel">
+                <input id="emp-ctt-search" type="text" class="emp-combo-search" placeholder="Digite o número do contrato, razão social ou PAG..." value="${esc(empModalState.contractQuery)}" autocomplete="off" />
+                <div class="emp-combo-list" id="emp-ctt-list">${empRenderContractOptionsHtml(empModalState.contractQuery)}</div>
+              </div>
+            ` : ""}
+          </div>
+
+          ${c ? `
+            <div class="emp-ctt-summary">
+              ${c.pag ? `<span class="emp-ctt-chip"><strong>PAG:</strong> ${esc(c.pag)}</span>` : ""}
+              <span class="emp-ctt-chip saldo-ok">Saldo a empenhar: ${esc(empFmtBRL(c.valor_a_empenhar || 0))}</span>
+              ${c.data_final ? `<span class="emp-ctt-chip">Vigência até ${esc(c.data_final)}</span>` : ""}
+            </div>
+          ` : ""}
+        </div>
+
+        <div id="emp-fields-wrap" class="emp-section-card">
+          ${empRenderFieldsBlockHtml()}
+        </div>
+
+        <div id="emp-reasoning-slot"></div>
+        ${empRenderConferenceHtml()}
+        ${empModalState.error ? `<div class="emp-err-box">${esc(empModalState.error)}</div>` : ""}
+
+        <div class="emp-safety-pill">
+          <span>Trava de segurança ativa: o preenchimento será conferido em modo teste antes de qualquer envio real no SILOMS.</span>
+        </div>
+
+        <div class="emp-actions-bar">
+          <button type="button" class="sheet-btn" onclick="window.SCONT_NEW_EMPENHO.close()">Cancelar</button>
+          <button type="button" id="emp-run-dry-btn" class="sheet-btn primary" ${empModalState.busy ? "disabled" : ""}>
+            ${empModalState.busy ? "Executando conferência..." : `Testar preenchimento (${esc(tipoNome)})`}
+          </button>
+        </div>
+      </div>
+    `;
+
+    bindEmpenhoModalEvents(body);
+    if (empModalState.activeJobId && empModalState.busy) {
+      empMountReasoning(0);
+    }
+  }
+
+  function bindEmpenhoFieldEvents(scope) {
+    if (!scope) return;
+    const bindVal = (sel, key) => {
+      const el = scope.querySelector(sel);
+      if (!el) return;
+      el.oninput = (e) => { empModalState[key] = e.target.value; };
+      el.onchange = (e) => { empModalState[key] = e.target.value; };
+    };
+    bindVal("#emp-inp-valor", "valor");
+    bindVal("#emp-inp-qtd", "quantidadeAjuste");
+    bindVal("#emp-inp-ug", "ugRequisitante");
+    bindVal("#emp-inp-proj", "projeto");
+    bindVal("#emp-inp-nd", "natureza");
+    bindVal("#emp-inp-sub", "subelemento");
+    bindVal("#emp-inp-desc", "descricao");
+    bindVal("#emp-inp-obs", "observacao");
+    bindVal("#emp-inp-ne-manual", "empenhoOrigem");
+    bindVal("#emp-inp-ident-manual", "identificadorOrigem");
+
+    scope.querySelectorAll("[data-emp-adjust]").forEach((btn) => {
+      btn.onclick = () => {
+        const nextAdj = btn.dataset.empAdjust === "quantidade" ? "quantidade" : "valor";
+        if (nextAdj === empModalState.modoAjuste) return;
+        empModalState.modoAjuste = nextAdj;
+        empModalState.valor = "";
+        empModalState.quantidadeAjuste = "";
+        const wrap = document.getElementById("emp-fields-wrap");
+        const mutate = () => {
+          if (wrap) {
+            wrap.innerHTML = empRenderFieldsBlockHtml();
+            bindEmpenhoFieldEvents(wrap);
+          }
+        };
+        if (window.ScontMotion?.resize && wrap) window.ScontMotion.resize(wrap, mutate, { duration: 320 });
+        else mutate();
+        empFocusValorInput();
+      };
+    });
+
+    const credBtn = scope.querySelector("#emp-cred-trigger");
+    if (credBtn) {
+      credBtn.onclick = () => {
+        empModalState.creditoOpen = !empModalState.creditoOpen;
+        const wrap = document.getElementById("emp-fields-wrap");
+        const mutate = () => {
+          if (wrap) {
+            wrap.innerHTML = empRenderFieldsBlockHtml();
+            bindEmpenhoFieldEvents(wrap);
+          }
+        };
+        if (window.ScontMotion?.resize && wrap) window.ScontMotion.resize(wrap, mutate, { duration: 280 });
+        else mutate();
+        if (empModalState.creditoOpen) {
+          window.setTimeout(() => { document.getElementById("emp-cred-search")?.focus(); }, 60);
+        }
+      };
+    }
+
+    const credSearch = scope.querySelector("#emp-cred-search");
+    if (credSearch) {
+      credSearch.oninput = (e) => {
+        empModalState.creditoQuery = e.target.value;
+        const listEl = document.getElementById("emp-cred-list");
+        if (listEl) {
+          listEl.innerHTML = empRenderCreditOptionsHtml(empModalState.creditoQuery);
+          bindCreditOptionClicks(listEl);
+        }
+      };
+    }
+    bindCreditOptionClicks(scope);
+
+    const neBtn = scope.querySelector("#emp-ne-trigger");
+    if (neBtn) {
+      neBtn.onclick = () => {
+        empModalState.neOpen = !empModalState.neOpen;
+        const wrap = document.getElementById("emp-fields-wrap");
+        const mutate = () => {
+          if (wrap) {
+            wrap.innerHTML = empRenderFieldsBlockHtml();
+            bindEmpenhoFieldEvents(wrap);
+          }
+        };
+        if (window.ScontMotion?.resize && wrap) window.ScontMotion.resize(wrap, mutate, { duration: 280 });
+        else mutate();
+      };
+    }
+    scope.querySelectorAll("[data-emp-ne]").forEach((opt) => {
+      opt.onclick = () => {
+        empModalState.empenhoOrigem = opt.dataset.empNe || "";
+        empModalState.identificadorOrigem = opt.dataset.empIdent || "";
+        empModalState.neOpen = false;
+        empModalState.valor = "";
+        empModalState.quantidadeAjuste = "";
+        const wrap = document.getElementById("emp-fields-wrap");
+        if (wrap) {
+          wrap.innerHTML = empRenderFieldsBlockHtml();
+          bindEmpenhoFieldEvents(wrap);
+        }
+        empFocusValorInput();
+      };
+    });
+  }
+
+  function bindCreditOptionClicks(scope) {
+    if (!scope) return;
+    scope.querySelectorAll("[data-emp-cred]").forEach((opt) => {
+      opt.onclick = () => {
+        empModalState.creditoDisponivel = String(opt.dataset.empCred || "").trim().toUpperCase();
+        empModalState.creditoOpen = false;
+        empModalState.creditoQuery = "";
+        const wrap = document.getElementById("emp-fields-wrap");
+        const mutate = () => {
+          if (wrap) {
+            wrap.innerHTML = empRenderFieldsBlockHtml();
+            bindEmpenhoFieldEvents(wrap);
+          }
+        };
+        if (window.ScontMotion?.resize && wrap) window.ScontMotion.resize(wrap, mutate, { duration: 260 });
+        else mutate();
+      };
+    });
+  }
+
+  function bindContractOptionClicks(scope) {
+    if (!scope) return;
+    scope.querySelectorAll("[data-emp-ctt]").forEach((opt) => {
+      opt.onclick = () => {
+        const num = opt.dataset.empCtt || "";
+        empModalState.selectedContratoNum = num;
+        empModalState.contractOpen = false;
+        empModalState.contractQuery = "";
+        empModalState.error = "";
+        empModalState.lastResult = null;
+        empApplySmartPrefill(empGetSelectedContrato());
+        renderEmpenhoModal();
+        empFocusValorInput();
+      };
+    });
+  }
+
+  function bindEmpenhoModalEvents(body) {
+    body.querySelectorAll("[data-emp-mode]").forEach((btn) => {
+      btn.onclick = () => {
+        const nextMode = btn.dataset.empMode;
+        if (!nextMode || nextMode === empModalState.tipo) return;
+        empModalState.tipo = nextMode;
+        empModalState.creditoOpen = false;
+        empModalState.neOpen = false;
+        empModalState.error = "";
+        empModalState.lastResult = null;
+        empModalState.valor = "";
+        empModalState.quantidadeAjuste = "";
+        if (empGetSelectedContrato()) empApplySmartPrefill(empGetSelectedContrato());
+
+        body.querySelectorAll("[data-emp-mode]").forEach((b) => {
+          const act = b.dataset.empMode === nextMode;
+          b.classList.toggle("active", act);
+          b.setAttribute("aria-selected", act ? "true" : "false");
+        });
+        const titleEl = body.querySelector(".sheet-title");
+        if (titleEl) titleEl.textContent = `Nova Solicitação · ${empTipoLabel(nextMode)}`;
+        const runBtn = body.querySelector("#emp-run-dry-btn");
+        if (runBtn && !empModalState.busy) runBtn.textContent = `Testar preenchimento (${empTipoLabel(nextMode)})`;
+
+        const wrap = document.getElementById("emp-fields-wrap");
+        const mutate = () => {
+          if (wrap) {
+            wrap.innerHTML = empRenderFieldsBlockHtml();
+            bindEmpenhoFieldEvents(wrap);
+          }
+        };
+        if (window.ScontMotion?.resize && wrap) {
+          window.ScontMotion.resize(wrap, mutate, { duration: 360 });
+        } else {
+          mutate();
+        }
+        if (empGetSelectedContrato()) empFocusValorInput();
+      };
+    });
+
+    const cttTrigger = body.querySelector("#emp-ctt-trigger");
+    if (cttTrigger) {
+      cttTrigger.onclick = () => {
+        empModalState.contractOpen = !empModalState.contractOpen;
+        renderEmpenhoModal();
+        if (empModalState.contractOpen) {
+          window.setTimeout(() => { document.getElementById("emp-ctt-search")?.focus(); }, 60);
+        }
+      };
+    }
+
+    const cttSearch = body.querySelector("#emp-ctt-search");
+    if (cttSearch) {
+      cttSearch.oninput = (e) => {
+        empModalState.contractQuery = e.target.value;
+        const listEl = document.getElementById("emp-ctt-list");
+        if (listEl) {
+          listEl.innerHTML = empRenderContractOptionsHtml(empModalState.contractQuery);
+          bindContractOptionClicks(listEl);
+        }
+      };
+    }
+    bindContractOptionClicks(body);
+    bindEmpenhoFieldEvents(body);
+
+    const runBtn = body.querySelector("#emp-run-dry-btn");
+    if (runBtn) {
+      runBtn.onclick = () => submitEmpenhoDryRun();
+    }
+    const confirmRealBtn = body.querySelector("#emp-confirm-real-btn");
+    if (confirmRealBtn) {
+      confirmRealBtn.onclick = () => confirmEmpenhoExecute();
+    }
+  }
+
+  async function submitEmpenhoDryRun() {
+    if (!cs.authorized) {
+      empModalState.error = "A execução no SILOMS está disponível apenas para a estação autorizada.";
+      renderEmpenhoModal();
+      return;
+    }
+    const c = empGetSelectedContrato();
+    if (!c) {
+      empModalState.error = "Selecione um contrato antes de iniciar o teste no SILOMS.";
+      renderEmpenhoModal();
+      return;
+    }
+    const isEmpenho = empModalState.tipo === "empenho";
+    const valorLimpo = String(empModalState.valor || "").trim();
+    const qtdLimpa = String(empModalState.quantidadeAjuste || "").trim();
+
+    if (isEmpenho) {
+      if (!valorLimpo) {
+        empModalState.error = "Informe o Valor Total do Empenho.";
+        renderEmpenhoModal();
+        empFocusValorInput();
+        return;
+      }
+      if (!String(empModalState.natureza || "").trim() || !String(empModalState.subelemento || "").trim()) {
+        empModalState.error = "Informe a Natureza de Despesa e o Subelemento.";
+        renderEmpenhoModal();
+        return;
+      }
+      if (!String(empModalState.creditoDisponivel || "").trim()) {
+        empModalState.error = "Selecione o Crédito Disponível antes de continuar.";
+        renderEmpenhoModal();
+        return;
+      }
+      if (!String(empModalState.descricao || "").trim()) {
+        empModalState.error = "Preencha a Descrição da Requisição.";
+        renderEmpenhoModal();
+        return;
+      }
+    } else {
+      if (!String(empModalState.empenhoOrigem || "").trim() && !String(empModalState.identificadorOrigem || "").trim()) {
+        empModalState.error = "Selecione ou informe a Nota de Empenho de origem.";
+        renderEmpenhoModal();
+        return;
+      }
+      if (empModalState.modoAjuste === "quantidade" && !qtdLimpa) {
+        empModalState.error = "Informe a quantidade para o ajuste.";
+        renderEmpenhoModal();
+        empFocusValorInput();
+        return;
+      }
+      if (empModalState.modoAjuste !== "quantidade" && !valorLimpo) {
+        empModalState.error = `Informe o valor do ${empTipoLabel(empModalState.tipo).toLowerCase()}.`;
+        renderEmpenhoModal();
+        empFocusValorInput();
+        return;
+      }
+    }
+
+    empModalState.busy = true;
+    empModalState.error = "";
+    empModalState.lastResult = null;
+    empModalState.activeJobMode = "dry_run";
+    empModalState.activeJobStatus = "queued";
+    renderEmpenhoModal();
+    empMountReasoning(0);
+
+    const payload = {
+      tipo: empModalState.tipo,
+      contrato: c.numero_contrato,
+      cod_contrato: c.cod_contrato || "",
+      pag: c.pag || "",
+      ug_requisitante: String(empModalState.ugRequisitante || "BASM").trim().toUpperCase(),
+      projeto: String(empModalState.projeto || "TU").trim().toUpperCase(),
+      natureza: String(empModalState.natureza || "").replace(/\D+/g, ""),
+      subelemento: String(empModalState.subelemento || "").replace(/\D+/g, ""),
+      credito_disponivel: String(empModalState.creditoDisponivel || "").trim().toUpperCase(),
+      valor: empModalState.modoAjuste === "quantidade" && !isEmpenho ? "" : valorLimpo,
+      quantidade: empModalState.modoAjuste === "quantidade" && !isEmpenho ? qtdLimpa : "",
+      descricao: String(empModalState.descricao || "").trim(),
+      observacao: String(empModalState.observacao || "").trim(),
+      empenho: String(empModalState.empenhoOrigem || "").trim(),
+      identificador: String(empModalState.identificadorOrigem || "").trim(),
+      headless: true,
+    };
+
+    try {
+      const job = await enqueueJob("siloms", "request_empenho", "dry_run", payload, {
+        silentToast: true,
+      });
+      if (!job || !job.id) {
+        empModalState.busy = false;
+        empModalState.error = "Não foi possível enviar a simulação para a estação.";
+        renderEmpenhoModal();
+        return;
+      }
+      empModalState.activeJobId = job.id;
+    } catch (err) {
+      empModalState.busy = false;
+      empModalState.error = String(err?.message || err || "Falha ao iniciar o modo teste.");
+      renderEmpenhoModal();
+    }
+  }
+
+  async function confirmEmpenhoExecute() {
+    if (!empModalState.activeJobId || empModalState.busy) return;
+    const tipoNome = empTipoLabel(empModalState.tipo);
+    if (!window.confirm(`Confirmar o envio definitivo da solicitação de ${tipoNome} no SILOMS?`)) return;
+    empModalState.busy = true;
+    empModalState.activeJobMode = "execute";
+    empModalState.error = "";
+    renderEmpenhoModal();
+    empMountReasoning(0);
+    try {
+      const itemId = String(empModalState.lastResult?.item_id || `empenho_${empModalState.tipo}`);
+      const { error } = await sb().rpc("cockpit_approve_and_enqueue_execute", {
+        p_dry_run_job_id: empModalState.activeJobId,
+        p_selected_ids: [itemId],
+      });
+      if (error) throw error;
+      if (window.ScontMotion?.pushBanner) {
+        window.ScontMotion.pushBanner({
+          title: `Envio de ${tipoNome} autorizado`,
+          message: "A estação está finalizando o registro no SILOMS.",
+          tone: "info",
+          timeout: 5500,
+        });
+      }
+      await refresh(true);
+    } catch (err) {
+      empModalState.busy = false;
+      empModalState.error = `Não foi possível confirmar o envio: ${err?.message || err}`;
+      renderEmpenhoModal();
+    }
+  }
+
+  window.SCONT_NEW_EMPENHO = {
+    async open(opts = {}) {
+      const backdrop = document.getElementById("empenho-backdrop");
+      if (!backdrop) return;
+      empModalState.open = true;
+      empModalState.error = "";
+      empModalState.contractOpen = false;
+      empModalState.creditoOpen = false;
+      empModalState.neOpen = false;
+      if (opts.tipo && ["empenho", "reforco", "anulacao"].includes(opts.tipo)) {
+        empModalState.tipo = opts.tipo;
+      }
+      backdrop.classList.add("open");
+      renderEmpenhoModal();
+      await empEnsureData(false);
+      if (opts.contrato) {
+        empModalState.selectedContratoNum = String(opts.contrato);
+        empApplySmartPrefill(empGetSelectedContrato());
+      }
+      renderEmpenhoModal();
+      if (opts.contrato) empFocusValorInput();
+    },
+    close(e) {
+      if (e && e.target && e.target.id !== "empenho-backdrop") return;
+      empModalState.open = false;
+      empModalState.contractOpen = false;
+      empModalState.creditoOpen = false;
+      empModalState.neOpen = false;
+      const backdrop = document.getElementById("empenho-backdrop");
+      if (backdrop) backdrop.classList.remove("open");
+    },
+    onLogInsert(logRow) {
+      if (!empModalState.open || !empModalState.activeJobId) return;
+      if (logRow.job_id && String(logRow.job_id) !== String(empModalState.activeJobId)) return;
+      const msg = String(logRow.message || "");
+      const m = msg.match(/\[EMPENHO\]\[ETAPA\s+(\d+)\/\d+\]\s*(.*)/i);
+      if (m && empModalState.reasoningCtrl) {
+        const idx = Math.max(0, Number(m[1]) - 1);
+        empModalState.reasoningCtrl.setActive(idx);
+      }
+    },
+    onJobUpdate(job) {
+      if (!job || !empModalState.open) return;
+      const matchesActive = empModalState.activeJobId && (
+        String(job.id) === String(empModalState.activeJobId)
+        || String(job.parent_job_id || "") === String(empModalState.activeJobId)
+      );
+      if (!matchesActive) return;
+
+      empModalState.activeJobStatus = job.status;
+      if (job.status === "running" && empModalState.reasoningCtrl) {
+        empModalState.reasoningCtrl.setActive(1);
+        return;
+      }
+      if (job.status === "awaiting_approval" || job.status === "completed") {
+        empModalState.busy = false;
+        const summary = job.result_summary || job.preview_summary || {};
+        empModalState.lastResult = summary;
+        if (empModalState.reasoningCtrl) {
+          empModalState.reasoningCtrl.complete(
+            job.status === "awaiting_approval"
+              ? "Modo teste concluído com conferência pronta"
+              : "Solicitação registrada no SILOMS"
+          );
+        }
+        renderEmpenhoModal();
+        if (window.ScontMotion?.pushBanner) {
+          const tipoNome = empTipoLabel(job.params?.tipo || empModalState.tipo);
+          window.ScontMotion.pushBanner({
+            title: job.status === "awaiting_approval"
+              ? `Modo teste concluído · ${tipoNome}`
+              : `${tipoNome} registrado no SILOMS`,
+            message: job.status === "awaiting_approval"
+              ? `Campos conferidos para ${job.params?.contrato || "o contrato selecionado"}. Revise antes de enviar.`
+              : `Solicitação de ${tipoNome.toLowerCase()} concluída para ${job.params?.contrato || "o contrato selecionado"}.`,
+            tone: "success",
+            key: `emp-done-${job.id}`,
+            timeout: 7000,
+          });
+        }
+      } else if (job.status === "failed") {
+        empModalState.busy = false;
+        empModalState.error = diagnoseError(job.error_message, job)?.text || job.error_message || "Não foi possível concluir a operação no SILOMS.";
+        if (empModalState.reasoningCtrl) {
+          empModalState.reasoningCtrl.fail("Operação interrompida durante o preenchimento");
+        }
+        renderEmpenhoModal();
+        if (window.ScontMotion?.pushBanner) {
+          window.ScontMotion.pushBanner({
+            title: "Não foi possível concluir no SILOMS",
+            message: empModalState.error,
+            tone: "error",
+            timeout: 7000,
+          });
+        }
+      }
     },
   };
 })();

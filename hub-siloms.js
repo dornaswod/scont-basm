@@ -64,6 +64,7 @@
     showLotConfig: false,
     showFlowConfig: false,
     contratos: [],
+    comissoesByContrato: {},
     empenhos: [],
     fornecedoresByCode: new Map(),
     liquidacao: [],
@@ -216,8 +217,9 @@
     if (hs.loaded && !force) return;
     hs.loading = true;
     try {
-      const [cRes, eRes, lRes, ilRes, sRes] = await Promise.all([
+      const [cRes, comRes, eRes, lRes, ilRes, sRes] = await Promise.all([
         sb().from("siloms_contratos").select("*").order("prazo_vigencia_dias", { ascending: true, nullsFirst: false }).limit(500),
+        sb().from("siloms_contrato_comissoes").select("*").limit(2000),
         sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).limit(1000),
         sb().from("siloms_liquidacao").select("*").order("dias_na_fase", { ascending: false, nullsFirst: false }).limit(600),
         sb().from("siloms_lotacao").select("*").order("saldo", { ascending: false }).limit(500),
@@ -225,6 +227,16 @@
       ]);
       if (!cRes.error && Array.isArray(cRes.data)) {
         hs.contratos = cRes.data.filter((c) => !isLegacyPlanilhaContrato(c));
+      }
+      if (!comRes.error && Array.isArray(comRes.data)) {
+        const byCtt = {};
+        comRes.data.forEach((row) => {
+          const num = String(row.numero_contrato || "").trim();
+          if (!num) return;
+          if (!byCtt[num]) byCtt[num] = [];
+          byCtt[num].push(row);
+        });
+        hs.comissoesByContrato = byCtt;
       }
       if (!eRes.error && Array.isArray(eRes.data)) hs.empenhos = eRes.data;
       if (!lRes.error && Array.isArray(lRes.data)) hs.liquidacao = lRes.data;
@@ -260,6 +272,7 @@
     if (hs.channel || !sb()) return;
     hs.channel = sb().channel("siloms-hub-live")
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_contratos" }, () => loadAll(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_contrato_comissoes" }, () => loadAll(true))
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_empenhos" }, () => loadAll(true))
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_fornecedores" }, () => loadAll(true))
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_liquidacao" }, () => loadAll(true))
@@ -416,19 +429,38 @@
     const nome = String(item.nome || item.nome_completo || item.militar || item.guerra || "").trim();
     const guerra = String(item.guerra || item.nome_guerra || nome).trim();
     if (!nome && !guerra) return null;
-    const papel = String(item.funcao || item.papel || item.cargo || "Integrante").trim();
-    const portaria = String(item.portaria || item.boletim || item.ato || item.portaria_boletim || "").trim();
+    const papel = String(item.tipo_funcao || item.funcao || item.papel || item.cargo || "Integrante").trim();
+    const portaria = String(item.portaria_boletim || item.portaria || item.boletim || item.ato || "").trim();
     const inicio = String(item.vigencia_inicio || item.data_inicio || item.inicio || "").trim();
-    const fim = String(item.vigencia_fim || item.data_fim || item.data_termino || item.termino || "").trim();
+    const fim = String(item.vigencia_fim || item.data_final || item.data_fim || item.data_termino || item.termino || "").trim();
     const vigencia = String(item.vigencia || (inicio || fim ? [inicio, fim].filter(Boolean).join(" → ") : "")).trim();
-    return { papel, nome: nome || guerra, guerra: guerra || nome, portaria, vigencia };
+    const ativo = item.ativo !== undefined ? Boolean(item.ativo) : true;
+    return {
+      papel,
+      nome: nome || guerra,
+      guerra: guerra || nome,
+      portaria,
+      vigencia,
+      ativo,
+      codigo_pessoa: String(item.cd_comissao_pessoa || item.codigo_pessoa || "").trim(),
+      contato: String(item.meio_contato || "").trim(),
+    };
   }
 
   function getContratoComissao(c) {
     const m = c?.meta_gestao || {};
+    const tableRows = hs.comissoesByContrato?.[c?.numero_contrato];
+    if (Array.isArray(tableRows) && tableRows.length) {
+      const ativos = tableRows.filter((r) => r.ativo !== false);
+      const base = ativos.length ? ativos : tableRows;
+      const normalized = base.map(normalizeComissaoEntry).filter(Boolean);
+      if (normalized.length) return normalized;
+    }
+    const metaSilomsArr = Array.isArray(m.comissao_siloms)
+      ? m.comissao_siloms
+      : (Array.isArray(m.comissao_siloms?.integrantes_ativos) ? m.comissao_siloms.integrantes_ativos : []);
     const silomsList = Array.isArray(c?.raw?.comissao_siloms) ? c.raw.comissao_siloms
-      : (Array.isArray(c?.raw?.comissao) ? c.raw.comissao
-        : (Array.isArray(m.comissao_siloms) ? m.comissao_siloms : []));
+      : (Array.isArray(c?.raw?.comissao) ? c.raw.comissao : metaSilomsArr);
     if (silomsList.length) {
       const normalized = silomsList.map(normalizeComissaoEntry).filter(Boolean);
       if (normalized.length) return normalized;
@@ -439,7 +471,7 @@
     const rebuilt = rebuildComissaoMembros(m);
     if (rebuilt.length) return rebuilt.map(normalizeComissaoEntry).filter(Boolean);
     const silomsFisc = String(c?.raw?.["Nome do Fiscal"] || c?.raw?.fiscal || "").trim();
-    if (silomsFisc) return [{ papel: "Fiscal (SILOMS)", nome: silomsFisc, guerra: silomsFisc, portaria: "", vigencia: "" }];
+    if (silomsFisc) return [{ papel: "Fiscal (SILOMS)", nome: silomsFisc, guerra: silomsFisc, portaria: "", vigencia: "", ativo: true }];
     return [];
   }
 
@@ -2356,6 +2388,9 @@
       }
     },
     getContratos() { return hs.contratos || []; },
+    getComissoes() { return hs.comissoesByContrato || {}; },
+    getEmpenhos() { return hs.empenhos || []; },
+    getLotacao() { return hs.lotacao || []; },
     selectPerson(key) {
       const next = hs.selectedPerson === key ? "" : key;
       const expanding = Boolean(next);
