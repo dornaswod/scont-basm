@@ -1493,6 +1493,9 @@
       { label: "Verificar caixa completa do SILOMS", cat: "SILOMS", run: () => enqueueJob("siloms", "run", "dry_run", { rotina: "todas", all_flows: true, headless: cs.form.headless }) },
       { label: "Sincronizar catálogo de perfis SILOMS", cat: "SILOMS", run: () => enqueueJob("siloms", "profiles", "read_only", { headless: cs.form.headless }) },
       { label: "Abrir login do SILOMS no iMac", cat: "SILOMS", run: () => enqueueJob("siloms", "auth", "read_only", {}) },
+      { label: "Abrir painel SIGADAER", cat: "SIGADAER", run: () => host().switchTab && host().switchTab("sigadaer_hub") },
+      { label: "Sincronizar SIGADAER (Rápido)", cat: "SIGADAER", run: () => window.SCONT_SIGADAER_HUB ? window.SCONT_SIGADAER_HUB.triggerSync("fast") : enqueueJob("sigadaer", "sync", "read_only", { scope: "fast" }) },
+      { label: "Sincronizar SIGADAER (Completo)", cat: "SIGADAER", run: () => window.SCONT_SIGADAER_HUB ? window.SCONT_SIGADAER_HUB.triggerSync("full") : enqueueJob("sigadaer", "sync", "read_only", { scope: "full" }) },
       { label: "Atualizar painel da seção agora", cat: "Painel", run: () => enqueueJob("collector", "sync", "read_only", {}) },
       { label: "Abrir Estação e Preferências", cat: "Sistema", run: () => openSheet({ type: "station" }) },
     ];
@@ -2691,6 +2694,9 @@
         scheduleRefresh(350);
         if (payload?.new?.action === "request_empenho" && window.SCONT_NEW_EMPENHO?.onJobUpdate) {
           window.SCONT_NEW_EMPENHO.onJobUpdate(payload.new);
+        }
+        if (payload?.new?.plugin === "sigadaer" && window.SCONT_SIGADAER_HUB?.onJobUpdate) {
+          window.SCONT_SIGADAER_HUB.onJobUpdate(payload.new);
         }
       })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "cockpit_logs" }, (payload) => {
@@ -6562,6 +6568,13 @@
       return enqueueJob("zimbra", "draft_send", "execute", { para, assunto, corpo, headless: cs.form.headless }, {
         toastTitle: `Enviando diligência para ${para}`,
         toastDetail: "Acompanhe a situação na Central de Notificações (sino no topo).",
+      });
+    },
+    enqueueSigadaerJob(action, params = {}, opts = {}) {
+      const mode = opts.mode || "read_only";
+      return enqueueJob("sigadaer", action, mode, params, {
+        background: true,
+        ...opts,
       });
     },
   };

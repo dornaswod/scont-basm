@@ -4381,7 +4381,7 @@
       switchTab('pdf');
     }
 
-    const TAB_ORDER = ['overview', 'kanban', 'pdf', 'siloms_hub', 'cockpit'];
+    const TAB_ORDER = ['overview', 'kanban', 'pdf', 'siloms_hub', 'sigadaer_hub', 'cockpit'];
 
     function getTabAnimClass(prevTab, nextTab) {
       if (!prevTab || prevTab === nextTab) return '';
@@ -4435,6 +4435,9 @@
         container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${window.SCONT_SILOMS_HUB.render()}</div></div>`;
         restoreCurrentTabScroll();
         if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(container.querySelector('#siloms-hub-root'), { scope: 'siloms-hub' });
+      } else if (ui.tab === 'sigadaer_hub' && window.SCONT_SIGADAER_HUB) {
+        container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${window.SCONT_SIGADAER_HUB.render()}</div></div>`;
+        restoreCurrentTabScroll();
       } else if (ui.tab === 'cockpit' && window.SCONT_COCKPIT && window.SCONT_COCKPIT.isAuthorized()) {
         container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${window.SCONT_COCKPIT.render()}</div></div>`;
         requestAnimationFrame(() => { window.SCONT_COCKPIT.afterRender(); restoreCurrentTabScroll(); });
@@ -6231,6 +6234,7 @@
       let loading = null;
       window.__teardownCockpit = function () {
         if (window.SCONT_COCKPIT && typeof window.SCONT_COCKPIT.teardown === 'function') window.SCONT_COCKPIT.teardown();
+        if (window.SCONT_SIGADAER_HUB && typeof window.SCONT_SIGADAER_HUB.teardown === 'function') window.SCONT_SIGADAER_HUB.teardown();
       };
       async function ensureAssetsLoaded() {
         window.openProcessByNrDoc = function (nrDoc) {
@@ -6271,13 +6275,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=50';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=52';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=50';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=52';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -6285,12 +6289,21 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=50';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=52';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
         }
+        if (!window.SCONT_SIGADAER_HUB) {
+          await new Promise((resolve, reject) => {
+            const s3 = document.createElement('script');
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=52';
+            s3.onload = resolve; s3.onerror = reject;
+            document.body.appendChild(s3);
+          });
+        }
         if (window.SCONT_SILOMS_HUB) window.SCONT_SILOMS_HUB.init();
+        if (window.SCONT_SIGADAER_HUB) window.SCONT_SIGADAER_HUB.init();
       }
       window.__ensureCockpit = function (session) {
         if (!sb || !session || !session.user) { window.__teardownCockpit(); return; }
