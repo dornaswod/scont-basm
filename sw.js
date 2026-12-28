@@ -1,8 +1,9 @@
-const CACHE_NAME = "scont-basm-shell-v37";
+const CACHE_NAME = "scont-basm-shell-v40";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
   "./cockpit.js",
+  "./hub-siloms.js",
   "./cockpit.css",
   "./config.js",
   "./manifest.webmanifest",

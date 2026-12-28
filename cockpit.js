@@ -317,6 +317,7 @@
     scont: "CONTRATOS",
     gestor: "GESTOR DE CONTRATOS",
     aci2: "ACI-2 - Conf. Contratos",
+    autuacao: "ACI-2 - Autuação no EPAG",
     fiscal: "FISCAL DE CONTRATO",
   };
 
@@ -344,6 +345,7 @@
       scont: String(saved.scont || "").trim() || DEFAULT_PERFIL_MAP.scont,
       gestor: String(saved.gestor || "").trim() || DEFAULT_PERFIL_MAP.gestor,
       aci2: String(saved.aci2 || "").trim() || DEFAULT_PERFIL_MAP.aci2,
+      autuacao: String(saved.autuacao || "").trim() || DEFAULT_PERFIL_MAP.autuacao,
       fiscal: String(saved.fiscal || "").trim() || DEFAULT_PERFIL_MAP.fiscal,
     };
   }
@@ -354,6 +356,7 @@
         scont: String(next?.scont ?? cur.scont).trim() || DEFAULT_PERFIL_MAP.scont,
         gestor: String(next?.gestor ?? cur.gestor).trim() || DEFAULT_PERFIL_MAP.gestor,
         aci2: String(next?.aci2 ?? cur.aci2).trim() || DEFAULT_PERFIL_MAP.aci2,
+        autuacao: String(next?.autuacao ?? cur.autuacao).trim() || DEFAULT_PERFIL_MAP.autuacao,
         fiscal: String(next?.fiscal ?? cur.fiscal).trim() || DEFAULT_PERFIL_MAP.fiscal,
       };
       localStorage.setItem(SCONT_PERFIL_MAP_KEY, JSON.stringify(merged));
@@ -546,10 +549,50 @@
 
   function agentStatus() {
     const a = cs.agent;
-    if (!a || !a.last_heartbeat_at) return { code: "offline", label: "Base offline" };
-    if ((Date.now() - new Date(a.last_heartbeat_at).getTime()) / 1000 > STALE_SEC) return { code: "offline", label: "Base sem sinal" };
-    const m = { online: "Base online", busy: "Processando", waiting_auth: "Aguardando login", error: "Atenção na base", offline: "Base offline" };
-    return { code: a.status || "online", label: m[a.status] || "Base online" };
+    const isLocal = Boolean(cs.localAgentId && a && a.agent_id === cs.localAgentId);
+    if (!a || !a.last_heartbeat_at) {
+      if (cs.localAgent && cs.localAgent.ok) {
+        return { code: "online", label: `Este computador (${cs.localAgent.agent_id})`, isLocal: true };
+      }
+      return { code: "offline", label: "Estação offline", isLocal: false };
+    }
+    if ((Date.now() - new Date(a.last_heartbeat_at).getTime()) / 1000 > STALE_SEC) {
+      return { code: "offline", label: "Estação sem sinal", isLocal };
+    }
+    const baseLabel = isLocal ? "Este computador" : (a.agent_id === "imac-basm-intraer" ? "Base" : a.agent_id);
+    const m = {
+      online: `${baseLabel} online`,
+      busy: `${baseLabel} · processando`,
+      waiting_auth: `${baseLabel} · aguardando login`,
+      error: `Atenção (${baseLabel})`,
+      offline: "Estação offline",
+    };
+    return { code: a.status || "online", label: m[a.status] || `${baseLabel} online`, isLocal };
+  }
+
+  let _lastLocalProbeAt = 0;
+  async function detectLocalAgent(force = false) {
+    if (!force && (Date.now() - _lastLocalProbeAt) < 12000) return cs.localAgentId || "";
+    _lastLocalProbeAt = Date.now();
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 700);
+      const res = await fetch("http://127.0.0.1:8765/health", { signal: ctrl.signal, cache: "no-store" });
+      clearTimeout(t);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.ok && data.agent_id) {
+          cs.localAgent = data;
+          cs.localAgentId = String(data.agent_id).trim();
+          return cs.localAgentId;
+        }
+      }
+    } catch {
+      // Sem agente local rodando nesta máquina — usará estação online disponível (ex.: iMac da base)
+    }
+    cs.localAgent = null;
+    cs.localAgentId = "";
+    return "";
   }
 
   function stLabel(s) {
@@ -560,8 +603,11 @@
     const rot = ({ todas: j.params?.all_flows ? "Todos os fluxos" : "Empenhos", remessa: "Remessa inicial", autuacao: "Autuação ACI-2" })[j.params?.rotina] || "";
     const suf = rot ? ` · ${rot}` : "";
     if (j.plugin === "siloms") {
-      if (j.action === "dispatch" && j.mode === "dry_run") return `Preparação de encaminhamento · Doc ${j.params?.doc_id || ""}`;
-      if (j.action === "dispatch" && j.mode === "execute") return `Encaminhamento realizado · Doc ${j.params?.doc_id || ""}`;
+      const cardTag = j.params?.card_title
+        ? `#${j.params?.doc_id || ""} · ${cleanTitle(j.params.card_title)}`
+        : `Doc ${j.params?.doc_id || ""}`;
+      if (j.action === "dispatch" && j.mode === "dry_run") return `Preparação de encaminhamento · ${cardTag}`;
+      if (j.action === "dispatch" && j.mode === "execute") return `Encaminhamento concluído · ${cardTag}`;
       if (j.action === "profiles") return "Sincronização do catálogo de perfis SILOMS";
       if (j.action === "validate_pdf") return `Validação inteligente de PDF · ${j.params?.filename || j.params?.doc_id || ""}`;
       if (j.action === "upload" && j.mode === "dry_run") return `Preparação de upload PDF · Doc ${j.params?.doc_id || ""}`;
@@ -582,6 +628,7 @@
       if (j.action === "download_all") return `Download de anexos (.zip) · Doc ${j.params?.doc_id || ""}`;
       if (j.action === "audit_pdfs") return "Auditoria de anexos (2º plano)";
       if (j.action === "audit_pdf_single") return `Auditoria rápida do anexo · Doc ${j.params?.doc_id || ""}`;
+      if (j.action === "sync_hub") return "Sincronização Contratos / Empenhos / Liquidação";
       if (j.action === "netcheck") return "Diagnóstico de rede SILOMS";
       if (j.action === "auth") return "Renovação de login SILOMS";
       if (j.action === "session_check") return "Checagem de sessão SILOMS";
@@ -640,11 +687,30 @@
         secondary: { id: "copy_error", label: "Copiar detalhes" },
       };
     }
-    if (low.includes("timeout") || low.includes("timed out") || low.includes("err_timed_out") || low.includes("demorou")) {
+    if (low.includes("falha na etapa") || low.includes("[etapa_siloms:") || low.includes("aguardando um campo/botão") || low.includes("locator.wait_for") || low.includes("locator.click") || low.includes("wait_for_function")) {
+      return {
+        level: "error",
+        title: "O fluxo travou em uma etapa do SILOMS",
+        text: t,
+        primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+        secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : { id: "copy_error", label: "Copiar detalhes" },
+      };
+    }
+    if (
+      low.includes("err_connection_timed_out")
+      || low.includes("err_timed_out")
+      || low.includes("err_connection_refused")
+      || low.includes("err_connection_reset")
+      || low.includes("err_name_not_resolved")
+      || low.includes("falha de conexão com os servidores do siloms")
+      || low.includes("parou de responder")
+      || low.includes("demorou além do esperado")
+      || low.includes("page.goto: timeout")
+    ) {
       return {
         level: "warn",
-        title: "O SILOMS demorou para responder",
-        text: "Houve lentidão temporária na rede da INTRAER. Aguarde alguns segundos e clique em 'Tentar novamente'.",
+        title: "Falha de conexão com o SILOMS na INTRAER",
+        text: "Os servidores do SILOMS (mac1/mac2) não responderam na rede da INTRAER. Aguarde alguns segundos e clique em 'Tentar novamente'.",
         primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : { id: "verify", label: "Verificar novamente" },
         secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : null,
       };
@@ -732,9 +798,13 @@
     let parsedCount = null;
     let faseAtual = "";
     let hostAtivo = "";
+    let activeDocId = String(job.params?.doc_id || "").trim();
+    let activeTitulo = String(job.params?.card_title || "").trim();
     for (const l of jobLogs) {
       const pMeta = l.meta?.progress;
       if (!faseAtual && pMeta?.fase) faseAtual = String(pMeta.fase);
+      if (pMeta?.doc_id && (!activeDocId || isDispatch)) activeDocId = String(pMeta.doc_id).trim();
+      if (pMeta?.titulo && (!activeTitulo || (isDispatch && job.action !== "dispatch"))) activeTitulo = String(pMeta.titulo).trim();
       if (!hostAtivo && /servidor siloms em uso:\s*(\S+)/i.test(String(l.message || ""))) {
         hostAtivo = String(l.message).match(/servidor siloms em uso:\s*(\S+)/i)[1];
       }
@@ -750,13 +820,24 @@
           parsedCount = { cur: Number(m[1]), tot: Number(m[2]) };
         }
       }
-      if (parsedCount && faseAtual && hostAtivo) break;
+      if (parsedCount && faseAtual && hostAtivo && activeDocId && activeTitulo) break;
     }
+
+    // Fallback de título do card via estado do Hub se ainda não veio nos logs
+    if (isDispatch && activeDocId && !activeTitulo) {
+      const hubProc = (host().state?.processes || []).find((x) => String(x.doc) === activeDocId);
+      if (hubProc?.nome) activeTitulo = String(hubProc.nome).split(" — ")[0].trim();
+    }
+    const activeIdent = activeDocId
+      ? (activeTitulo && activeTitulo !== activeDocId ? `#${activeDocId} · ${cleanTitle(activeTitulo)}` : `#${activeDocId}`)
+      : (activeTitulo ? cleanTitle(activeTitulo) : "");
 
     if (job.status === "pending") {
       stageKey = "auth";
       stepIdx = 0;
-      title = isDispatch ? "Preparando encaminhamento" : (isPdfAudit || isProfiles ? title : "Iniciando verificação");
+      title = isDispatch
+        ? (activeIdent ? `Encaminhando ${activeIdent}` : "Preparando encaminhamento")
+        : (isPdfAudit || isProfiles ? title : "Iniciando verificação");
       subtitle = "Aguardando a estação da base assumir a solicitação…";
     } else if (isPdfAudit) {
       stageKey = "scan";
@@ -774,14 +855,16 @@
       stageKey = "auth";
       stepIdx = elapsedSec < 4 ? 0 : 1;
       title = "Renovando acesso ao SILOMS";
-      subtitle = "Aguardando confirmação de login no iMac da base…";
+      subtitle = "Aguardando confirmação de login na estação…";
     } else if (isDispatch) {
-      if (/inser|etapa|perfil|c[eé]lula|subse[cç][aã]o/.test(logsText)) {
+      const batchPrefix = parsedCount && parsedCount.tot > 1 ? `(${parsedCount.cur} de ${parsedCount.tot}) ` : "";
+      const destSub = job.params?.destino_label ? ` → ${job.params.destino_label}` : "";
+      if (faseAtual === "etapa" || /inser|etapa|perfil/.test(logsText)) {
         stageKey = "insert";
         stepIdx = 1;
-        title = "Ajustando fluxo do subprocesso";
-        subtitle = "Inserindo a Subseção de Contratos no roteiro de tramitação…";
-      } else if (job.status === "claimed" || elapsedSec < 5) {
+        title = activeIdent ? `Ajustando fluxo ${batchPrefix}· ${activeIdent}` : "Ajustando fluxo do subprocesso";
+        subtitle = `Inserindo etapa no roteiro de tramitação${destSub}…`;
+      } else if (job.status === "claimed" && !activeIdent) {
         stageKey = "auth";
         stepIdx = 0;
         title = "Acessando o subprocesso no SILOMS";
@@ -789,8 +872,12 @@
       } else {
         stageKey = "dispatch";
         stepIdx = job.mode === "execute" ? 2 : 1;
-        title = job.mode === "execute" ? "Encaminhando processo no SILOMS" : "Preparando encaminhamento";
-        subtitle = job.mode === "execute" ? "Registrando o despacho e avançando a etapa…" : "Validando o roteiro e a etapa de destino…";
+        title = job.mode === "execute"
+          ? (activeIdent ? `Encaminhando ${batchPrefix}${activeIdent}` : "Encaminhando processo no SILOMS")
+          : (activeIdent ? `Preparando ${activeIdent}` : "Preparando encaminhamento");
+        subtitle = job.mode === "execute"
+          ? `Registrando despacho e avançando no SILOMS${destSub}…`
+          : "Validando o roteiro e a etapa de destino…";
       }
     } else {
       // Varredura principal (scan/run)
@@ -1075,6 +1162,15 @@
           detail: totAud > 0 ? `${totAud} anexo(s) auditado(s) — Caixa atualizada automaticamente.` : "Caixa atualizada automaticamente.",
           ttl: 3800,
         });
+      } else if (j.status === "completed" && j.action === "sync_hub") {
+        if (window.SCONT_SILOMS_HUB && typeof window.SCONT_SILOMS_HUB.reload === "function") window.SCONT_SILOMS_HUB.reload();
+        const cnts = j.preview_summary?.counts || {};
+        pushToast({
+          group: "sync_hub_done",
+          level: "ok",
+          title: "Painéis SILOMS atualizados",
+          detail: `Contratos: ${cnts.contratos ?? 0} · Empenhos: ${cnts.empenhos ?? 0} · NFs: ${cnts.liquidacao ?? 0} · Lotação: ${cnts.lotacao ?? 0}`,
+        });
       } else if (j.status === "completed" && j.action === "flows") {
         if (typeof loadFlowsCatalog === "function") loadFlowsCatalog(true);
         const isBgFlw = Boolean(j.params?.background);
@@ -1090,7 +1186,8 @@
       } else if (j.status === "completed" && j.action === "list_docs") {
         const did = String(j.params?.doc_id || "");
         const docs = Array.isArray(j.preview_items) ? j.preview_items : (j.preview_summary?.documentos || []);
-        if (did && typeof handleListDocsCompleted === "function") handleListDocsCompleted(did, docs);
+        const flw = j.preview_summary?.fluxo_resumo || null;
+        if (did && typeof handleListDocsCompleted === "function") handleListDocsCompleted(did, docs, flw);
       } else if (j.status === "completed" && (j.action === "download" || j.action === "download_all")) {
         const url = j.preview_summary?.download_url || j.result_summary?.download_url || "";
         if (url && typeof handleDownloadCompleted === "function") handleDownloadCompleted(j, url);
@@ -1098,7 +1195,11 @@
         if (typeof handleValidatePdfCompleted === "function") handleValidatePdfCompleted(j);
       } else if (j.status === "completed" && j.mode === "execute") {
         const cnt = dedupeItems(j.result_items || []).length || 1;
+        const cardTag = j.params?.card_title
+          ? `#${j.params?.doc_id || ""} · ${cleanTitle(j.params.card_title)}`
+          : `Doc ${j.params?.doc_id || ""}`;
         const doneTitleMap = {
+          dispatch: `Pronto · Encaminhado ${cardTag}`,
           upload: `PDF anexado e verificado no SILOMS · Doc ${j.params?.doc_id || ""}`,
           delete_doc: `Anexo excluído no SILOMS · Doc ${j.params?.doc_id || ""}`,
           reorder_docs: `Ordem de anexos atualizada · Doc ${j.params?.doc_id || ""}`,
@@ -1110,7 +1211,9 @@
           level: "ok",
           count: cnt,
           title: doneTitleMap[j.action] || `${cnt} subprocesso(s) encaminhado(s) no SILOMS`,
-          detail: jobTitle(j),
+          detail: j.action === "dispatch" && j.params?.destino_label
+            ? `Enviado para ${j.params.destino_label} no SILOMS.`
+            : jobTitle(j),
           actionLabel: "Resumo",
           onAction: () => openSheet({ type: "job", data: j }),
         });
@@ -1346,8 +1449,15 @@
     if (actionId === "siloms_auth") return enqueueJob("siloms", "auth", "read_only", {});
     if (actionId === "ping") return enqueueJob("system", "ping", "read_only", {});
     if (actionId === "station") return openSheet({ type: "station" });
-    if (actionId === "open_job" && job) return openSheet({ type: "job", data: job });
-    if (actionId === "copy_error" && job?.error_message) return copyText(String(job.error_message), "Diagnóstico copiado");
+    if (actionId === "open_job") {
+      const target = job || cs.jobs.find((x) => x.status === "failed") || cs.jobs[0] || null;
+      if (target) return openSheet({ type: "job", data: target });
+      return toast("Detalhes desta operação não estão mais disponíveis na fila.");
+    }
+    if (actionId === "copy_error") {
+      const msg = job?.error_message || cs.jobs[0]?.error_message || "";
+      if (msg) return copyText(String(msg), "Diagnóstico copiado");
+    }
     if (actionId === "retry_job" && job) {
       const mode = job.mode === "execute" ? "dry_run" : (job.mode || "dry_run");
       return enqueueJob(job.plugin, job.action, mode, job.params || {});
@@ -1572,7 +1682,9 @@
         <strong>${esc(d.title)}</strong><br>${esc(d.text)}
         <div class="ck-callout-actions">
           ${d.primary ? `<button type="button" class="ck-btn primary" data-diag-act="${esc(d.primary.id)}">${esc(d.primary.label)}</button>` : ""}
-          ${d.secondary ? `<button type="button" class="ck-btn" data-diag-act="${esc(d.secondary.id)}">${esc(d.secondary.label)}</button>` : ""}
+          ${d.secondary && d.secondary.id !== "open_job"
+            ? `<button type="button" class="ck-btn" data-diag-act="${esc(d.secondary.id)}">${esc(d.secondary.label)}</button>`
+            : `<button type="button" class="ck-btn" data-diag-act="copy_error">Copiar erro técnico</button>`}
         </div>
       </div>` : ""}
 
@@ -1616,7 +1728,7 @@
         </div>` : ""}
 
       ${(jobLogs.length || job.error_message) ? `
-        <details class="ck-debug-box">
+        <details class="ck-debug-box" ${job.status === "failed" ? "open" : ""}>
           <summary>Detalhes da execução (${jobLogs.length} registro${jobLogs.length === 1 ? "" : "s"})</summary>
           <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
             ${job.error_message ? `<div class="ck-log-line error"><div class="ck-log-meta"><span>ERRO BRUTO</span></div><div class="ck-log-msg">${esc(job.error_message)}</div></div>` : ""}
@@ -1996,13 +2108,21 @@
     if (_refreshInFlight) return _refreshInFlight;
     _refreshInFlight = (async () => {
       try {
-        const [a, j, l, i] = await Promise.all([
-          sb().from("cockpit_agent_status").select("*").order("last_heartbeat_at", { ascending: false }).limit(1),
+        const [localId, a, j, l, i] = await Promise.all([
+          detectLocalAgent(false),
+          sb().from("cockpit_agent_status").select("*").order("last_heartbeat_at", { ascending: false }).limit(10),
           sb().from("cockpit_jobs").select("*").order("created_at", { ascending: false }).limit(25),
           sb().from("cockpit_logs").select("*").order("created_at", { ascending: false }).limit(80),
           sb().from("cockpit_inbox").select("*").order("received_at", { ascending: false, nullsFirst: false }).limit(40),
         ]);
-        if (!a.error) cs.agent = (a.data && a.data[0]) || null;
+        if (!a.error) {
+          const allAgents = a.data || [];
+          cs.agents = allAgents;
+          const isAlive = (ag) => ag && ag.last_heartbeat_at && ((Date.now() - new Date(ag.last_heartbeat_at).getTime()) / 1000 <= STALE_SEC);
+          const localRec = localId ? allAgents.find((x) => x.agent_id === localId) : null;
+          const firstAlive = allAgents.find(isAlive);
+          cs.agent = (localRec && isAlive(localRec)) ? localRec : (firstAlive || localRec || allAgents[0] || null);
+        }
         if (!j.error) cs.jobs = j.data || [];
         if (!l.error) cs.logs = l.data || [];
         if (!i.error) cs.inbox = i.data || [];
@@ -2025,6 +2145,7 @@
         _lastRefreshAt = Date.now();
         persistCockpitCache();
         updateTabDot();
+        if (window.SCONT_NOTIF && typeof window.SCONT_NOTIF.refresh === "function") window.SCONT_NOTIF.refresh();
         if (cs.sheet && cs.sheet.type !== "alert") {
           renderSheet();
         } else if (cs.sheet && cs.sheet.type === "alert" && cs.sheet.data?.alert?.auditoria_pendente) {
@@ -2294,8 +2415,16 @@
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_subprocess_docs" }, (payload) => {
         const row = payload?.new;
-        if (row && row.doc_id && Array.isArray(row.documentos) && typeof handleListDocsCompleted === "function") {
-          handleListDocsCompleted(String(row.doc_id), row.documentos);
+        if (row && row.doc_id) {
+          const did = String(row.doc_id);
+          if (row.fluxo_resumo && typeof row.fluxo_resumo === "object") {
+            docsSqlState.flowByDoc[did] = row.fluxo_resumo;
+            if (typeof host().updateKanbanColumnsDOM === "function") host().updateKanbanColumnsDOM();
+            if (host().ui?.detailDoc === did && typeof host().renderDetailSheet === "function") host().renderDetailSheet();
+          }
+          if (Array.isArray(row.documentos) && typeof handleListDocsCompleted === "function") {
+            handleListDocsCompleted(did, row.documentos, row.fluxo_resumo);
+          }
         }
       })
       .subscribe();
@@ -2309,14 +2438,18 @@
     if (mode === "execute") { toast("Faça a verificação prévia antes de enviar."); return null; }
     if (!opts.background) cs.busy = true;
     try {
+      const localId = await detectLocalAgent(true);
+      const finalParams = { ...(params || {}) };
+      if (localId && !finalParams.preferred_agent_id) finalParams.preferred_agent_id = localId;
       const { data, error } = await sb()
         .from("cockpit_jobs")
-        .insert({ created_by: cs.userId, plugin, action, mode, params: params || {} })
+        .insert({ created_by: cs.userId, plugin, action, mode, params: finalParams })
         .select("*")
         .single();
       if (error) throw error;
       if (!opts.silentToast) {
-        pushToast({ group: `enqueue_${action}`, title: opts.toastTitle || "Solicitação enviada à estação", detail: opts.toastDetail || "Acompanhe o progresso na estação.", level: "info", ttl: 3200 });
+        const whereHint = localId ? `Executando neste computador (${localId}).` : "Acompanhe o progresso na estação.";
+        pushToast({ group: `enqueue_${action}`, title: opts.toastTitle || "Solicitação enviada à estação", detail: opts.toastDetail || whereHint, level: "info", ttl: 3200 });
       }
       await refresh(true);
       return data || null;
@@ -2324,6 +2457,34 @@
       pushToast({ group: "enqueue_err", title: "Não foi possível enviar o comando", detail: String(err.message || err), level: "error" });
       return null;
     } finally { if (!opts.background) cs.busy = false; }
+  }
+
+  async function enqueueDirectDispatch(params, opts = {}) {
+    if (!cs.authorized) { toast("Ação disponível apenas para integrantes ativos da Subseção de Contratos."); return null; }
+    if (cs.busy) return null;
+    cs.busy = true;
+    try {
+      const localId = await detectLocalAgent(true);
+      const finalParams = { ...(params || {}) };
+      if (localId && !finalParams.preferred_agent_id) finalParams.preferred_agent_id = localId;
+      const { data, error } = await sb().rpc("cockpit_enqueue_direct_dispatch", { p_params: finalParams });
+      if (error) throw error;
+      const ident = params?.card_title
+        ? `#${params.doc_id} · ${cleanTitle(params.card_title)}`
+        : `#${params?.doc_id || ""}`;
+      pushToast({
+        group: `dispatch_direct_${params?.doc_id || ""}`,
+        title: opts.toastTitle || `Encaminhando ${ident}`,
+        detail: opts.toastDetail || `Enviando para ${params?.destino_label || "o SILOMS"}…`,
+        level: "info",
+        ttl: 4000,
+      });
+      await refresh(true);
+      return data || null;
+    } catch (err) {
+      pushToast({ group: "enqueue_err", title: "Não foi possível encaminhar", detail: String(err.message || err), level: "error" });
+      return null;
+    } finally { cs.busy = false; }
   }
 
   async function approveJob(jobId) {
@@ -2517,7 +2678,7 @@
                   ${it.precisa_inserir_etapa ? `<span class="ck-tag warn">Inserirá etapa no fluxo</span>` : ""}
                   ${Array.isArray(it.divergencias) && it.divergencias.length ? `<span class="ck-tag error">${it.divergencias.length} divergência(s)</span>` : ""}
                   ${it.arquivos_divergentes ? `<span class="ck-tag error">${it.arquivos_divergentes} PDF(s) divergente(s)</span>` : ""}
-                  ${!isDispatch && !isUpload && !isDelete && !isReorder && !isNewSub && it.rotina ? `<span class="ck-tag ok">${esc(it.rotina === "autuacao_pos_remessa" ? "Autuação ACI-2" : (it.rotina === "remessa_fiscal" ? "Remessa inicial" : it.rotina))}</span>` : ""}
+                  ${!isDispatch && !isUpload && !isDelete && !isReorder && !isNewSub && it.rotina ? `<span class="ck-tag ok">${esc(it.rotina === "autuacao_pos_remessa" ? "Autuação ACI-2" : (it.rotina === "autuacao_epag" ? "Autuação ePAG" : (it.rotina === "remessa_fiscal" ? "Remessa inicial" : it.rotina)))}</span>` : ""}
                 </div>
               </div>
             </label>`;
@@ -2851,12 +3012,15 @@
     cs.userId = userId;
     const newBtn = document.getElementById("hub-new-subproc-btn");
     if (newBtn) newBtn.style.display = "inline-flex";
+    const notifWrap = document.getElementById("hub-notif-wrap");
+    if (notifWrap) notifWrap.style.display = "inline-flex";
     ensureTabMounted(); bindSpeculativeTabPrefetch(); ensureOverlays(); bindKeys(); subscribe();
     loadProfilesCatalog(false).catch(() => {});
     loadFlowsCatalog(false).catch(() => {});
     loadSubprocessDocsIndex(false).catch(() => {});
     if (hydrateCockpitCache()) { updateTabDot(); rerender(); }
     await refresh(true);
+    if (window.SCONT_NOTIF && typeof window.SCONT_NOTIF.refresh === "function") window.SCONT_NOTIF.refresh();
     return true;
   }
 
@@ -2864,6 +3028,8 @@
     cs.authorized = false; cs.isOwner = false; cs.userId = null;
     const newBtn = document.getElementById("hub-new-subproc-btn");
     if (newBtn) newBtn.style.display = "none";
+    const notifWrap = document.getElementById("hub-notif-wrap");
+    if (notifWrap) notifWrap.style.display = "none";
     if (cs.channel && sb()) { try { sb().removeChannel(cs.channel); } catch {} }
     cs.channel = null;
     if (cs.pollTimer) { clearInterval(cs.pollTimer); cs.pollTimer = null; }
@@ -2907,6 +3073,13 @@
         hint: pm.aci2,
         perfil: pm.aci2,
         despacho: "Encaminho para conferência",
+      },
+      {
+        id: "autuacao",
+        label: "Autuação no ePAG",
+        hint: pm.autuacao,
+        perfil: pm.autuacao,
+        despacho: "Encaminho para autuação",
       },
       {
         id: "fiscal",
@@ -2954,7 +3127,7 @@
           <div class="ck-dest-head">
             <div>
               <div class="ck-dest-title">Encaminhar no SILOMS</div>
-              <div class="ck-dest-sub">${canAuto ? "Envia via Estação (conferência prévia)" : "Prepara o despacho e abre no SILOMS"}</div>
+              <div class="ck-dest-sub">${canAuto ? "Envio direto via Estação (sem dupla conferência)" : "Prepara o despacho e abre no SILOMS"}</div>
             </div>
             <button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" onclick="window.SCONT_FWD.toggleRemap('${esc(doc)}')">Remapear caixas</button>
           </div>
@@ -2980,7 +3153,8 @@
               <div class="ck-remap-grid">
                 <div class="ck-remap-field"><label>Subseção de Contratos</label><input type="text" id="hub-map-scont-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.scont)}" /></div>
                 <div class="ck-remap-field"><label>Gestor de Contratos</label><input type="text" id="hub-map-gestor-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.gestor)}" /></div>
-                <div class="ck-remap-field"><label>ACI-2</label><input type="text" id="hub-map-aci2-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.aci2)}" /></div>
+                <div class="ck-remap-field"><label>ACI-2 (Conferência)</label><input type="text" id="hub-map-aci2-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.aci2)}" /></div>
+                <div class="ck-remap-field"><label>Autuação no ePAG</label><input type="text" id="hub-map-autuacao-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.autuacao)}" /></div>
                 <div class="ck-remap-field"><label>Fiscal de Contrato</label><input type="text" id="hub-map-fiscal-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.fiscal)}" /></div>
               </div>
               <div class="ck-remap-row">
@@ -3072,6 +3246,7 @@
         scont: document.getElementById(`hub-map-scont-${doc}`)?.value,
         gestor: document.getElementById(`hub-map-gestor-${doc}`)?.value,
         aci2: document.getElementById(`hub-map-aci2-${doc}`)?.value,
+        autuacao: document.getElementById(`hub-map-autuacao-${doc}`)?.value,
         fiscal: document.getElementById(`hub-map-fiscal-${doc}`)?.value,
       });
       const st = hubFwdState[String(doc)];
@@ -3104,6 +3279,36 @@
       const st = hubFwdState[String(doc)];
       if (st) copyText(st.despacho || "", "Despacho copiado");
     },
+    quickAutuacao(doc) {
+      const st = hubFwdState[String(doc)];
+      if (!st) return;
+      const pm = getPerfilMap();
+      const perfilDestino = (pm.autuacao || "ACI-2 - Autuação no EPAG").trim();
+      const despacho = "Encaminho para autuação";
+      const cardTitle = String(st.proc?.nome || "").split(" — ")[0].trim() || String(doc);
+      st.despacho = despacho;
+      if (cs.authorized) {
+        enqueueDirectDispatch(
+          {
+            doc_id: String(doc),
+            card_title: cardTitle,
+            despacho,
+            add_perfil: perfilDestino,
+            precisa_inserir_etapa: true,
+            destino_label: "Autuação no ePAG (ACI-2)",
+            headless: cs.form.headless,
+          },
+          {
+            toastTitle: `Encaminhando para autuação · #${doc}`,
+            toastDetail: `${cardTitle} — “${despacho}”`,
+          }
+        );
+      } else {
+        copyText(despacho, `Despacho “${despacho}” copiado — cole no SILOMS`);
+        const url = st.proc?.silomsDetailUrl || st.proc?.silomsUrl || st.proc?.siloms_url || st.proc?.link || `https://mac2.siloms.intraer/siloms_mac/servlet/aqs01093w?${encodeURIComponent(doc)}`;
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    },
     submit(doc) {
       const st = hubFwdState[String(doc)];
       if (!st) return;
@@ -3111,17 +3316,24 @@
       const perfilDestino = (st.customPerfil || r.perfil || "").trim();
       const labelDestino = st.customPerfil || r.label;
       const despacho = (st.despacho || "").trim();
+      const cardTitle = String(st.proc?.nome || "").split(" — ")[0].trim() || String(doc);
       if (!despacho) return toast("Escreva o despacho antes de encaminhar.");
       if (cs.authorized) {
-        enqueueJob("siloms", "dispatch", "dry_run", {
-          doc_id: String(doc),
-          despacho,
-          add_perfil: perfilDestino,
-          precisa_inserir_etapa: true,
-          destino_label: labelDestino,
-          headless: cs.form.headless,
-        });
-        toast(`Encaminhamento para ${labelDestino} enviado para conferência prévia.`);
+        enqueueDirectDispatch(
+          {
+            doc_id: String(doc),
+            card_title: cardTitle,
+            despacho,
+            add_perfil: perfilDestino,
+            precisa_inserir_etapa: true,
+            destino_label: labelDestino,
+            headless: cs.form.headless,
+          },
+          {
+            toastTitle: `Encaminhando #${doc} · ${cardTitle}`,
+            toastDetail: `Enviando para ${labelDestino} no SILOMS…`,
+          }
+        );
       } else {
         copyText(despacho, `Despacho para ${labelDestino} copiado — cole no SILOMS`);
         const url = st.proc?.silomsDetailUrl || st.proc?.silomsUrl || st.proc?.siloms_url || st.proc?.link || `https://mac2.siloms.intraer/siloms_mac/servlet/aqs01093w?${encodeURIComponent(doc)}`;
@@ -3875,7 +4087,7 @@
   // ============================================================================
   const docsPanelState = {};
   const downloadJobToDoc = {};
-  const docsSqlState = { loaded: false, loading: false, byDoc: {} };
+  const docsSqlState = { loaded: false, loading: false, byDoc: {}, flowByDoc: {} };
   const autoListRequested = new Set();
   const dragDocState = { docId: "", fromIdx: -1 };
 
@@ -3886,13 +4098,19 @@
     try {
       const { data, error } = await sb()
         .from("siloms_subprocess_docs")
-        .select("doc_id, documentos, updated_at")
+        .select("doc_id, documentos, fluxo_resumo, updated_at")
         .order("updated_at", { ascending: false })
         .limit(400);
       if (!error && Array.isArray(data)) {
+        let anyFlow = false;
         data.forEach((row) => {
           const did = String(row.doc_id || "").trim();
-          if (did && Array.isArray(row.documentos)) {
+          if (!did) return;
+          if (row.fluxo_resumo && typeof row.fluxo_resumo === "object") {
+            docsSqlState.flowByDoc[did] = row.fluxo_resumo;
+            anyFlow = true;
+          }
+          if (Array.isArray(row.documentos)) {
             docsSqlState.byDoc[did] = row.documentos;
             if (docsPanelState[did] && !docsPanelState[did].orderDirty) {
               docsPanelState[did].docs = row.documentos.map((d, i) => ({
@@ -3910,15 +4128,25 @@
           }
         });
         docsSqlState.loaded = true;
+        if (anyFlow) {
+          if (typeof host().updateKanbanColumnsDOM === "function") host().updateKanbanColumnsDOM();
+          if (host().ui?.detailDoc && typeof host().renderDetailSheet === "function") host().renderDetailSheet();
+        }
       }
     } catch { /* tabela opcional */ } finally {
       docsSqlState.loading = false;
     }
   }
 
-  function handleListDocsCompleted(docId, docs) {
+  function handleListDocsCompleted(docId, docs, fluxoResumo = null) {
     const did = String(docId || "").trim();
-    if (!did || !Array.isArray(docs)) return;
+    if (!did) return;
+    if (fluxoResumo && typeof fluxoResumo === "object") {
+      docsSqlState.flowByDoc[did] = fluxoResumo;
+      if (typeof host().updateKanbanColumnsDOM === "function") host().updateKanbanColumnsDOM();
+      if (host().ui?.detailDoc === did && typeof host().renderDetailSheet === "function") host().renderDetailSheet();
+    }
+    if (!Array.isArray(docs)) return;
     docsSqlState.byDoc[did] = docs;
     if (docsPanelState[did]) {
       docsPanelState[did].loadingList = false;
@@ -4901,9 +5129,453 @@
     },
   };
 
+  // ============================================================================
+  // RESUMO DO FLUXO (COM QUEM ESTÁ, PARA QUEM VAI E DURAÇÃO POR CAIXA) NOS CARDS
+  // ============================================================================
+  function fmtShortDurationHours(hours) {
+    if (hours == null || !Number.isFinite(hours) || hours < 0) return "";
+    if (hours < 1) return `${Math.max(1, Math.round(hours * 60))}m`;
+    if (hours < 24) return `${Math.round(hours)}h`;
+    const d = Math.floor(hours / 24);
+    const h = Math.round(hours - d * 24);
+    return (d >= 5 || h === 0) ? `${d}d` : `${d}d ${h}h`;
+  }
+
+  function friendlyBoxName(raw) {
+    const s = String(raw || "").replace(/\s+/g, " ").trim();
+    if (!s) return "";
+    if (/^c[eé]lula de contratos$/i.test(s)) return "Subseção de Contratos";
+    return s;
+  }
+
+  function shortBoxLabel(raw) {
+    const s = friendlyBoxName(raw);
+    if (!s) return "";
+    if (/^subse[cç][aã]o de contratos$/i.test(s)) return "SCONT";
+    if (/^gestor de contratos$/i.test(s)) return "Gestor";
+    if (/aci-2.*autua/i.test(s)) return "ACI-2 Autuação";
+    if (/aci-2.*conf\.\s*contratos/i.test(s)) return "ACI-2 Contratos";
+    if (/aci-2.*conf\.\s*empenhos/i.test(s)) return "ACI-2 Empenhos";
+    if (/slc-2.*autua/i.test(s)) return "SLC-2 NE";
+    if (/fiscal de contrato/i.test(s)) return "Fiscal";
+    return s.length > 22 ? `${s.slice(0, 20)}…` : s;
+  }
+
+  function looksLikePersonLogin(str) {
+    const s = String(str || "").trim();
+    if (!s) return true;
+    // Logins militares do SILOMS são 1 palavra em caixa alta sem espaços/hífens (ex.: WALACEOD, MONTAGNERAPM, ROBERTALC)
+    if (/^[A-Z0-9._]{5,24}$/.test(s) && !/(ACI|OD|GL|GM|GF|SLC|SCONT|CCO|GSAU|BASM|CJU|AGU|EPAG)/.test(s)) return true;
+    return false;
+  }
+
+  function extractCleanProfileFromHistory(h, autorUpper) {
+    const setorRaw = String(h.setor_ug || "").replace(/\s+/g, " ").trim();
+    if (setorRaw && !/^\d+$/.test(setorRaw)) {
+      // Remove qualquer texto de despacho/seta que venha colado no setor
+      const base = setorRaw.split(/\s*[→\u2192]\s*/)[0].split(/\s+-\s+(?=[a-zà-ÿ]|nada|encaminho|segue|conforme|devolvo)/i)[0].trim();
+      if (base && base.toUpperCase() !== autorUpper && !looksLikePersonLogin(base)) {
+        return friendlyBoxName(base);
+      }
+    }
+    const txt = String(h.texto || "").replace(/\s+/g, " ").trim();
+    if (txt.includes(" - ")) {
+      const pref = txt.split(" - ")[0].trim();
+      if (pref.length >= 3 && pref.length <= 42 && !/^(encaminho|segue|devolvo|informo|nada|favor|prezado|sr\.|sra\.|bom dia|boa tarde)/i.test(pref) && !looksLikePersonLogin(pref)) {
+        return friendlyBoxName(pref);
+      }
+    }
+    return "";
+  }
+
+  function buildFallbackFlowResumo(p) {
+    if (!p) return null;
+    const atual = friendlyBoxName(p.setorAtual || p.ugAtual || "Subseção de Contratos");
+    const hist = Array.isArray(p.historicoSiloms) ? p.historicoSiloms : [];
+    const chronologicalRaw = [...hist]
+      .filter((h) => h && (h.data || h.data_br))
+      .map((h) => {
+        const ms = h.data ? new Date(h.data).getTime() : parseDateLoose(h.data_br);
+        const usuario = String(h.autor || "").trim();
+        const dataMov = String(h.data_br || (h.data ? fmtDate(h.data) : "")).trim();
+        const perfil = extractCleanProfileFromHistory(h, usuario.toUpperCase());
+        return { ms: Number.isFinite(ms) ? ms : 0, caixa: perfil, data_mov: dataMov, usuario };
+      })
+      .filter((x) => x.ms > 0)
+      .sort((a, b) => a.ms - b.ms);
+
+    // Mantém apenas linhas com perfil real (se alguma linha veio só com login de pessoa, associa ao perfil anterior ou ignora duplicata)
+    const chronological = [];
+    for (const item of chronologicalRaw) {
+      let perfil = item.caixa;
+      if (!perfil) {
+        if (chronological.length) {
+          // Atualiza usuário/data da etapa imediatamente anterior se ela estava sem usuário
+          const prev = chronological[chronological.length - 1];
+          if (!prev.usuario && item.usuario) prev.usuario = item.usuario;
+          continue;
+        }
+        perfil = "Tramitação SILOMS";
+      }
+      const prev = chronological[chronological.length - 1];
+      if (prev && prev.caixa === perfil && prev.data_mov === item.data_mov) continue;
+      chronological.push({ ...item, caixa: perfil });
+    }
+
+    const etapas = [];
+    for (let i = 0; i < chronological.length; i++) {
+      const cur = chronological[i];
+      const prevMs = i > 0 ? chronological[i - 1].ms : (p.dataCriacao ? new Date(p.dataCriacao).getTime() : 0);
+      const durH = prevMs > 0 && cur.ms >= prevMs ? (cur.ms - prevMs) / 3600000 : null;
+      etapas.push({
+        caixa: cur.caixa,
+        status: "concluida",
+        data_mov: cur.data_mov,
+        usuario: cur.usuario,
+        duracao_horas: durH,
+        duracao_label: fmtShortDurationHours(durH),
+      });
+    }
+    const lastMs = chronological.length ? chronological[chronological.length - 1].ms : 0;
+    const atualH = lastMs > 0 && Date.now() >= lastMs
+      ? (Date.now() - lastMs) / 3600000
+      : (Number.isFinite(Number(p.diasParado)) ? Number(p.diasParado) * 24 : null);
+    etapas.push({
+      caixa: atual,
+      status: "atual",
+      data_mov: "",
+      usuario: "",
+      duracao_horas: atualH,
+      duracao_label: fmtShortDurationHours(atualH) || `${Number(p.diasParado || 0)}d`,
+    });
+
+    return {
+      com_quem_esta: atual,
+      para_quem_vai: p.proximoPasso ? friendlyBoxName(p.proximoPasso) : null,
+      duracao_atual_label: etapas[etapas.length - 1].duracao_label,
+      etapas,
+      source: "fallback",
+    };
+  }
+
+  function getFlowResumoForProcess(p) {
+    const doc = String(p?.doc || p?.doc_id || "").trim();
+    if (!doc) return null;
+    const fromScan = docsSqlState.flowByDoc[doc];
+    if (fromScan && typeof fromScan === "object" && (fromScan.com_quem_esta || (Array.isArray(fromScan.etapas) && fromScan.etapas.length))) {
+      return { ...fromScan, source: "siloms" };
+    }
+    return buildFallbackFlowResumo(p);
+  }
+
+  const flowExpandState = {};
+
+  function renderFlowRowHtml(e) {
+    const st = e.status || "concluida";
+    const isCur = st === "atual";
+    const perfil = friendlyBoxName(e.caixa || e.perfil_raw || "—");
+    return `
+      <tr class="hub-flow-row ${esc(st)}">
+        <td class="col-ind">
+          ${isCur
+            ? `<span class="hub-flow-arrow-pill" title="Caixa atual" aria-label="Caixa atual">➜</span>`
+            : (st === "concluida" ? `<span class="hub-flow-done-dot" aria-hidden="true"></span>` : `<span class="hub-flow-next-dot" aria-hidden="true"></span>`)}
+        </td>
+        <td class="col-perfil">${esc(perfil)}</td>
+        <td class="col-data tabular">${esc(e.data_mov || "")}</td>
+        <td class="col-user">${esc(e.usuario || "")}</td>
+        <td class="col-dur tabular">${e.duracao_label ? `<span class="hub-flow-dur-chip ${esc(st)}">${esc(e.duracao_label)}</span>` : ""}</td>
+      </tr>`;
+  }
+
+  function renderFlowSummaryBlock(p, opts = {}) {
+    const resumo = getFlowResumoForProcess(p);
+    if (!resumo) return "";
+    const compact = opts.compact !== false;
+    const comQuem = friendlyBoxName(resumo.com_quem_esta || p?.setorAtual || "");
+    const paraQuem = friendlyBoxName(resumo.para_quem_vai || "");
+    const durAtual = String(resumo.duracao_atual_label || "").trim();
+    const etapas = Array.isArray(resumo.etapas) ? resumo.etapas : [];
+
+    const relevantes = compact
+      ? etapas.filter((e) => e.status === "concluida" || e.status === "atual")
+      : etapas;
+    const maxChips = compact ? 4 : 16;
+    const ocultas = Math.max(0, relevantes.length - maxChips);
+    const visiveis = ocultas > 0 ? relevantes.slice(relevantes.length - maxChips) : relevantes;
+
+    if (compact) {
+      return `
+        <div class="hub-flow-box compact">
+          <div class="hub-flow-route">
+            <span class="hub-flow-cur" title="Com quem está: ${esc(comQuem)}">
+              <span class="hub-flow-k">Com:</span> <strong>${esc(shortBoxLabel(comQuem))}</strong>${durAtual ? ` <span class="hub-flow-dur tabular">${esc(durAtual)}</span>` : ""}
+            </span>
+            <span class="hub-flow-arrow" aria-hidden="true">→</span>
+            <span class="hub-flow-next" title="${paraQuem ? `Próxima etapa: ${esc(paraQuem)}` : "Próxima etapa ainda não sincronizada"}">
+              <span class="hub-flow-k">Vai:</span> ${paraQuem ? `<strong>${esc(shortBoxLabel(paraQuem))}</strong>` : `<span class="hub-flow-muted">—</span>`}
+            </span>
+          </div>
+          ${visiveis.length ? `
+            <div class="hub-flow-trail" title="Duração resumida em cada caixa">
+              ${ocultas > 0 ? `<span class="hub-flow-pill more">+${ocultas}</span>` : ""}
+              ${visiveis.map((e) => `
+                <span class="hub-flow-pill ${esc(e.status || "concluida")}" title="${esc(friendlyBoxName(e.caixa))}${e.duracao_label ? ` · ${esc(e.duracao_label)}` : ""}">
+                  <span>${esc(shortBoxLabel(e.caixa))}</span>${e.duracao_label ? `<span class="hub-flow-pill-d tabular">${esc(e.duracao_label)}</span>` : ""}
+                </span>
+              `).join("")}
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }
+
+    const docKey = String(p?.doc || p?.doc_id || "flow");
+    const ultimoDespacho = String(p?.despachoTexto || "").trim();
+    const ultimoAutor = String(p?.despachoAutor || "").trim();
+    const todasEtapas = etapas.length ? etapas : visiveis;
+
+    // Resumo nas 3 últimas etapas (até a caixa atual) + restante em menu expansível animado!
+    const idxAtual = todasEtapas.findIndex((e) => e.status === "atual");
+    const endIdx = idxAtual >= 0 ? idxAtual + 1 : todasEtapas.length;
+    const startIdx = Math.max(0, endIdx - 3);
+    const resumo3 = todasEtapas.slice(startIdx, endIdx);
+    const anteriores = todasEtapas.slice(0, startIdx);
+    const futuras = todasEtapas.slice(endIdx);
+    const totalOcultas = anteriores.length + futuras.length;
+    const isExpanded = Boolean(flowExpandState[docKey]);
+
+    return `
+      <div class="sheet-card hub-flow-glass" id="hub-flow-card-${esc(docKey)}">
+        <div class="hub-flow-glass-head">
+          <div>
+            <div class="hub-flow-glass-title">Fluxo do Subprocesso</div>
+            <div class="hub-flow-glass-sub">
+              <span><strong>Com:</strong> ${esc(comQuem || "—")}${durAtual ? ` (${esc(durAtual)})` : ""}</span>
+              <span aria-hidden="true">→</span>
+              <span><strong>Vai:</strong> ${esc(paraQuem || "Etapa final")}</span>
+            </div>
+          </div>
+          <span class="hub-flow-source-pill">${resumo.source === "siloms" ? "SILOMS ao vivo" : "Histórico"}</span>
+        </div>
+
+        <div class="hub-flow-table-wrap">
+          <table class="hub-flow-table">
+            <thead>
+              <tr>
+                <th class="col-ind" aria-label="Etapa atual"></th>
+                <th>Perfil</th>
+                <th>Movimentação</th>
+                <th>Usuário</th>
+                <th class="col-dur">Tempo</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${resumo3.map(renderFlowRowHtml).join("")}
+            </tbody>
+          </table>
+        </div>
+
+        ${totalOcultas > 0 ? `
+          <div class="hub-flow-accordion ${isExpanded ? "open" : ""}" id="hub-flow-acc-${esc(docKey)}">
+            <button type="button" class="hub-flow-toggle-btn" onclick="window.SCONT_FLOW_SUMMARY.toggleExpand('${esc(docKey)}')">
+              <span>${isExpanded ? "Recolher fluxo completo" : `Ver fluxo completo (+${totalOcultas} etapa${totalOcultas === 1 ? "" : "s"})`}</span>
+              <span class="hub-flow-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="hub-flow-collapse">
+              <div class="hub-flow-collapse-inner">
+                <div class="hub-flow-table-wrap" style="margin-top:8px;">
+                  <table class="hub-flow-table">
+                    <tbody>
+                      ${anteriores.length ? `<tr><td colspan="5" class="hub-flow-grp-lbl">Etapas anteriores (${anteriores.length})</td></tr>${anteriores.map(renderFlowRowHtml).join("")}` : ""}
+                      ${futuras.length ? `<tr><td colspan="5" class="hub-flow-grp-lbl">Próximas etapas previstas (${futuras.length})</td></tr>${futuras.map(renderFlowRowHtml).join("")}` : ""}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        ` : ""}
+
+        ${ultimoDespacho && ultimoDespacho !== "Sem despacho registrado." ? `
+          <div class="hub-flow-despacho-box">
+            <div class="hub-flow-despacho-label">Despacho da última movimentação${ultimoAutor && ultimoAutor !== "SILOMS" ? ` · ${esc(ultimoAutor)}` : ""}</div>
+            <div class="hub-flow-despacho-text">${esc(ultimoDespacho)}</div>
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }
+
+  window.SCONT_FLOW_SUMMARY = {
+    renderCardBlock: renderFlowSummaryBlock,
+    getResumo: getFlowResumoForProcess,
+    toggleExpand(docKey) {
+      flowExpandState[docKey] = !flowExpandState[docKey];
+      const acc = document.getElementById(`hub-flow-acc-${docKey}`);
+      if (acc) {
+        acc.classList.toggle("open", flowExpandState[docKey]);
+        const lbl = acc.querySelector(".hub-flow-toggle-btn span:first-child");
+        if (lbl) {
+          const totalHidden = acc.querySelectorAll(".hub-flow-collapse .hub-flow-row").length;
+          lbl.textContent = flowExpandState[docKey]
+            ? "Recolher fluxo completo"
+            : `Ver fluxo completo (+${totalHidden} etapa${totalHidden === 1 ? "" : "s"})`;
+        }
+      }
+    },
+  };
+
+  // ============================================================================
+  // CENTRAL ORGÂNICA E DINÂMICA DE NOTIFICAÇÕES (HEADER)
+  // ============================================================================
+  const notifState = { open: false, dismissedIds: new Set() };
+
+  function renderNotifCenter() {
+    const btn = document.getElementById("hub-notif-btn");
+    const badge = document.getElementById("hub-notif-badge");
+    const pop = document.getElementById("hub-notif-popover");
+    if (!btn || !badge || !pop) return;
+
+    const running = cs.jobs.filter((j) => ["pending", "claimed", "running"].includes(j.status));
+    const recent = cs.jobs
+      .filter((j) => !["pending", "claimed", "running"].includes(j.status) && !notifState.dismissedIds.has(j.id))
+      .slice(0, 8);
+    const failedRecent = recent.filter((j) => j.status === "failed");
+    const dilSum = window.SCONT_SILOMS_HUB?.getPendingDiligenciasSummary ? window.SCONT_SILOMS_HUB.getPendingDiligenciasSummary() : { radarCount: 0, openLogCount: 0, topAlerts: [] };
+
+    const alertCount = running.length + failedRecent.length + (dilSum.radarCount > 0 ? 1 : 0);
+    btn.classList.toggle("is-running", running.length > 0);
+    btn.classList.toggle("has-error", running.length === 0 && failedRecent.length > 0);
+    if (alertCount > 0) {
+      badge.textContent = running.length > 0 ? `${running.length}` : String(Math.min(99, failedRecent.length + dilSum.radarCount));
+      badge.style.display = "inline-flex";
+      badge.classList.toggle("running", running.length > 0);
+      badge.classList.toggle("error", running.length === 0 && failedRecent.length > 0);
+    } else {
+      badge.style.display = "none";
+    }
+
+    if (!notifState.open) {
+      pop.classList.remove("open");
+      return;
+    }
+
+    const st = agentStatus();
+    pop.classList.add("open");
+    pop.innerHTML = `
+      <div class="hub-notif-head">
+        <div>
+          <strong>Central de Atividades</strong>
+          <div class="hub-notif-sub"><span class="ck-dot ${esc(st.tone || (st.online ? "online" : "offline"))}" style="width:7px;height:7px;display:inline-block;margin-right:4px;"></span>${esc(st.label || "Estação")}</div>
+        </div>
+        <button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" onclick="window.SCONT_NOTIF.close()">Fechar</button>
+      </div>
+
+      ${running.length ? `
+        <div class="hub-notif-sec">
+          <div class="hub-notif-sec-lbl">Executando agora (${running.length})</div>
+          ${running.map((j) => {
+            const pTxt = j.progress_message || (j.params?.doc_id ? `Subprocesso #${j.params.doc_id}${j.params?.card_title ? ` · ${cleanTitle(j.params.card_title)}` : ""}` : "Em processamento no SILOMS…");
+            return `
+              <div class="hub-notif-item running">
+                <div class="hub-notif-item-top">
+                  <strong>${esc(jobTitle(j))}</strong>
+                  <button type="button" class="mini-copy-link" style="color:var(--red);" onclick="window.SCONT_NOTIF.cancel('${esc(j.id)}')">Parar</button>
+                </div>
+                <div class="hub-notif-item-desc">${esc(pTxt)}</div>
+                <div class="hub-notif-bar"><span></span></div>
+              </div>`;
+          }).join("")}
+        </div>
+      ` : ""}
+
+      ${dilSum.radarCount > 0 ? `
+        <div class="hub-notif-sec">
+          <div class="hub-notif-sec-lbl">Diligências Contratuais (${dilSum.radarCount} no radar)</div>
+          <div class="hub-notif-item warn clickable" onclick="window.SCONT_NOTIF.openDiligencias()">
+            <div class="hub-notif-item-top">
+              <strong>Reajustes & Prorrogações pendentes</strong>
+              <span class="sh-pill warn">${dilSum.radarCount}</span>
+            </div>
+            <div class="hub-notif-item-desc">${esc(dilSum.topAlerts.slice(0, 2).map((a) => `${a.numero_contrato} (${a.tipo_alerta.replace("ALERTA ", "")})`).join(" · "))}</div>
+          </div>
+        </div>
+      ` : ""}
+
+      <div class="hub-notif-sec">
+        <div class="hub-notif-sec-lbl">Operações recentes</div>
+        ${!recent.length ? `<div class="hub-notif-empty">Nenhuma operação recente na fila.</div>` : recent.map((j) => {
+          const isErr = j.status === "failed";
+          const isOk = j.status === "completed";
+          const isWait = j.status === "awaiting_approval";
+          const tone = isErr ? "error" : (isWait ? "warn" : (isOk ? "ok" : ""));
+          const sub = isErr
+            ? (diagnoseError(j.error_message, j)?.title || j.error_message || "Falha na execução")
+            : (j.params?.card_title ? `#${j.params?.doc_id || ""} · ${cleanTitle(j.params.card_title)}` : stLabel(j.status));
+          return `
+            <div class="hub-notif-item ${tone} clickable" onclick="window.SCONT_NOTIF.openJob('${esc(j.id)}')">
+              <div class="hub-notif-item-top">
+                <strong>${esc(jobTitle(j))}</strong>
+                <span class="tabular" style="font-size:10.5px;color:var(--text-meta);">${esc(relAge(j.updated_at || j.created_at))}</span>
+              </div>
+              <div class="hub-notif-item-desc">${esc(sub)}</div>
+            </div>`;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  document.addEventListener("click", (e) => {
+    if (!notifState.open) return;
+    const wrap = document.getElementById("hub-notif-wrap");
+    if (wrap && !wrap.contains(e.target)) {
+      notifState.open = false;
+      renderNotifCenter();
+    }
+  });
+
+  window.SCONT_NOTIF = {
+    toggle() {
+      notifState.open = !notifState.open;
+      renderNotifCenter();
+    },
+    close() {
+      notifState.open = false;
+      renderNotifCenter();
+    },
+    refresh: renderNotifCenter,
+    openJob(id) {
+      notifState.open = false;
+      renderNotifCenter();
+      const job = cs.jobs.find((x) => x.id === id);
+      if (job) openSheet({ type: "job", data: job });
+    },
+    cancel(id) {
+      cancelJob(id);
+    },
+    openDiligencias() {
+      notifState.open = false;
+      renderNotifCenter();
+      if (window.SCONT_SILOMS_HUB) window.SCONT_SILOMS_HUB.openDiligencias();
+    },
+  };
+
   window.SCONT_COCKPIT = {
     init, teardown, refresh, ensureTabMounted, render, afterRender, openCmd,
     openDrawer: () => openSheet({ type: "station" }),
     isAuthorized: () => cs.authorized,
+    enqueueSyncHub(modules = "all") {
+      return enqueueJob("siloms", "sync_hub", "read_only", { modules, headless: cs.form.headless }, {
+        toastTitle: "Sincronizando módulos do SILOMS",
+        toastDetail: "Contratos, Empenhos, Liquidação e Lotação atualizando em segundo plano…",
+      });
+    },
+    enqueueZimbraDraft({ para, assunto, corpo }) {
+      return enqueueJob("zimbra", "draft_send", "execute", { para, assunto, corpo, headless: cs.form.headless }, {
+        toastTitle: `Enviando diligência para ${para}`,
+        toastDetail: "Acompanhe o status na Central de Notificações (sino no topo).",
+      });
+    },
   };
 })();
