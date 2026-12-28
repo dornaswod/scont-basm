@@ -1,0 +1,46 @@
+# Regras de Negócio da Subseção de Contratos (`scont-basm`)
+
+Referência oficial das regras operacionais consolidadas no Hub da **Subseção de Contratos / BASM**.
+
+## 1. Fonte de Dados Principal (SILOMS-First)
+- **SILOMS (via sync no Supabase) é a fonte alimentadora principal** de contratos (`siloms_contratos`), empenhos (`siloms_empenhos`), liquidação (`siloms_liquidacao`), créditos disponíveis (`siloms_lotacao`) e subprocessos (`processes`).
+- A antiga **Planilha SCONT** foi **aposentada como fonte de consulta**:
+  - `hub-siloms.js` filtra e ignora qualquer registro legado (`raw.origem === "planilha_scont"` ou `status` contendo `"planilha"`).
+  - A resolução do fornecedor prioriza o nome retornado pelo SILOMS (`aqs08001w`), seguido da tabela mestre `siloms_fornecedores` e de metadados gerenciados no próprio Hub (`meta_gestao`).
+  - No daemon (`scont-agent/plugins/siloms.py`), o sync de contratos grava `raw.origem = "siloms"`, preserva `meta_gestao` (comissões, portarias, reajustes e `tipo_contrato`) e remove registros órfãos legados.
+
+## 2. Taxonomia Oficial de Tipos de Contrato (Aba Contratos)
+Lista exata adotada pela seção (levantada de `CONTROLE DE CONTRATOS – CCO`, aba `01_TIPOS_CONTRATOS`), armazenada em `siloms_contratos.meta_gestao.tipo_contrato` e exposta no filtro dropdown com **`flipping chevron`** (`.mo-chev` + `ScontMotion.menuOpen`/`menuClose`), integrado à busca textual:
+1. `Credenciamento`
+2. `Despesa – Continuado – GSAU`
+3. `Despesa – Serviço sob demanda`
+4. `Despesa – Continuado`
+5. `4º/1º GCC`
+6. `Despesa – Serviço Público`
+7. `Despesa – Serviços de Engenharia`
+8. `Receita – Cessão Onerosa`
+9. `Despesa – Agricultura familiar`
+10. `Obra`
+11. `Receita – Cessão Não-onerosa`
+
+## 3. Criação de Novo Subprocesso — Responsável (Unidade do ePAG)
+- **Padrão obrigatório pré-preenchido:** código de pessoa **`3770023927`** (**1T Int Dornas**).
+- No modal de Novo Subprocesso (`cockpit.js`), o campo **Responsável (Unidade do ePAG)** usa dropdown com **`flipping chevron`** permitindo trocar dinamicamente na hora para outro integrante da equipe ou informar manualmente qualquer código de pessoa SILOMS.
+- O valor escolhido segue ponta a ponta no payload `create_subprocess` (`responsavel_epag` + `responsavel_epag_nome`) → `scont-agent/plugins/siloms.py` (`--responsavel-epag`) → `siloms-cli/siloms_cli.py` (`#vCD_COMISSAO_PESSOA` / `#IMAGE8` → `aqs01017w`).
+
+## 4. Sugestão Inteligente de Responsável (Pompeo vs Aguiar)
+Heurística determinística em `index.html` (`window.SCONT_TEAM_INTEL.suggestAssigneeForProcess`), com aplicação em **1 clique** no card/gaveta e opção de ajuste manual:
+- **Sgt Pompeo (Análise Jurídica):** sugerido para demandas que envolvam **CJU/AGU**, **termo aditivo**, **apostilamento**, **parecer jurídico**, **minuta jurídica**, **sanção/penalidade**, **rescisão**, **reequilíbrio/repactuação** ou **instrução jurídica** (detectados no tipo de demanda, status CJU, título, fluxo ou histórico de despachos).
+- **Sgt Aguiar (Operacional):** sugerido para o restante que compõe a rotina operacional diária da Subseção de Contratos (ele coordena com o soldado a execução diária).
+- **Justificativa assistida por IA:** ao acionar `Justificar com IA` (Edge Function `cockpit-ai`, modo `sugerir_responsavel`), o progresso e os critérios são exibidos com o componente **`reasoning scroll`** (`window.ScontMotion.reasoningMount`).
+
+## 5. Regra de Escalonamento da Equipe (Exclusão da Chefia)
+- **1T Int Dornas** (papel `gestor` / chefia) é **excluído** de todos os cálculos de escalonamento, alertas de sobrecarga, balanceamento de carga na redistribuição e rankings de volume de tarefas (`isExcludedFromEscalation` / `getOperationalTeam`).
+- A gestão/supervisão coordena todos os fluxos e executa as demandas mais complexas; contabilizar suas tarefas nos indicadores de rotina distorce a leitura de carga da seção.
+- O painel de equipe e o card **Distribuição da equipe** exibem nota discreta explicitando essa regra.
+
+## Validação automatizada
+Execute da raiz do repositório:
+```bash
+_tools/check-business-rules.py
+```

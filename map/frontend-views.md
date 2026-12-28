@@ -28,8 +28,16 @@ A antiga aba exclusiva **Movimentações** foi suprimida. Chamadas legadas `swit
 
 ## Botão `+ Novo` no cabeçalho
 - `#hub-new-subproc-btn` exibe **+ Novo** e aciona `#hub-new-menu` (`window.SCONT_NEW_MENU`), posicionado fora do `backdrop-filter` do cabeçalho (`position: fixed`, ancorado com margem segura de viewport):
-  - **Subprocesso:** abre o fluxo atual `window.SCONT_NEW_SUBPROCESS.open()`.
+  - **Subprocesso:** abre o fluxo `window.SCONT_NEW_SUBPROCESS.open()` com o campo **Responsável (Unidade do ePAG)** em dropdown `flipping chevron` (`.mo-chev`), pré-preenchido com `3770023927` (`1T Int Dornas`) e troca dinâmica para outro integrante ou código de pessoa manual.
   - **Empenho:** abre a gaveta `#empenho-backdrop` com placeholder limpo indicando conexão na etapa de empenhos.
+
+## Aba Contratos (SILOMS-First e Filtro por Tipo de Contrato)
+- Consome exclusivamente contratos consolidados do **SILOMS** no Supabase (antiga Planilha SCONT aposentada como fonte de consulta).
+- Toolbar da aba Contratos (`#sh-ctt-tipo-dd`) inclui filtro dropdown **Tipo de contrato** com `flipping chevron` (`.mo-chev` + `ScontMotion.menuOpen`/`menuClose`), contendo os 11 tipos oficiais da CCO e integrado à busca textual e aos filtros de status.
+
+## Inteligência de Equipe e Escalonamento
+- **Sugestão de Responsável (`window.SCONT_TEAM_INTEL`):** cards sem responsável no Quadro exibem pílula de aplicação em 1 clique e a gaveta de detalhes exibe o cartão completo (Sgt Pompeo para demandas jurídicas/CJU/aditivos/apostilamentos/sanções; Sgt Aguiar para rotina operacional) com botão **Justificar com IA** renderizado via `reasoning scroll` (`ScontMotion.reasoningMount`).
+- **Escalonamento e Distribuição da equipe:** exclui explicitamente `1T Int Dornas` (chefia/gestor) de alertas de sobrecarga, balanceamento na redistribuição e rankings de volume, com nota discreta no painel.
 
 ## Layout mobile (375px a 430px) e notificações
 - **Cabeçalho compacto (`<= 600px`):** usa rótulo compacto `SCONT` (mantendo `aria-label="Subseção de Contratos"`), brasão de `34px`, botões compactos e avatar circular sem texto de nome no botão de perfil para evitar quebra ou colisão.

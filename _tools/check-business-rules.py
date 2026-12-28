@@ -1,0 +1,348 @@
+#!/usr/bin/env python3
+"""Valida as regras de negocio consolidadas do Hub SCONT (somente leitura).
+
+Comprova:
+1. Aposentadoria da Planilha SCONT como fonte de consulta (SILOMS-first).
+2. Filtro por Tipo de Contrato na aba Contratos com os 11 tipos oficiais da CCO e flipping chevron.
+3. Criacao de Novo Subprocesso com Responsavel (Unidade do ePAG) padrao 3770023927 e troca dinamica (UI + siloms-cli --dry-run).
+4. Sugestao inteligente de responsavel (Sgt Pompeo juridico vs Sgt Aguiar operacional) e reasoning scroll.
+5. Exclusao do 1T Int Dornas (gestor/chefia) no escalonamento, balanceamento de carga e rankings.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+EXPECTED_CCO_TYPES = [
+    "Credenciamento",
+    "Despesa – Continuado – GSAU",
+    "Despesa – Serviço sob demanda",
+    "Despesa – Continuado",
+    "4º/1º GCC",
+    "Despesa – Serviço Público",
+    "Despesa – Serviços de Engenharia",
+    "Receita – Cessão Onerosa",
+    "Despesa – Agricultura familiar",
+    "Obra",
+    "Receita – Cessão Não-onerosa",
+]
+
+
+def run_node_tests(root: Path) -> list[str]:
+    node = shutil.which("node")
+    if not node:
+        return ["[FAIL] node nao encontrado no PATH para validar regras JS."]
+
+    test_js = r"""
+const fs = require('fs');
+const vm = require('vm');
+const path = require('path');
+
+const root = process.argv[2];
+const expectedTypes = JSON.parse(process.argv[3]);
+const failures = [];
+const ok = [];
+
+function assert(cond, msg) {
+  if (!cond) failures.push('[FAIL] ' + msg);
+  else ok.push('[OK] ' + msg);
+}
+
+// ---------- 1 & 2: Test hub-siloms.js (Planilha SCONT retired + CCO contract type filter) ----------
+const hubCode = fs.readFileSync(path.join(root, 'hub-siloms.js'), 'utf8');
+assert(!/Planilha da Subse[cç][aã]o/i.test(hubCode), 'hub-siloms.js sem rotulo legado "Planilha da Subsecao"');
+assert(!/planilha e painel da Subse[cç][aã]o/i.test(hubCode), 'hub-siloms.js sem rotulo legado "planilha e painel"');
+assert(!/empresa_planilha/.test(hubCode), 'hub-siloms.js sem dependencia de empresa_planilha');
+
+const mockDoc = {
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  getElementById: () => null,
+  addEventListener: () => {},
+  createElement: () => ({ style: {}, classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {}, dataset: {} }),
+  body: { appendChild() {} },
+};
+const hubCtx = {
+  window: {},
+  document: mockDoc,
+  console,
+  setTimeout,
+  clearTimeout,
+  requestAnimationFrame: (fn) => fn(),
+  localStorage: { _d: {}, getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = String(v); } },
+  CSS: { escape: (s) => String(s) },
+  FormData: function() {},
+};
+hubCtx.window = hubCtx;
+hubCtx.window.SCONT_COCKPIT_HOST = { ui: { tab: 'siloms_hub' }, state: { processes: [], team: [] }, showToast() {} };
+vm.runInNewContext(hubCode, hubCtx, { filename: 'hub-siloms.js' });
+
+const ch = hubCtx.window.SCONT_SILOMS_HUB._contratosHelpers;
+assert(Boolean(ch), 'hub-siloms.js expoe _contratosHelpers');
+assert(
+  JSON.stringify(ch.CONTRACT_TYPES_CCO) === JSON.stringify(expectedTypes),
+  `Taxonomia CCO exata com ${expectedTypes.length} tipos de contrato`
+);
+
+const sampleContratos = [
+  { numero_contrato: '006/BASM/2021', fornecedor: 'TELEFONICA BRASIL S.A.', objeto: 'Telefonia movel', status: 'Vigente', raw: { origem: 'siloms' }, meta_gestao: { tipo_contrato: 'Despesa – Serviço Público' } },
+  { numero_contrato: '011/BASM-ESSM/2021', fornecedor: 'SAPRA LANDAUER', objeto: 'Dosimetria', status: 'Vigente', raw: { origem: 'siloms' }, meta_gestao: { tipo_contrato: 'Despesa – Continuado – GSAU' } },
+  { numero_contrato: '999/BASM/2020', fornecedor: 'LEGADO PLANILHA', objeto: 'Antigo', status: 'Planilha SCONT', raw: { origem: 'planilha_scont' }, meta_gestao: { tipo_contrato: 'Obra' } },
+];
+
+assert(ch.isLegacyPlanilhaContrato(sampleContratos[2]) === true, 'Detecta contrato legado da Planilha SCONT');
+assert(ch.isLegacyPlanilhaContrato(sampleContratos[0]) === false, 'Aceita contrato consolidado do SILOMS');
+
+const filteredAll = ch.filterContratosList(sampleContratos, { cttTipo: 'all', cttFilter: 'all', q: '' });
+assert(filteredAll.length === 2, 'Lista principal exclui registros legados da Planilha SCONT (2 de 3)');
+
+const filteredPub = ch.filterContratosList(sampleContratos, { cttTipo: 'Despesa – Serviço Público', cttFilter: 'all', q: '' });
+assert(filteredPub.length === 1 && filteredPub[0].numero_contrato === '006/BASM/2021', 'Filtro por tipo "Despesa – Serviço Público" retorna exatamente o contrato correspondente');
+
+const filteredCombined = ch.filterContratosList(sampleContratos, { cttTipo: 'Despesa – Serviço Público', cttFilter: 'all', q: 'sapra' });
+assert(filteredCombined.length === 0, 'Filtro por tipo integrado a busca textual combina ambos criterios');
+
+ch.setStateForTest({ contratos: filteredAll, cttTipo: 'all', q: '' });
+const cttHtml = ch.renderContratosTab();
+assert(cttHtml.includes('sh-ctt-tipo-dd') && cttHtml.includes('mo-chev') && cttHtml.includes('Tipo de contrato:'), 'Aba Contratos renderiza dropdown Tipo de contrato com flipping chevron (.mo-chev)');
+
+// ---------- 3: Test cockpit.js (Novo Subprocesso Responsavel ePAG 3770023927 + troca dinamica) ----------
+const ckCode = fs.readFileSync(path.join(root, 'cockpit.js'), 'utf8');
+const ckCtx = {
+  window: {},
+  document: {
+    ...mockDoc,
+    documentElement: { dataset: {}, style: { setProperty() {} } },
+  },
+  console,
+  setTimeout,
+  clearTimeout,
+  requestAnimationFrame: (fn) => fn(),
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  innerWidth: 1280,
+  matchMedia: () => ({ matches: false, addEventListener() {} }),
+  localStorage: { _d: {}, getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = String(v); } },
+  CSS: { escape: (s) => String(s) },
+  URL,
+  navigator: {},
+};
+ckCtx.window = ckCtx;
+ckCtx.window.SCONT_CONFIG = { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_ANON_KEY: 'anon' };
+ckCtx.window.SCONT_COCKPIT_HOST = {
+  ui: { tab: 'cockpit' },
+  state: {
+    processes: [],
+    team: [
+      { id: 'u-dornas', name: '1T Int Dornas', shortName: '1T Int Dornas', role: 'gestor' },
+      { id: 'u-pompeo', name: 'Sgt Pompeo', shortName: 'Sgt Pompeo', role: 'efetivo' },
+      { id: 'u-aguiar', name: 'Sgt Aguiar', shortName: 'Sgt Aguiar', role: 'efetivo' },
+    ],
+  },
+  showToast() {},
+};
+vm.runInNewContext(ckCode, ckCtx, { filename: 'cockpit.js' });
+
+const nsApi = ckCtx.window.SCONT_NEW_SUBPROCESS;
+assert(Boolean(nsApi), 'cockpit.js expoe SCONT_NEW_SUBPROCESS');
+assert(nsApi.getState().responsavel_epag === '3770023927', 'Novo Subprocesso pre-preenche codigo padrao 3770023927');
+assert(nsApi.getState().responsavel_epag_nome === '1T Int Dornas', 'Novo Subprocesso identifica padrao 1T Int Dornas');
+const switched = nsApi.setResponsavelEpag('1234567890', 'Sgt Pompeo', { id: 'u-pompeo' });
+assert(switched.responsavel_epag === '1234567890' && switched.responsavel_epag_nome === 'Sgt Pompeo', 'Novo Subprocesso permite troca dinamica do Responsavel (Unidade do ePAG)');
+assert(ckCode.includes('ns-resp-epag-dd') && ckCode.includes('mo-chev') && ckCode.includes('responsavel_epag: responsavelEpag'), 'Modal Novo Subprocesso usa flipping chevron e envia responsavel_epag no payload');
+
+// ---------- 4 & 5: Test index.html inline script (Pompeo vs Aguiar + Reasoning Scroll + Dornas exclusion) ----------
+const idxHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const scriptMatch = idxHtml.match(/<script>\s*\/\* =+\s*CONFIGURAÇÃO SUPABASE[\s\S]*?<\/script>/);
+assert(Boolean(scriptMatch), 'Bloco principal de script localizado em index.html');
+
+if (scriptMatch) {
+  const inlineJs = scriptMatch[0].replace(/^<script>/, '').replace(/<\/script>$/, '');
+  const idxCtx = {
+    window: {},
+    document: {
+      ...mockDoc,
+      documentElement: { style: { setProperty() {} } },
+    },
+    console,
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: (fn) => fn(),
+    localStorage: { _d: {}, getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = String(v); }, removeItem(k) { delete this._d[k]; } },
+    sessionStorage: { _d: {}, getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = String(v); }, removeItem(k) { delete this._d[k]; } },
+    innerWidth: 1280,
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    navigator: {},
+    URL,
+    Blob: function() {},
+    MutationObserver: function() { return { observe() {} }; },
+    addEventListener: () => {},
+  };
+  idxCtx.window = idxCtx;
+  idxCtx.window.SCONT_CONFIG = { SUPABASE_URL: '', SUPABASE_ANON_KEY: '' };
+  vm.createContext(idxCtx);
+  vm.runInContext(inlineJs, idxCtx, { filename: 'index.html' });
+
+  const intel = idxCtx.window.SCONT_TEAM_INTEL;
+  assert(Boolean(intel), 'index.html expoe SCONT_TEAM_INTEL');
+
+  const team = [
+    { id: 'u-dornas', name: '1T Int Dornas', shortName: '1T Int Dornas', role: 'gestor', onLeave: false, completedDays: [1, 2] },
+    { id: 'u-pompeo', name: 'Sgt Pompeo', shortName: 'Sgt Pompeo', role: 'efetivo', onLeave: false, completedDays: [2] },
+    { id: 'u-aguiar', name: 'Sgt Aguiar', shortName: 'Sgt Aguiar', role: 'efetivo', onLeave: false, completedDays: [1] },
+  ];
+
+  // Regra 5: Exclusao 1T Int Dornas no escalonamento
+  assert(intel.isExcludedFromEscalation(team[0]) === true, '1T Int Dornas (gestor) excluido do escalonamento');
+  assert(intel.isExcludedFromEscalation(team[1]) === false && intel.isExcludedFromEscalation(team[2]) === false, 'Sgt Pompeo e Sgt Aguiar participam do escalonamento operacional');
+  const opsTeam = intel.getOperationalTeam(team);
+  assert(opsTeam.length === 2 && !opsTeam.some((m) => m.id === 'u-dornas'), 'getOperationalTeam exclui 1T Int Dornas do balanceamento e ranking');
+
+  // Mesmo com tarefas atribuidas, 1T Int Dornas nao gera sobrecarga/escalonamento
+  idxCtx.__testTeam = team;
+  idxCtx.__testProcs = Array.from({ length: 6 }, (_, i) => ({
+    id: `p${i}`, doc: `${1000 + i}`, nome: `Demanda ${i}`, tipo: 'Termo Aditivo', coluna: 'scont', assigneeId: 'u-dornas', diasParado: 1
+  }));
+  vm.runInContext('state.team = __testTeam; state.processes = __testProcs;', idxCtx);
+  const dornasStats = intel.getMemberStats(team[0]);
+  assert(dornasStats.excluded === true && dornasStats.overloaded === false, '1T Int Dornas nao entra em sobrecarga mesmo com processos atribuidos');
+
+  // Regra 4: Sugestao Pompeo (juridico) vs Aguiar (operacional)
+  const casesLegal = [
+    { doc: '1', nome: '2º Termo Aditivo de prorrogação', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: '', historicoSiloms: [] },
+    { doc: '2', nome: 'Reajuste contratual', tipo: 'Apostilamento', cjuStatus: 'nao_necessita', despachoTexto: '', historicoSiloms: [] },
+    { doc: '3', nome: 'Processo contratual', tipo: 'Rotina', cjuStatus: 'aguardando_envio', despachoTexto: 'Encaminhar à CJU para parecer jurídico', historicoSiloms: [] },
+    { doc: '4', nome: 'Revisão de minuta jurídica do contrato', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: '', historicoSiloms: [] },
+    { doc: '5', nome: 'Notificação de empresa', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: '', historicoSiloms: [{ texto: 'Instaurar processo de sanção e penalidade por descumprimento.' }] },
+    { doc: '6', nome: 'Instrução jurídica complementar', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: '', historicoSiloms: [] },
+  ];
+  for (const c of casesLegal) {
+    const sug = intel.suggestAssigneeForProcess(c, team);
+    assert(sug.profile === 'juridico' && sug.memberId === 'u-pompeo', `Caso juridico "${c.nome}" sugere Sgt Pompeo`);
+  }
+
+  const casesOp = [
+    { doc: '10', nome: 'Conferência de Empenho 2026NE001510', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: 'Conferir NE e enviar e-mail ao fiscal.', historicoSiloms: [] },
+    { doc: '11', nome: 'Portaria de designação de comissão de fiscalização', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: 'Atualizar portaria no painel.', historicoSiloms: [] },
+    { doc: '12', nome: 'Autuação de comprovante no ePAG', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: 'Seguir rotina diária.', historicoSiloms: [] },
+  ];
+  for (const c of casesOp) {
+    const sug = intel.suggestAssigneeForProcess(c, team);
+    assert(sug.profile === 'operacional' && sug.memberId === 'u-aguiar', `Caso operacional "${c.nome}" sugere Sgt Aguiar`);
+  }
+
+  assert(idxHtml.includes('ScontMotion.reasoningMount') && idxHtml.includes('team-escalation-note'), 'index.html usa reasoningMount (reasoning scroll) para IA e exibe nota discreta de escalonamento');
+}
+
+for (const line of ok) console.log(line);
+for (const line of failures) console.log(line);
+console.log(`check-business-rules-js: ${failures.length ? 'FAIL' : 'PASS'} (${ok.length} OK, ${failures.length} falhas)`);
+process.exit(failures.length ? 1 : 0);
+"""
+
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tf:
+        tf.write(test_js)
+        tmp_path = tf.name
+
+    try:
+        res = subprocess.run(
+            [node, tmp_path, str(root), json.dumps(EXPECTED_CCO_TYPES, ensure_ascii=False)],
+            capture_output=True,
+            text=True,
+        )
+        out = (res.stdout or "") + ("\n" + res.stderr if res.stderr else "")
+        for line in out.strip().splitlines():
+            print(line)
+        if res.returncode != 0:
+            return ["[FAIL] Validacao JS de regras de negocio falhou."]
+        return []
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+
+
+def run_cli_dryrun_tests(root: Path) -> list[str]:
+    cli_path = root.parent / "siloms-cli" / "siloms_cli.py"
+    if not cli_path.is_file():
+        print("[SKIP] siloms-cli nao localizado ao lado do repositorio; pulando teste CLI --dry-run.")
+        return []
+
+    py_bin = root.parent / "scont-agent" / ".venv" / "bin" / "python"
+    python_exec = str(py_bin) if py_bin.is_file() else sys.executable
+    errors: list[str] = []
+
+    # 1) Default 3770023927
+    cmd_default = [
+        python_exec, str(cli_path), "create-subprocess",
+        "--pag", "67273.005891/2025-18",
+        "--nome", "Teste DryRun Padrao ePAG",
+        "--tipo", "1",
+        "--assunto", "Validacao automatizada de dry-run padrao",
+        "--json",
+    ]
+    res1 = subprocess.run(cmd_default, capture_output=True, text=True)
+    if res1.returncode != 0:
+        errors.append(f"[FAIL] siloms_cli create-subprocess dry-run padrao falhou: {(res1.stderr or res1.stdout).strip()[:200]}")
+    else:
+        idx = res1.stdout.find("{")
+        data1 = json.loads(res1.stdout[idx:]) if idx >= 0 else {}
+        if data1.get("responsavel_epag") == "3770023927" and data1.get("modo") == "dry_run":
+            print("[OK] siloms_cli create-subprocess --dry-run padrao retorna responsavel_epag=3770023927")
+        else:
+            errors.append(f"[FAIL] siloms_cli dry-run padrao retornou responsavel_epag={data1.get('responsavel_epag')!r}")
+
+    # 2) Dynamic override
+    cmd_dyn = [
+        python_exec, str(cli_path), "create-subprocess",
+        "--pag", "67273.005891/2025-18",
+        "--nome", "Teste DryRun Dinamico ePAG",
+        "--tipo", "C",
+        "--assunto", "Validacao automatizada de troca dinamica",
+        "--responsavel-epag", "9988776655",
+        "--responsavel-epag-nome", "Sgt Pompeo",
+        "--json",
+    ]
+    res2 = subprocess.run(cmd_dyn, capture_output=True, text=True)
+    if res2.returncode != 0:
+        errors.append(f"[FAIL] siloms_cli create-subprocess dry-run dinamico falhou: {(res2.stderr or res2.stdout).strip()[:200]}")
+    else:
+        idx = res2.stdout.find("{")
+        data2 = json.loads(res2.stdout[idx:]) if idx >= 0 else {}
+        if data2.get("responsavel_epag") == "9988776655" and data2.get("responsavel_epag_nome") == "Sgt Pompeo":
+            print("[OK] siloms_cli create-subprocess --dry-run dinamico aplica responsavel_epag=9988776655 (Sgt Pompeo)")
+        else:
+            errors.append(f"[FAIL] siloms_cli dry-run dinamico retornou {data2!r}")
+
+    return errors
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Valida regras de negocio SCONT: aposentadoria Planilha SCONT, tipos CCO, ePAG 3770023927, Pompeo/Aguiar e exclusao 1T Int Dornas."
+    )
+    parser.add_argument("root", nargs="?", default=str(ROOT), help="Raiz do repositorio scont-basm.")
+    args = parser.parse_args()
+    root = Path(args.root).resolve()
+
+    errors = []
+    errors.extend(run_node_tests(root))
+    errors.extend(run_cli_dryrun_tests(root))
+
+    for e in errors:
+        print(e)
+    status = "FAIL" if errors else "PASS"
+    print(f"check-business-rules: {status} ({len(errors)} falhas)")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
