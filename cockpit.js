@@ -3139,6 +3139,8 @@
     if (newBtn) newBtn.style.display = "none";
     const notifWrap = document.getElementById("hub-notif-wrap");
     if (notifWrap) notifWrap.style.display = "none";
+    if (window.SCONT_NEW_MENU && typeof window.SCONT_NEW_MENU.close === "function") window.SCONT_NEW_MENU.close();
+    if (window.SCONT_NOTIF && typeof window.SCONT_NOTIF.close === "function") window.SCONT_NOTIF.close();
     if (cs.channel && sb()) { try { sb().removeChannel(cs.channel); } catch {} }
     cs.channel = null;
     if (cs.pollTimer) { clearInterval(cs.pollTimer); cs.pollTimer = null; }
@@ -5621,10 +5623,34 @@
   // ============================================================================
   const notifState = { open: false, dismissedIds: new Set() };
 
+  function positionNotifPopover() {
+    const btn = document.getElementById("hub-notif-btn");
+    const pop = document.getElementById("hub-notif-popover");
+    if (!btn || !pop) return;
+    if (window.innerWidth <= 640) {
+      pop.style.left = "";
+      pop.style.right = "";
+      pop.style.top = "";
+      return;
+    }
+    const rect = btn.getBoundingClientRect();
+    const popW = Math.min(370, window.innerWidth - 24);
+    const top = Math.round(rect.bottom + 10);
+    let right = Math.round(window.innerWidth - rect.right);
+    if (right < 12) right = 12;
+    if (window.innerWidth - right - popW < 12) {
+      right = Math.max(12, window.innerWidth - 12 - popW);
+    }
+    pop.style.left = "auto";
+    pop.style.top = `${top}px`;
+    pop.style.right = `${right}px`;
+  }
+
   function renderNotifCenter() {
     const btn = document.getElementById("hub-notif-btn");
     const badge = document.getElementById("hub-notif-badge");
     const pop = document.getElementById("hub-notif-popover");
+    const backdrop = document.getElementById("hub-notif-backdrop");
     if (!btn || !badge || !pop) return;
 
     const running = cs.jobs.filter((j) => ["pending", "claimed", "running"].includes(j.status));
@@ -5648,10 +5674,13 @@
 
     if (!notifState.open) {
       pop.classList.remove("open");
+      if (backdrop) backdrop.classList.remove("open");
       return;
     }
 
     const st = agentStatus();
+    positionNotifPopover();
+    if (backdrop) backdrop.classList.add("open");
     pop.classList.add("open");
     pop.innerHTML = `
       <div class="hub-notif-head">
@@ -5719,14 +5748,27 @@
   document.addEventListener("click", (e) => {
     if (!notifState.open) return;
     const wrap = document.getElementById("hub-notif-wrap");
-    if (wrap && !wrap.contains(e.target)) {
+    const pop = document.getElementById("hub-notif-popover");
+    if ((!wrap || !wrap.contains(e.target)) && (!pop || !pop.contains(e.target))) {
       notifState.open = false;
       renderNotifCenter();
     }
   });
 
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && notifState.open) {
+      notifState.open = false;
+      renderNotifCenter();
+    }
+  });
+
+  window.addEventListener("resize", () => {
+    if (notifState.open) positionNotifPopover();
+  }, { passive: true });
+
   window.SCONT_NOTIF = {
     toggle() {
+      if (window.SCONT_NEW_MENU && typeof window.SCONT_NEW_MENU.close === "function") window.SCONT_NEW_MENU.close();
       notifState.open = !notifState.open;
       renderNotifCenter();
     },

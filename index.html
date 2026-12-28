@@ -15,7 +15,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=45"></script>
+  <script defer src="motion.js?v=46"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -231,7 +231,12 @@
       letter-spacing: -0.02em;
       color: var(--text-title);
       line-height: 1.15;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
+
+    .brand-title-compact { display: none; }
 
     .brand-sub {
       font-size: 12px;
@@ -241,9 +246,34 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      white-space: nowrap;
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
+    }
+
+    .brand-sub > span:last-child {
+      min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    @media (max-width: 600px) {
+      .top-header-inner {
+        padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+        gap: 8px;
+      }
+      .brand-row { gap: 8px; }
+      .header-crest { height: 34px; }
+      .brand-title-full { display: none; }
+      .brand-title-compact { display: inline; font-size: 16.5px; letter-spacing: -0.015em; }
+      .brand-sub { font-size: 11px; margin-top: 1px; }
+      .brand-sub-extra { display: none; }
+      .header-actions { gap: 6px; }
+      .icon-pill-btn { width: 32px; height: 32px; }
+      .profile-pill-btn { padding: 3px; gap: 0; }
+      .profile-pill-name,
+      .profile-pill-chevron { display: none; }
     }
 
     .scope-dot-indicator {
@@ -932,6 +962,333 @@
       color: #FFFFFF;
     }
 
+    /* Bolinha dinâmica de prioridade + micro-popovers (Card e Cabeçalho) */
+    .card-prio-dot {
+      position: relative;
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: none;
+      background: transparent;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.16s ease, background-color 0.16s ease;
+    }
+    .card-prio-dot:hover { background: rgba(11, 42, 82, 0.06); transform: scale(1.1); }
+    .card-prio-dot:active { transform: scale(0.92); }
+    .card-prio-dot.is-readonly { cursor: default; pointer-events: none; }
+    .prio-dot-core {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+      transition: background-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+    }
+    .prio-dot-core.normal {
+      background: #CBD5E1;
+      box-shadow: inset 0 0 0 1.5px rgba(71, 85, 105, 0.35);
+    }
+    .prio-dot-core.alta {
+      background: #D97706;
+      box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.18);
+    }
+    .prio-dot-core.urgente {
+      background: #DC2626;
+      box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.20);
+    }
+
+    .sheet-head-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      position: relative;
+      min-width: 0;
+    }
+    .prio-popover-anchor,
+    .cat-popover-anchor {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+    .sheet-prio-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 9px 0 8px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--hairline-strong);
+      background: rgba(255, 255, 255, 0.92);
+      color: var(--text-body);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .sheet-prio-trigger:hover { background: #FFFFFF; border-color: rgba(11, 42, 82, 0.24); }
+    .sheet-prio-trigger.prio-alta {
+      background: rgba(255, 250, 240, 0.96);
+      border-color: rgba(166, 99, 8, 0.28);
+      color: var(--amber);
+    }
+    .sheet-prio-trigger.prio-urgente {
+      background: rgba(255, 243, 242, 0.96);
+      border-color: rgba(184, 50, 39, 0.30);
+      color: var(--red);
+    }
+    .sheet-prio-trigger.is-readonly { cursor: default; }
+
+    .sheet-cat-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--hairline);
+      background: rgba(11, 42, 82, 0.045);
+      color: var(--text-body);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .sheet-cat-trigger:hover { background: rgba(11, 42, 82, 0.08); border-color: var(--hairline-strong); }
+    .sheet-cat-trigger.is-readonly { cursor: default; }
+    .sheet-flow-tag {
+      font-size: 11.5px;
+      color: var(--text-meta);
+      font-weight: 400;
+    }
+
+    .micro-popover {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      z-index: 60;
+      min-width: 210px;
+      max-width: min(260px, calc(100vw - 36px));
+      padding: 8px;
+      border-radius: 14px;
+      background: #FFFFFF;
+      border: 1px solid rgba(11, 42, 82, 0.12);
+      box-shadow: 0 14px 34px rgba(10, 35, 70, 0.18);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .micro-popover-title {
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--text-meta);
+      padding: 2px 6px 4px;
+    }
+    .micro-pop-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 8px;
+      border: none;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--text-title);
+      font-size: 12.5px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.14s ease;
+    }
+    .micro-pop-item:hover { background: rgba(11, 42, 82, 0.055); }
+    .micro-pop-item.active { background: rgba(var(--accent-rgb), 0.10); color: var(--accent-text); font-weight: 600; }
+    .micro-pop-item-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+    .micro-pop-reason {
+      display: flex;
+      gap: 5px;
+      padding-top: 6px;
+      margin-top: 3px;
+      border-top: 1px solid var(--hairline);
+    }
+    .micro-pop-reason .text-input {
+      height: 30px;
+      padding: 4px 8px;
+      font-size: 12px;
+      min-width: 0;
+    }
+    .micro-pop-reason .btn-sm {
+      height: 30px;
+      padding: 0 10px;
+      font-size: 11.5px;
+      flex-shrink: 0;
+    }
+
+    /* Cards enxutos de Movimentação / Novo Despacho */
+    .mov-card-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 2px;
+    }
+    .mov-proc-line {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    .mov-proc-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-title);
+      line-height: 1.3;
+      word-break: break-word;
+    }
+    .mov-proc-num {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-meta);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .mov-dispatch-line {
+      font-size: 12.5px;
+      color: var(--text-body);
+      line-height: 1.4;
+      margin-top: 3px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: break-word;
+    }
+    .mov-sender {
+      font-weight: 600;
+      color: var(--text-title);
+    }
+    .mov-expand-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding-top: 10px;
+      margin-top: 4px;
+      border-top: 1px solid var(--hairline);
+    }
+    .mov-expand-btn {
+      border: 1px solid var(--hairline-strong);
+      background: rgba(255, 255, 255, 0.85);
+      color: var(--accent-text);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+    .mov-expand-btn:hover { background: #FFFFFF; }
+    .mov-expand-btn:active { transform: scale(0.98); }
+    .mov-inline-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    /* Menu dropdown "+ Novo" no topo (fora do backdrop-filter do header) */
+    @keyframes popCrispIn {
+      from { transform: translate3d(0, -4px, 0) scale(0.985); }
+      to { transform: translate3d(0, 0, 0) scale(1); }
+    }
+    .hub-new-menu {
+      position: fixed;
+      top: 58px;
+      right: 16px;
+      width: min(244px, calc(100vw - 24px));
+      padding: 6px;
+      border-radius: 16px;
+      background-color: #FFFFFF;
+      background: #FFFFFF;
+      border: 1px solid rgba(11, 42, 82, 0.14);
+      box-shadow: 0 18px 42px rgba(10, 35, 70, 0.22);
+      z-index: 960;
+      isolation: isolate;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      transform-origin: top right;
+    }
+    .hub-new-menu.open {
+      display: flex;
+      animation: popCrispIn 0.14s ease-out both;
+    }
+    .hub-new-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 10px 10px;
+      border: none;
+      border-radius: 11px;
+      background: transparent;
+      color: var(--text-title);
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.14s ease;
+    }
+    .hub-new-item:hover { background: rgba(11, 42, 82, 0.055); }
+    .hub-new-item-ico {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: rgba(var(--accent-rgb), 0.10);
+      color: var(--accent-text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .hub-new-item-ico.is-emp {
+      background: rgba(138, 90, 0, 0.10);
+      color: #8A5A00;
+    }
+    .hub-new-item-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .hub-new-item-title { font-size: 13px; font-weight: 600; color: var(--text-title); line-height: 1.25; }
+    .hub-new-item-sub { font-size: 11px; color: var(--text-meta); line-height: 1.25; }
+
+    .empenho-placeholder-box {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 6px 2px 2px;
+    }
+    .empenho-placeholder-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: rgba(138, 90, 0, 0.10);
+      color: #8A5A00;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .empenho-placeholder-text {
+      font-size: 13.5px;
+      color: var(--text-body);
+      line-height: 1.5;
+      margin: 0;
+    }
+
     .filter-chip.urgent-chip {
       border-color: rgba(184, 50, 39, 0.30);
       color: var(--red);
@@ -1205,9 +1562,12 @@
 
     .tabbar-morph .dock-label {
       max-height: 16px;
+      max-width: 100%;
       line-height: 16px;
       overflow: hidden;
+      text-overflow: ellipsis;
       white-space: nowrap;
+      display: block;
       opacity: 1;
       transform: translateY(0);
       transition: max-height .46s var(--motion-glide),
@@ -1218,6 +1578,43 @@
       opacity: 0;
       max-height: 0;
       transform: translateY(5px);
+    }
+
+    @media (max-width: 480px) {
+      .tab-bar {
+        left: 8px;
+        right: 8px;
+        width: auto;
+        max-width: calc(100% - 16px);
+        transform: none;
+        bottom: max(10px, calc(env(safe-area-inset-bottom, 0px) + 6px));
+        padding: 5px;
+        border-radius: 24px;
+      }
+      .tabbar-morph.is-compact {
+        left: 24px;
+        right: 24px;
+        width: auto;
+        max-width: calc(100% - 48px);
+        transform: none;
+      }
+      .tabbar-morph::before {
+        left: 5px;
+        top: 5px;
+        bottom: 5px;
+        width: calc((100% - 10px) / var(--count, 5));
+        border-radius: 19px;
+      }
+      .tab-btn {
+        font-size: 9.5px;
+        letter-spacing: -0.01em;
+        padding: 6px 2px;
+        min-height: 44px;
+        min-width: 0;
+        overflow: hidden;
+        gap: 2px;
+      }
+      .tab-btn svg { width: 19px; height: 19px; }
     }
 
     @keyframes tabEnterRight {
@@ -1960,22 +2357,24 @@
         <div class="brand-row">
           <img src="basm-brasao.png?v=4" alt="Brasão BASM" class="header-crest" />
           <div class="brand-wrap">
-            <h1 class="brand-title">Subseção de Contratos</h1>
+            <h1 class="brand-title" aria-label="Subseção de Contratos">
+              <span class="brand-title-full">Subseção de Contratos</span>
+              <span class="brand-title-compact" aria-hidden="true">SCONT</span>
+            </h1>
             <div id="brand-sub" class="brand-sub">SCONT · BASM · Toda a seção</div>
           </div>
         </div>
         <div class="header-actions">
-          <button type="button" id="hub-new-subproc-btn" class="hub-new-subproc-btn" style="display:none;" onclick="window.SCONT_NEW_SUBPROCESS && window.SCONT_NEW_SUBPROCESS.open()" aria-label="Novo Subprocesso no SILOMS">
+          <button type="button" id="hub-new-subproc-btn" class="hub-new-subproc-btn" style="display:none;" onclick="window.SCONT_NEW_MENU && window.SCONT_NEW_MENU.toggle(event)" aria-haspopup="menu" aria-expanded="false" aria-label="Criar novo item">
             <span aria-hidden="true">+</span>
-            <span class="lbl-full">Novo Subprocesso</span>
-            <span class="lbl-short">Novo</span>
+            <span>Novo</span>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
           <div id="hub-notif-wrap" class="hub-notif-wrap" style="display:none;">
             <button type="button" id="hub-notif-btn" class="icon-pill-btn hub-notif-btn" onclick="window.SCONT_NOTIF && window.SCONT_NOTIF.toggle()" aria-label="Central de atividades e notificações" title="Notificações e execuções em andamento">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
               <span id="hub-notif-badge" class="hub-notif-badge" style="display:none;">0</span>
             </button>
-            <div id="hub-notif-popover" class="hub-notif-popover" role="dialog" aria-label="Central de Notificações"></div>
           </div>
           <button type="button" id="refresh-btn" class="icon-pill-btn" onclick="refreshAllData()" aria-label="Atualizar dados">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
@@ -2000,15 +2399,11 @@
       </div>
     </section>
 
-    <nav id="scont-tabbar" class="tab-bar tabbar-morph" aria-label="Navegação principal" style="--index:0; --count:4;">
+    <nav id="scont-tabbar" class="tab-bar tabbar-morph" aria-label="Navegação principal" style="--index:0; --count:3;">
       <div class="tab-bar-inner">
         <button type="button" class="tab-btn active" data-tab="overview" onclick="switchTab('overview')">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           <span class="dock-label">Visão Geral</span>
-        </button>
-        <button type="button" class="tab-btn" data-tab="movements" onclick="switchTab('movements')">
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-          <span class="dock-label">Movimentações</span>
         </button>
         <button type="button" class="tab-btn" data-tab="kanban" onclick="switchTab('kanban')">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="14" rx="1"/></svg>
@@ -2020,6 +2415,50 @@
         </button>
       </div>
     </nav>
+  </div>
+
+  <!-- Overlays globais (fora do backdrop-filter do cabeçalho) -->
+  <div id="hub-new-menu" class="hub-new-menu" role="menu" aria-label="Criar novo registro">
+    <button type="button" class="hub-new-item" role="menuitem" onclick="window.SCONT_NEW_MENU && window.SCONT_NEW_MENU.openSubprocess()">
+      <span class="hub-new-item-ico" aria-hidden="true">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+      </span>
+      <span class="hub-new-item-copy">
+        <span class="hub-new-item-title">Subprocesso</span>
+        <span class="hub-new-item-sub">Abrir novo subprocesso no SILOMS</span>
+      </span>
+    </button>
+    <button type="button" class="hub-new-item" role="menuitem" onclick="window.SCONT_NEW_MENU && window.SCONT_NEW_MENU.openEmpenho()">
+      <span class="hub-new-item-ico is-emp" aria-hidden="true">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>
+      </span>
+      <span class="hub-new-item-copy">
+        <span class="hub-new-item-title">Empenho</span>
+        <span class="hub-new-item-sub">Etapa de empenhos (em breve)</span>
+      </span>
+    </button>
+  </div>
+  <div id="hub-notif-backdrop" class="hub-notif-backdrop" onclick="window.SCONT_NOTIF && window.SCONT_NOTIF.close()"></div>
+  <div id="hub-notif-popover" class="hub-notif-popover" role="dialog" aria-label="Central de Notificações"></div>
+
+  <!-- Gaveta Placeholder Empenho -->
+  <div id="empenho-backdrop" class="sheet-backdrop" onclick="closeSheet('empenho', event)">
+    <div class="sheet-panel" style="max-width:440px;" onclick="event.stopPropagation()">
+      <div class="sheet-handle"></div>
+      <div class="sheet-body">
+        <div class="sheet-top">
+          <h2 class="sheet-title">Novo Empenho</h2>
+          <button type="button" class="close-circle" onclick="closeSheet('empenho')" aria-label="Fechar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="empenho-placeholder-box">
+          <span class="empenho-placeholder-badge">Em preparação</span>
+          <p class="empenho-placeholder-text">O fluxo dedicado para criação e acompanhamento de empenhos será conectado diretamente na etapa de empenhos da Subseção de Contratos.</p>
+          <button type="button" class="sheet-btn primary" style="width:100%;" onclick="closeSheet('empenho')">Entendi</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Gavetas -->
@@ -2166,6 +2605,7 @@
       tab: 'overview',
       scope: localStorage.getItem('scont_scope') === 'mine' ? 'mine' : 'all',
       showEmpenhos: localStorage.getItem('scont_show_emp') === '1',
+      overviewMovementsExpanded: false,
       movFilter: 'todas',
       movSearch: '',
       kanbanCol: 0,
@@ -2179,6 +2619,8 @@
       detailShowHandoffForm: false,
       detailActionPanel: null,
       detailMoreMenuOpen: false,
+      detailPrioPopoverOpen: false,
+      detailCatPopoverOpen: false,
       redistMemberId: null,
       chargeClosing: 'Atenciosamente',
       showPauseForm: false
@@ -2632,8 +3074,205 @@
         evento: meta.label,
         categoria: meta.cat,
         cor: meta.cor,
+        rawResumo: m.resumo || '',
+        rawDespacho: m.despacho_texto || '',
+        autorRaw: m.autor || m.despacho_autor || m.remetente || '',
+        setorAnterior: m.setor_anterior || '',
+        setorNova: m.setor_nova || '',
+        ugAnterior: m.ug_anterior || '',
+        ugNova: m.ug_nova || '',
         detalhe: m.resumo || m.despacho_texto || ''
       };
+    }
+
+    function _normDispatchCmp(str) {
+      return String(str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+    }
+
+    function _escapeRegExp(str) {
+      return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    function _stripRepeatedLeadingToken(text, token) {
+      let out = String(text || '').trim();
+      const t = String(token || '').trim();
+      if (!out || t.length < 3) return out;
+      const reExact = new RegExp(`^\\(?${_escapeRegExp(t)}\\)?\\s*(?:[:\\-–—·|•]+\\s*)?`, 'i');
+      if (reExact.test(out)) {
+        out = out.replace(reExact, '').trim();
+      }
+      return out;
+    }
+
+    function parseMovementDispatch(m, p) {
+      const docNum = String(m.doc || p?.doc || '').trim();
+      const rawFullTitle = p ? String(p.nome || '').trim() : '';
+      let shortTitle = rawFullTitle ? rawFullTitle.split(' — ')[0].trim() : '';
+      if (shortTitle && docNum) {
+        shortTitle = shortTitle.replace(new RegExp(`^(?:subprocesso|processo|doc\\.?)?\\s*${_escapeRegExp(docNum)}\\s*(?:[:\\-–—·]+\\s*)?`, 'i'), '').trim() || shortTitle;
+      }
+      if (!shortTitle) shortTitle = docNum ? `Subprocesso ${docNum}` : 'Subprocesso';
+
+      const titleCandidates = [rawFullTitle, shortTitle, rawFullTitle.split(' — ').slice(1).join(' — ').trim()]
+        .filter(t => t && t.length >= 4);
+
+      const cleanText = (val) => String(val || '')
+        .replace(/--+/g, ' · ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      let body = cleanText(m.rawDespacho || m.rawResumo || m.detalhe || '');
+      let remetente = cleanText(m.autorRaw || '');
+
+      const stripNoise = (txt) => {
+        let s = cleanText(txt);
+        for (let pass = 0; pass < 4; pass++) {
+          const before = s;
+          s = s
+            .replace(/^novo\s+despacho(?:\s+(?:registrado(?:\s+em)?|em|no|na|do|da|de|para))?\s*[:\-–—·]?\s*/i, '')
+            .replace(/^(?:subprocesso|processo|nr\.?\s*doc\.?|doc\.?)\s*(?:n[º°o.]?\s*)?[\d.\-\/]+\s*[:\-–—·]?\s*/i, '')
+            .replace(/^#?\d{4,12}\s*[:\-–—·]\s*/, '');
+          if (docNum) {
+            s = _stripRepeatedLeadingToken(s, docNum);
+            s = _stripRepeatedLeadingToken(s, `#${docNum}`);
+          }
+          titleCandidates.forEach(t => { s = _stripRepeatedLeadingToken(s, t); });
+          // Remove parênteses iniciais redundantes se repetirem título ou número do processo
+          const parenMatch = s.match(/^\(([^)]{3,160})\)\s*(?:[:\-–—·]\s*)?(.*)$/);
+          if (parenMatch) {
+            const insideNorm = _normDispatchCmp(parenMatch[1]);
+            const shortNorm = _normDispatchCmp(shortTitle);
+            const docNorm = _normDispatchCmp(docNum);
+            if ((shortNorm && (insideNorm.includes(shortNorm) || shortNorm.includes(insideNorm))) || (docNorm && insideNorm.includes(docNorm))) {
+              s = parenMatch[2].trim();
+            }
+          }
+          s = s.replace(/^[:\-–—·|•"“'']+\s*/, '').replace(/\s*["”'']+$/, '').trim();
+          if (s === before) break;
+        }
+        return s;
+      };
+
+      body = stripNoise(body);
+
+      // Tenta extrair remetente no início do texto (ex.: "ACI-2: Encaminho..." ou "Por 1º Ten Silva — ...")
+      if (!remetente && body) {
+        const explicitSender = body.match(/^(?:por|de|remetente|autor|enviado\s+por)\s*[:\-]?\s*([^:\n—–]{2,56}?)\s*[:\-–—]\s*(.+)$/i);
+        if (explicitSender) {
+          remetente = cleanText(explicitSender[1]);
+          body = stripNoise(explicitSender[2]);
+        } else {
+          const colonSender = body.match(/^([A-ZÀ-Ú0-9][A-Za-zÀ-ú0-9 .\/°º-]{1,48}(?:\s*\([A-Za-z0-9\/ -]{2,24}\))?)\s*:\s*(.+)$/);
+          if (colonSender) {
+            const candSender = cleanText(colonSender[1]);
+            const candBody = stripNoise(colonSender[2]);
+            const candNorm = _normDispatchCmp(candSender);
+            const titleNorm = _normDispatchCmp(shortTitle);
+            const looksLikeTitle = titleNorm && (candNorm === titleNorm || titleNorm.startsWith(candNorm));
+            if (candBody && !looksLikeTitle && !/^(assunto|objeto|observa[cç][aã]o|motivo|obs)$/i.test(candSender)) {
+              remetente = candSender;
+              body = candBody;
+            }
+          }
+        }
+      }
+
+      // Remove repetição do título mesmo no meio/início após extrair remetente
+      titleCandidates.forEach(t => {
+        if (!body || t.length < 8) return;
+        const reMid = new RegExp(`(?:^|\\s)${_escapeRegExp(t)}\\s*(?:[:\\-–—·]\\s*|$)`, 'i');
+        if (reMid.test(body)) {
+          const stripped = body.replace(reMid, ' ').replace(/\s+/g, ' ').replace(/^[:\-–—·]+\s*/, '').trim();
+          if (stripped.length >= 6) body = stripped;
+        }
+      });
+
+      // Fallback inteligente de remetente para "Novo despacho" e demais eventos
+      if (!remetente) {
+        if (m.tipoEvento === 'novo_despacho') {
+          const latestHist = p?.historicoSiloms?.[0];
+          const histAutor = cleanText(latestHist?.autor || '');
+          const histSetor = cleanText(latestHist?.setor_ug && !/^\d+$/.test(String(latestHist.setor_ug).trim()) ? latestHist.setor_ug : '');
+          const procAutor = cleanText(p?.despachoAutor || '');
+          if (histAutor && histAutor.toUpperCase() !== 'SILOMS') {
+            remetente = histSetor && !histAutor.includes(histSetor) ? `${histAutor} (${histSetor})` : histAutor;
+          } else if (procAutor && procAutor.toUpperCase() !== 'SILOMS') {
+            remetente = procAutor;
+          } else if (m.setorAnterior) {
+            remetente = cleanText(m.setorAnterior);
+          } else if (m.setorNova) {
+            remetente = cleanText(m.setorNova);
+          } else if (p?.setorAtual) {
+            remetente = cleanText(p.setorAtual);
+          }
+        } else if (m.setorAnterior && m.setorNova && m.setorAnterior !== m.setorNova) {
+          remetente = `${cleanText(m.setorAnterior)} → ${cleanText(m.setorNova)}`;
+        } else if (m.setorNova) {
+          remetente = cleanText(m.setorNova);
+        } else if (p?.setorAtual) {
+          remetente = cleanText(p.setorAtual);
+        }
+      }
+
+      // Normaliza remetente (sem nomes legados visíveis e sem duplicar doc)
+      remetente = remetente.replace(/\bc[eé]lula de contratos\b/gi, 'Subseção de Contratos');
+
+      // Se o corpo ficou vazio ou repetiu apenas o título do processo, busca despacho real ou fallback limpo
+      const bodyNorm = _normDispatchCmp(body);
+      const titleNorm = _normDispatchCmp(shortTitle);
+      const isRedundantOnly = !body || bodyNorm === titleNorm || (docNum && bodyNorm === _normDispatchCmp(docNum));
+      if (isRedundantOnly) {
+        if (m.tipoEvento === 'novo_despacho' && p?.despachoTexto && p.despachoTexto !== 'Sem despacho registrado.') {
+          body = stripNoise(p.despachoTexto);
+        } else if (m.setorNova) {
+          body = `Movimentado para ${cleanText(m.setorNova)}.`;
+        } else if (p?.setorAtual) {
+          body = `Atualizado em ${cleanText(p.setorAtual)}.`;
+        } else {
+          body = 'Despacho registrado no SILOMS.';
+        }
+      }
+
+      if (body && /^[a-zà-ú]/.test(body)) {
+        body = body.charAt(0).toUpperCase() + body.slice(1);
+      }
+
+      return {
+        shortTitle,
+        docNum,
+        remetente,
+        textoUtil: body
+      };
+    }
+
+    function renderMovementCardHTML(m) {
+      const p = state.processes.find(x => x.doc === m.doc);
+      const parsed = parseMovementDispatch(m, p);
+      return `
+        <article class="ios-row" onclick="openDetailSheet('${esc(m.doc)}')">
+          <div class="row-top">
+            <span class="status-dot-label">
+              <span class="dot-8" style="background:${m.cor};"></span>
+              ${esc(m.evento)}
+            </span>
+            <span class="row-meta">${esc(m.hora)}</span>
+          </div>
+          <div class="mov-card-head">
+            <div class="mov-proc-line">
+              <span class="mov-proc-title">${esc(parsed.shortTitle)}</span>
+              ${parsed.docNum ? `<span class="mov-proc-num">#${esc(parsed.docNum)}</span>` : ''}
+            </div>
+          </div>
+          <div class="mov-dispatch-line">
+            ${parsed.remetente ? `<strong class="mov-sender">${esc(parsed.remetente)}:</strong> ` : ''}<span>${esc(parsed.textoUtil)}</span>
+          </div>
+        </article>
+      `;
     }
 
     async function loadHandoffsForProcess(doc, force = false) {
@@ -2789,16 +3428,16 @@
       if (subEl) {
         const empTxt = ui.showEmpenhos ? ' · +Empenhos' : ' · Demandas';
         subEl.innerHTML = ui.scope === 'mine'
-          ? `<span class="scope-dot-indicator"></span><span>Minhas tarefas${empTxt}</span>`
-          : `<span>Toda a seção${empTxt}</span>`;
+          ? `<span class="scope-dot-indicator"></span><span>Minhas tarefas<span class="brand-sub-extra">${empTxt}</span></span>`
+          : `<span>Toda a seção<span class="brand-sub-extra">${empTxt}</span></span>`;
       }
 
       const btn = document.getElementById('profile-pill-btn');
       if (btn) {
         btn.innerHTML = `
           ${renderAvatar(profile, 26)}
-          <span>${esc(profile.shortName)}</span>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-meta);"><polyline points="6 9 12 15 18 9"/></svg>
+          <span class="profile-pill-name">${esc(profile.shortName)}</span>
+          <svg class="profile-pill-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-meta);"><polyline points="6 9 12 15 18 9"/></svg>
         `;
       }
     }
@@ -3275,6 +3914,10 @@
     })();
 
     function switchTab(tab, opts = {}) {
+      if (tab === 'movements') {
+        ui.overviewMovementsExpanded = true;
+        tab = 'overview';
+      }
       saveCurrentTabScroll();
       ui.tab = tab;
       if (opts.clearFilters) {
@@ -3349,7 +3992,7 @@
       switchTab('pdf');
     }
 
-    const TAB_ORDER = ['overview', 'movements', 'kanban', 'pdf', 'cockpit'];
+    const TAB_ORDER = ['overview', 'kanban', 'pdf', 'siloms_hub', 'cockpit'];
 
     function getTabAnimClass(prevTab, nextTab) {
       if (!prevTab || prevTab === nextTab) return '';
@@ -3399,10 +4042,6 @@
         container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${renderOverview()}</div></div>`;
         restoreCurrentTabScroll();
         if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(container.querySelector('.view-inner'), { scope: 'overview' });
-      } else if (ui.tab === 'movements') {
-        container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${renderMovements()}</div></div>`;
-        restoreCurrentTabScroll();
-        if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(container.querySelector('#mov-list-slot') || container.querySelector('.view-inner'), { scope: 'movements' });
       } else if (ui.tab === 'siloms_hub' && window.SCONT_SILOMS_HUB) {
         container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${window.SCONT_SILOMS_HUB.render()}</div></div>`;
         restoreCurrentTabScroll();
@@ -3582,6 +4221,9 @@
                   <article class="ios-row ${pCls}" onclick="openDetailSheet('${esc(p.doc)}')">
                     <div class="row-top">
                       <span class="status-dot-label">
+                        <button type="button" class="card-prio-dot ${isGestor() ? '' : 'is-readonly'}" onclick="cycleProcessPriority('${esc(p.doc)}', event)" title="Prioridade: ${PRIORITY_META[p.prioridade].label}${isGestor() ? ' · Clique para alternar' : ''}" aria-label="Prioridade ${PRIORITY_META[p.prioridade].label}">
+                          <span class="prio-dot-core ${p.prioridade}"></span>
+                        </button>
                         ${p.prioridade !== 'normal' ? `<span class="prio-pill ${p.prioridade}">${PRIORITY_META[p.prioridade].short}</span>` : ''}
                         <span class="row-meta" style="font-weight:500;">${esc(p.tipo)}${p.etapaInterna ? ` · ${esc(p.etapaInterna)}` : ''}</span>
                       </span>
@@ -3602,31 +4244,24 @@
           `}
         </section>
 
-        <section class="glass-card section-block">
+        <section id="overview-movements-card" class="glass-card section-block">
           <div class="card-header">
             <h2 class="card-heading">Últimas movimentações</h2>
-            <button type="button" class="text-action-btn" onclick="switchTab('movements')">Ver todas ›</button>
+            ${scopedMovs.length > 0 ? `
+              <button type="button" class="text-action-btn" onclick="toggleOverviewMovements()">
+                ${ui.overviewMovementsExpanded ? 'Recolher' : `Ver todas as movimentações (${scopedMovs.length})`}
+              </button>
+            ` : ''}
           </div>
-          ${scopedMovs.length ? `
-            <div class="ios-list">
-              ${scopedMovs.slice(0, 4).map(m => {
-                const p = state.processes.find(x => x.doc === m.doc);
-                return `
-                  <article class="ios-row" onclick="openDetailSheet('${esc(m.doc)}')">
-                    <div class="row-top">
-                      <span class="status-dot-label">
-                        <span class="dot-8" style="background:${m.cor};"></span>
-                        ${esc(m.evento)}
-                      </span>
-                      <span class="row-meta">${esc(m.hora)}</span>
-                    </div>
-                    <div class="row-title">${esc(p ? p.nome.split(' — ')[0] : m.doc)}</div>
-                    <div class="row-meta">${esc(m.doc)}${p ? ` · ${esc(p.setorAtual)} (${esc(p.ugAtual)})` : ''}</div>
-                  </article>
-                `;
-              }).join('')}
+          ${ui.overviewMovementsExpanded ? buildOverviewMovementsControlsHTML() : ''}
+          <div id="mov-list-slot">
+            ${buildOverviewMovementsBodyHTML(scopedMovs)}
+          </div>
+          ${!ui.overviewMovementsExpanded && scopedMovs.length > 4 ? `
+            <div class="mov-expand-bar">
+              <button type="button" class="mov-expand-btn" onclick="toggleOverviewMovements(true)">Ver todas as movimentações (${scopedMovs.length})</button>
             </div>
-          ` : `<div class="empty-state"><span>Nenhuma movimentação recente neste escopo.</span></div>`}
+          ` : ''}
         </section>
 
         <div class="analytics-grid">
@@ -3721,95 +4356,82 @@
     }
 
     /* ==========================================================================
-       ABA 2: MOVIMENTAÇÕES
+       MOVIMENTAÇÕES INTEGRADAS NA VISÃO GERAL (COMPACTO + EXPANSÃO COMPLETA)
        ========================================================================== */
-    function buildMovementsListHTML() {
+    function getFilteredOverviewMovements(baseList) {
+      const source = Array.isArray(baseList) ? baseList : getScopedMovements();
+      if (!ui.overviewMovementsExpanded) return source.slice(0, 4);
       const q = ui.movSearch.trim().toLowerCase();
-      const list = getScopedMovements().filter(m => {
+      return source.filter(m => {
         if (ui.movFilter !== 'todas' && m.categoria !== ui.movFilter) return false;
         if (q) {
           const p = state.processes.find(x => x.doc === m.doc);
-          const hay = `${m.doc} ${m.evento} ${m.detalhe} ${p ? p.nome + ' ' + p.pag : ''}`.toLowerCase();
+          const parsed = parseMovementDispatch(m, p);
+          const hay = `${m.doc} ${m.evento} ${parsed.shortTitle} ${parsed.remetente} ${parsed.textoUtil} ${p ? p.pag : ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
       });
-      return `
-        <section class="glass-card">
-          <div class="card-header">
-            <h2 class="card-heading">Movimentações</h2>
-            <span class="row-meta">${list.length} registros</span>
-          </div>
-          ${list.length ? `
-            <div class="ios-list">
-              ${list.map(m => {
-                const p = state.processes.find(x => x.doc === m.doc);
-                return `
-                  <article class="ios-row" onclick="openDetailSheet('${esc(m.doc)}')">
-                    <div class="row-top">
-                      <span class="status-dot-label"><span class="dot-8" style="background:${m.cor};"></span>${esc(m.evento)}</span>
-                      <span class="row-meta">${esc(m.hora)}</span>
-                    </div>
-                    <div class="row-title">${esc(p ? p.nome.split(' — ')[0] : m.doc)}</div>
-                    <div style="font-size:12.5px;color:var(--text-body);margin:3px 0 4px;">${esc(m.detalhe)}</div>
-                    <div class="row-meta">${esc(m.doc)}${p && p.pag ? ` · PAG ${esc(p.pag)}` : ''}</div>
-                  </article>
-                `;
-              }).join('')}
-            </div>
-          ` : `<div class="empty-state"><span>Nenhuma movimentação encontrada.</span></div>`}
-        </section>
-      `;
     }
 
-    function updateMovementsListDOM() {
-      const slot = document.getElementById('mov-list-slot');
-      if (!slot) { renderAll(); return; }
-      if (window.SCONT_MOTION) window.SCONT_MOTION.revertScope('movements');
-      slot.innerHTML = buildMovementsListHTML();
-      if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(slot, { scope: 'movements' });
-    }
-
-    function scheduleMovSearch(val, immediate = false) {
-      ui.movSearch = val;
-      if (window.SCONT_MOTION && typeof window.SCONT_MOTION.scheduleSearch === 'function') {
-        window.SCONT_MOTION.scheduleSearch('mov-search', updateMovementsListDOM, {
-          delay: 300,
-          immediate: Boolean(immediate) || !String(val || '').trim()
-        });
-      } else {
-        updateMovementsListDOM();
-      }
-    }
-
-    function renderMovements() {
+    function buildOverviewMovementsControlsHTML() {
       const filters = [
         { id: 'todas', label: 'Todas' },
         { id: 'scont', label: 'Trâmites' },
         { id: 'retorno', label: 'Retornos' },
         { id: 'alerta', label: 'CJU / Alertas' }
       ];
-      const searchHtml = window.SCONT_MOTION
-        ? window.SCONT_MOTION.renderMorphSearch({
-            id: 'mov-search',
-            value: ui.movSearch,
-            placeholder: 'Buscar movimentação, Nr. Doc ou objeto',
-            buttonLabel: 'Buscar movimentação',
-            onInputExpr: 'scheduleMovSearch(this.value,false)',
-            onEnterExpr: 'scheduleMovSearch(this.value,true)',
-            ariaLabel: 'Buscar movimentação'
-          })
-        : `<div class="search-field-wrap"><svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" class="search-input" placeholder="Buscar movimentação, Nr. Doc ou objeto" value="${esc(ui.movSearch)}" oninput="scheduleMovSearch(this.value,false)" onkeydown="if(event.key==='Enter'){event.preventDefault();scheduleMovSearch(this.value,true);}" /></div>`;
-
       return `
-        <div class="mo-search-row" style="margin-bottom:10px;display:flex;align-items:center;gap:8px;">
-          ${searchHtml}
+        <div class="mov-inline-controls">
+          <div class="search-field-wrap">
+            <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="search" class="search-input" placeholder="Buscar processo, remetente ou despacho" value="${esc(ui.movSearch)}" oninput="scheduleMovSearch(this.value,false)" onkeydown="if(event.key==='Enter'){event.preventDefault();scheduleMovSearch(this.value,true);}" />
+          </div>
+          <div class="chips-scroller">
+            ${filters.map(f => `<button type="button" class="filter-chip ${ui.movFilter === f.id ? 'active' : ''}" onclick="setOverviewMovFilter('${f.id}')">${f.label}</button>`).join('')}
+          </div>
         </div>
-        <div class="chips-scroller" style="margin-bottom:10px;">
-          ${filters.map(f => `<button type="button" class="filter-chip ${ui.movFilter === f.id ? 'active' : ''}" onclick="ui.movFilter='${f.id}';renderAll()">${f.label}</button>`).join('')}
-        </div>
-        <div id="mov-list-slot">${buildMovementsListHTML()}</div>
       `;
+    }
+
+    function buildOverviewMovementsBodyHTML(baseList) {
+      const list = getFilteredOverviewMovements(baseList);
+      if (!list.length) {
+        return `<div class="empty-state"><span>Nenhuma movimentação encontrada neste filtro.</span></div>`;
+      }
+      return `<div class="ios-list">${list.map(renderMovementCardHTML).join('')}</div>`;
+    }
+
+    function toggleOverviewMovements(forceVal) {
+      ui.overviewMovementsExpanded = typeof forceVal === 'boolean' ? forceVal : !ui.overviewMovementsExpanded;
+      if (!ui.overviewMovementsExpanded) {
+        ui.movFilter = 'todas';
+        ui.movSearch = '';
+      }
+      renderAll();
+    }
+
+    function setOverviewMovFilter(filterId) {
+      ui.movFilter = filterId;
+      renderAll();
+    }
+
+    function updateMovementsListDOM() {
+      const slot = document.getElementById('mov-list-slot');
+      if (!slot) { renderAll(); return; }
+      slot.innerHTML = buildOverviewMovementsBodyHTML();
+    }
+
+    function scheduleMovSearch(val, immediate = false) {
+      ui.movSearch = val;
+      if (window.SCONT_MOTION && typeof window.SCONT_MOTION.scheduleSearch === 'function') {
+        window.SCONT_MOTION.scheduleSearch('mov-search', updateMovementsListDOM, {
+          delay: 220,
+          immediate: Boolean(immediate) || !String(val || '').trim()
+        });
+      } else {
+        updateMovementsListDOM();
+      }
     }
 
     /* ==========================================================================
@@ -3873,6 +4495,9 @@
                 <article class="glass-card k-card ${isSnoozed(p) ? 'is-snoozed' : ''} ${prioCardCls}" onclick="openDetailSheet('${esc(p.doc)}')">
                   <div class="k-row-1">
                     <span class="status-dot-label">
+                      <button type="button" class="card-prio-dot ${isGestor() ? '' : 'is-readonly'}" onclick="cycleProcessPriority('${esc(p.doc)}', event)" title="Prioridade: ${PRIORITY_META[p.prioridade].label}${isGestor() ? ' · Clique para alternar' : ''}" aria-label="Prioridade ${PRIORITY_META[p.prioridade].label}">
+                        <span class="prio-dot-core ${p.prioridade}"></span>
+                      </button>
                       ${p.prioridade !== 'normal' ? `<span class="prio-pill ${p.prioridade}">${PRIORITY_META[p.prioridade].short}</span>` : ''}
                       <span class="k-type">${esc(p.tipo)}</span>
                     </span>
@@ -4066,6 +4691,8 @@
       ui.detailShowHandoffForm = false;
       ui.detailActionPanel = null;
       ui.detailMoreMenuOpen = false;
+      ui.detailPrioPopoverOpen = false;
+      ui.detailCatPopoverOpen = false;
       ui.showPauseForm = false;
       ui.chargeClosing = p.coluna === 'externo' ? 'Respeitosamente' : 'Atenciosamente';
       renderDetailSheet();
@@ -4093,22 +4720,60 @@
       return true;
     }
 
-    async function setProcessPriority(doc, level) {
+    async function setProcessPriority(doc, level, opts = {}) {
       if (!isGestor()) return;
       const p = state.processes.find(x => x.doc === doc);
       if (!p) return;
+      const prevLevel = p.prioridade;
+      const prevMotivo = p.prioridadeMotivo;
       const patch = {
         prioridade_gestor: level,
         prioridade_definida_em: level === 'normal' ? null : new Date().toISOString()
       };
       if (level === 'normal') patch.prioridade_motivo = null;
       const lbl = PRIORITY_META[level]?.label || 'Normal';
-      if (await updateProcessFields(p, patch, `Prioridade definida: ${lbl}`)) {
-        p.prioridade = level;
-        if (level === 'normal') p.prioridadeMotivo = '';
-        renderDetailSheet();
+      // Atualização otimista imediata na UI
+      p.prioridade = level;
+      if (level === 'normal') p.prioridadeMotivo = '';
+      if (opts.closePopover) ui.detailPrioPopoverOpen = false;
+      if (ui.detailDoc === doc) renderDetailSheet();
+      renderAll();
+
+      const ok = await updateProcessFields(p, patch, `Prioridade definida: ${lbl}`);
+      if (!ok) {
+        p.prioridade = prevLevel;
+        p.prioridadeMotivo = prevMotivo;
+        if (ui.detailDoc === doc) renderDetailSheet();
         renderAll();
       }
+    }
+
+    function cycleProcessPriority(doc, e) {
+      if (e) e.stopPropagation();
+      if (!isGestor()) return;
+      const p = state.processes.find(x => x.doc === doc);
+      if (!p) return;
+      const order = ['normal', 'alta', 'urgente'];
+      const next = order[(order.indexOf(p.prioridade || 'normal') + 1) % order.length];
+      setProcessPriority(doc, next, { closePopover: true });
+    }
+
+    function toggleDetailPrioPopover(e) {
+      if (e) e.stopPropagation();
+      if (!isGestor()) return;
+      ui.detailPrioPopoverOpen = !ui.detailPrioPopoverOpen;
+      ui.detailCatPopoverOpen = false;
+      ui.detailMoreMenuOpen = false;
+      renderDetailSheet();
+    }
+
+    function toggleDetailCatPopover(e) {
+      if (e) e.stopPropagation();
+      if (!isGestor()) return;
+      ui.detailCatPopoverOpen = !ui.detailCatPopoverOpen;
+      ui.detailPrioPopoverOpen = false;
+      ui.detailMoreMenuOpen = false;
+      renderDetailSheet();
     }
 
     async function savePriorityReason(doc) {
@@ -4124,6 +4789,7 @@
       if (await updateProcessFields(p, patch, val ? 'Motivo da prioridade salvo' : 'Motivo removido')) {
         p.prioridadeMotivo = val;
         if (patch.prioridade_gestor) p.prioridade = patch.prioridade_gestor;
+        ui.detailPrioPopoverOpen = false;
         renderDetailSheet();
         renderAll();
       }
@@ -4136,6 +4802,7 @@
       if (await updateProcessFields(p, { categoria_manual: newCat, categoria: newCat }, `Catalogado como ${newCat}`)) {
         p.tipo = newCat;
         p.categoriaManual = newCat;
+        ui.detailCatPopoverOpen = false;
         renderDetailSheet();
         renderAll();
       }
@@ -4515,31 +5182,6 @@
           </div>`;
       }
 
-      if (panel === 'prio' && gestor) {
-        return `
-          <div class="detail-tool-panel">
-            <div class="sheet-section-label" style="margin-bottom:0;">
-              <span>Prioridade e catalogação</span>
-              ${closeBtn}
-            </div>
-            <div class="prio-switch">
-              <button type="button" class="prio-opt-btn ${p.prioridade === 'normal' ? 'active-normal' : ''}" onclick="setProcessPriority('${esc(p.doc)}','normal')">Normal</button>
-              <button type="button" class="prio-opt-btn ${p.prioridade === 'alta' ? 'active-alta' : ''}" onclick="setProcessPriority('${esc(p.doc)}','alta')">Alta</button>
-              <button type="button" class="prio-opt-btn ${p.prioridade === 'urgente' ? 'active-urgente' : ''}" onclick="setProcessPriority('${esc(p.doc)}','urgente')">Urgente</button>
-            </div>
-            ${p.prioridade !== 'normal' ? `
-              <div class="inline-row">
-                <input id="prio-motivo-input" type="text" class="text-input" placeholder="Motivo / prazo da prioridade" value="${esc(p.prioridadeMotivo)}" />
-                <button type="button" class="btn-sm primary" onclick="savePriorityReason('${esc(p.doc)}')">Salvar</button>
-              </div>` : ''}
-            <div>
-              <label class="field-label" for="cat-manual-select">Tipo de demanda</label>
-              <select id="cat-manual-select" class="select-input" onchange="updateProcessCategory('${esc(p.doc)}', this.value)">
-                ${TYPE_LIST.map(t => `<option value="${esc(t)}" ${p.tipo === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
-              </select>
-            </div>
-          </div>`;
-      }
       return '';
     }
 
@@ -4558,11 +5200,64 @@
       const hasSigad = Boolean((p.sigad || '').trim());
       const hasCju = p.cjuStatus && p.cjuStatus !== 'nao_necessita';
       const snoozed = isSnoozed(p);
-      const hasPrio = p.prioridade && p.prioridade !== 'normal';
+      const prioLvl = p.prioridade || 'normal';
+      const prioLabel = PRIORITY_META[prioLvl]?.label || 'Normal';
+      const typeColor = TYPE_META[p.tipo]?.color || '#56687E';
 
       document.getElementById('detail-body').innerHTML = `
         <div class="sheet-top">
-          <span class="subtle-tag">${esc(p.tipo)} · ${esc(p.fluxo)}</span>
+          <div class="sheet-head-controls">
+            <div class="prio-popover-anchor">
+              <button type="button" class="sheet-prio-trigger prio-${prioLvl} ${gestor ? '' : 'is-readonly'}" ${gestor ? 'onclick="toggleDetailPrioPopover(event)"' : ''} title="Prioridade: ${prioLabel}${gestor ? ' · Clique para alterar' : ''}" aria-label="Prioridade: ${prioLabel}" aria-expanded="${ui.detailPrioPopoverOpen ? 'true' : 'false'}">
+                <span class="prio-dot-core ${prioLvl}"></span>
+                <span>${esc(prioLabel)}</span>
+              </button>
+              ${gestor && ui.detailPrioPopoverOpen ? `
+                <div class="micro-popover" role="menu" aria-label="Definir prioridade" onclick="event.stopPropagation()">
+                  <div class="micro-popover-title">Prioridade</div>
+                  ${['normal', 'alta', 'urgente'].map(lvl => `
+                    <button type="button" class="micro-pop-item ${prioLvl === lvl ? 'active' : ''}" role="menuitemradio" aria-checked="${prioLvl === lvl ? 'true' : 'false'}" onclick="setProcessPriority('${esc(p.doc)}','${lvl}',{closePopover:${lvl === 'normal' ? 'true' : 'false'}})">
+                      <span class="micro-pop-item-left">
+                        <span class="prio-dot-core ${lvl}"></span>
+                        <span>${PRIORITY_META[lvl].label}</span>
+                      </span>
+                      ${prioLvl === lvl ? '<span aria-hidden="true">✓</span>' : ''}
+                    </button>
+                  `).join('')}
+                  ${prioLvl !== 'normal' ? `
+                    <div class="micro-pop-reason">
+                      <input id="prio-motivo-input" type="text" class="text-input" placeholder="Motivo ou prazo (opcional)" value="${esc(p.prioridadeMotivo)}" onkeydown="if(event.key==='Enter'){event.preventDefault();savePriorityReason('${esc(p.doc)}');}" />
+                      <button type="button" class="btn-sm primary" onclick="savePriorityReason('${esc(p.doc)}')">Salvar</button>
+                    </div>
+                  ` : ''}
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="cat-popover-anchor">
+              <button type="button" class="sheet-cat-trigger ${gestor ? '' : 'is-readonly'}" ${gestor ? 'onclick="toggleDetailCatPopover(event)"' : ''} title="Tipo de demanda: ${esc(p.tipo)}${gestor ? ' · Clique para alterar' : ''}" aria-label="Tipo de demanda: ${esc(p.tipo)}" aria-expanded="${ui.detailCatPopoverOpen ? 'true' : 'false'}">
+                <span class="dot-8" style="background:${typeColor};"></span>
+                <span>${esc(p.tipo)}</span>
+                ${gestor ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="opacity:.65;"><polyline points="6 9 12 15 18 9"/></svg>' : ''}
+              </button>
+              ${gestor && ui.detailCatPopoverOpen ? `
+                <div class="micro-popover" role="menu" aria-label="Tipo de demanda" onclick="event.stopPropagation()">
+                  <div class="micro-popover-title">Tipo de demanda</div>
+                  ${TYPE_LIST.map(t => `
+                    <button type="button" class="micro-pop-item ${p.tipo === t ? 'active' : ''}" role="menuitemradio" aria-checked="${p.tipo === t ? 'true' : 'false'}" onclick="updateProcessCategory('${esc(p.doc)}','${esc(t)}')">
+                      <span class="micro-pop-item-left">
+                        <span class="dot-8" style="background:${TYPE_META[t].color};"></span>
+                        <span>${esc(t)}</span>
+                      </span>
+                      ${p.tipo === t ? '<span aria-hidden="true">✓</span>' : ''}
+                    </button>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+
+            <span class="sheet-flow-tag">· ${esc(p.fluxo)}</span>
+          </div>
           <div class="sheet-top-right">
             <div class="sheet-icon-bar" role="toolbar" aria-label="Ações rápidas do processo">
               <button type="button" class="sheet-icon-btn ${assignee ? 'has-val' : ''} ${ui.detailActionPanel === 'handoff' ? 'open' : ''}" onclick="toggleDetailPanel('handoff')" title="Tramitação interna${assignee ? ` · Com ${assignee.shortName}` : ''}" aria-label="Tramitação interna">
@@ -4588,14 +5283,12 @@
                 <button type="button" class="sheet-icon-btn ${ui.detailActionPanel === 'reminders' ? 'open' : ''}" onclick="toggleDetailPanel('reminders')" title="Apple Lembretes (.ics / iOS)" aria-label="Apple Lembretes">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                 </button>
-                <button type="button" class="sheet-icon-btn ${hasPrio ? 'has-val warn-val' : ''} ${ui.detailMoreMenuOpen || ui.detailActionPanel === 'prio' ? 'open' : ''}" onclick="ui.detailMoreMenuOpen=!ui.detailMoreMenuOpen;renderDetailSheet()" title="Mais opções" aria-label="Mais opções">
+                <button type="button" class="sheet-icon-btn ${ui.detailMoreMenuOpen ? 'open' : ''}" onclick="ui.detailMoreMenuOpen=!ui.detailMoreMenuOpen;ui.detailPrioPopoverOpen=false;ui.detailCatPopoverOpen=false;renderDetailSheet()" title="Mais opções" aria-label="Mais opções">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
-                  ${hasPrio ? '<span class="ico-badge"></span>' : ''}
                 </button>
               ` : ''}
               ${ui.detailMoreMenuOpen ? `
                 <div class="sheet-more-menu">
-                  <button type="button" class="sheet-more-item" onclick="toggleDetailPanel('prio')"><span>Prioridade e catalogação</span><span class="row-meta">${esc(p.prioridade || 'normal')}</span></button>
                   <button type="button" class="sheet-more-item" onclick="ui.detailMoreMenuOpen=false;downloadICS('${esc(p.doc)}');renderDetailSheet()"><span>Exportar Apple Lembretes (.ics)</span></button>
                   <button type="button" class="sheet-more-item" onclick="ui.detailMoreMenuOpen=false;copyForShortcut('${esc(p.doc)}');renderDetailSheet()"><span>Copiar Atalho iOS</span></button>
                   ${p.silomsDetailUrl ? `<a class="sheet-more-item" style="text-decoration:none;" href="${esc(p.silomsDetailUrl)}" target="_blank" rel="noopener" onclick="ui.detailMoreMenuOpen=false"><span>Abrir direto no SILOMS</span><span>↗</span></a>` : ''}
@@ -4988,6 +5681,89 @@
       toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
     }
 
+    /* Dropdown "+ Novo" (Subprocesso / Empenho) e fechamento global de popovers */
+    window.SCONT_NEW_MENU = (function () {
+      let isOpen = false;
+      function positionMenu() {
+        const btn = document.getElementById('hub-new-subproc-btn');
+        const menu = document.getElementById('hub-new-menu');
+        if (!btn || !menu) return;
+        const rect = btn.getBoundingClientRect();
+        const menuW = Math.min(244, window.innerWidth - 24);
+        const top = Math.round(rect.bottom + 8);
+        let right = Math.round(window.innerWidth - rect.right);
+        if (right < 12) right = 12;
+        if (window.innerWidth - right - menuW < 12) {
+          right = Math.max(12, window.innerWidth - 12 - menuW);
+        }
+        menu.style.top = `${top}px`;
+        menu.style.right = `${right}px`;
+      }
+      function close() {
+        isOpen = false;
+        const menu = document.getElementById('hub-new-menu');
+        const btn = document.getElementById('hub-new-subproc-btn');
+        if (menu) menu.classList.remove('open');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      }
+      function toggle(e) {
+        if (e) e.stopPropagation();
+        if (window.SCONT_NOTIF && typeof window.SCONT_NOTIF.close === 'function') window.SCONT_NOTIF.close();
+        isOpen = !isOpen;
+        const menu = document.getElementById('hub-new-menu');
+        const btn = document.getElementById('hub-new-subproc-btn');
+        if (!menu) return;
+        if (isOpen) {
+          positionMenu();
+          menu.classList.add('open');
+          if (btn) btn.setAttribute('aria-expanded', 'true');
+        } else {
+          close();
+        }
+      }
+      function openSubprocess() {
+        close();
+        if (window.SCONT_NEW_SUBPROCESS && typeof window.SCONT_NEW_SUBPROCESS.open === 'function') {
+          window.SCONT_NEW_SUBPROCESS.open();
+        }
+      }
+      function openEmpenho() {
+        close();
+        const el = document.getElementById('empenho-backdrop');
+        if (el) el.classList.add('open');
+      }
+      document.addEventListener('click', (e) => {
+        if (isOpen) {
+          const menu = document.getElementById('hub-new-menu');
+          const btn = document.getElementById('hub-new-subproc-btn');
+          if (menu && !menu.contains(e.target) && btn && !btn.contains(e.target)) close();
+        }
+        if (ui.detailPrioPopoverOpen || ui.detailCatPopoverOpen) {
+          const inPrio = e.target && e.target.closest && e.target.closest('.prio-popover-anchor');
+          const inCat = e.target && e.target.closest && e.target.closest('.cat-popover-anchor');
+          if (!inPrio && !inCat) {
+            ui.detailPrioPopoverOpen = false;
+            ui.detailCatPopoverOpen = false;
+            if (ui.detailDoc) renderDetailSheet();
+          }
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (isOpen) close();
+          if (ui.detailPrioPopoverOpen || ui.detailCatPopoverOpen) {
+            ui.detailPrioPopoverOpen = false;
+            ui.detailCatPopoverOpen = false;
+            if (ui.detailDoc) renderDetailSheet();
+          }
+          const emp = document.getElementById('empenho-backdrop');
+          if (emp && emp.classList.contains('open')) closeSheet('empenho');
+        }
+      });
+      window.addEventListener('resize', () => { if (isOpen) positionMenu(); }, { passive: true });
+      return { toggle, close, openSubprocess, openEmpenho };
+    })();
+
     window.addEventListener('DOMContentLoaded', initApp);
   </script>
   <script id="cockpit-loader-script">
@@ -5002,13 +5778,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=45';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=46';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=45';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=46';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -5016,7 +5792,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=45';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=46';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });

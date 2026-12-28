@@ -1,0 +1,37 @@
+# Estrutura de Views e Front-end (`scont-basm`)
+
+## Navegação principal (5 abas)
+A barra inferior flutuante (`#scont-tabbar`) reúne exatamente 5 abas na ordem definida por `TAB_ORDER` em `index.html`:
+
+| Ordem | `data-tab` | Rótulo | Origem | Função |
+|---|---|---|---|---|
+| 1 | `overview` | Visão Geral | `index.html` | KPIs, alertas, fila de prioridade do dia, últimas movimentações com expansão inline e gráficos |
+| 2 | `kanban` | Quadro | `index.html` | Colunas Na SCONT, Na BASM e Externos com filtros e atribuição por leque |
+| 3 | `pdf` | PAG · PDF | `index.html` | Shell embutido do editor de PDFs do PAG |
+| 4 | `siloms_hub` | Contratos | `hub-siloms.js` | Contratos, empenhos, liquidação, créditos disponíveis e diligências |
+| 5 | `cockpit` | Cabine | `cockpit.js` | Estação SILOMS, caixa de entrada de conferência e execuções em andamento |
+
+A antiga aba exclusiva **Movimentações** foi suprimida. Chamadas legadas `switchTab('movements')` redirecionam para `overview` com a seção de movimentações expandida.
+
+## Movimentações integradas e resumo absoluto de "Novo despacho"
+- **Visão Geral (`#overview-movements-card`):** exibe as 4 movimentações mais recentes em formato enxuto e o botão **Ver todas as movimentações**, que expande inline a lista completa com busca e filtros (`Todas`, `Trâmites`, `Retornos`, `CJU / Alertas`) sem trocar de aba.
+- **Parser (`parseMovementDispatch`) e renderizador (`renderMovementCardHTML`) em `index.html`:**
+  - Mostra identificação curta única do processo (título curto e número `#doc`).
+  - Remove prefixos redundantes (`Novo despacho em...`, repetições do número e repetições do título no corpo) e travessões duplos.
+  - Exibe diretamente **quem mandou** (setor ou remetente) e **o trecho útil do despacho**.
+
+## Bolinha dinâmica de prioridade e catalogação discreta
+- **Cards (Quadro e Prioridade do dia):** exibem a bolinha dinâmica `.card-prio-dot` (`normal` cinza, `alta` âmbar, `urgente` vermelho). Para gestores, o clique cicla imediatamente o nível (`cycleProcessPriority`) com atualização otimista e persistência em `processes.prioridade_gestor` no Supabase.
+- **Cabeçalho da gaveta de detalhes (`renderDetailSheet`):**
+  - `.sheet-prio-trigger`: bolinha dinâmica com micro-popover compacto para definir `Normal`, `Alta` ou `Urgente` e motivo opcional.
+  - `.sheet-cat-trigger`: pílula discreta ao lado para catalogação do **Tipo de demanda** (`updateProcessCategory`) via micro-popover, removendo o bloco antigo de prioridade do menu `...`.
+
+## Botão `+ Novo` no cabeçalho
+- `#hub-new-subproc-btn` exibe **+ Novo** e aciona `#hub-new-menu` (`window.SCONT_NEW_MENU`), posicionado fora do `backdrop-filter` do cabeçalho (`position: fixed`, ancorado com margem segura de viewport):
+  - **Subprocesso:** abre o fluxo atual `window.SCONT_NEW_SUBPROCESS.open()`.
+  - **Empenho:** abre a gaveta `#empenho-backdrop` com placeholder limpo indicando conexão na etapa de empenhos.
+
+## Layout mobile (375px a 430px) e notificações
+- **Cabeçalho compacto (`<= 600px`):** usa rótulo compacto `SCONT` (mantendo `aria-label="Subseção de Contratos"`), brasão de `34px`, botões compactos e avatar circular sem texto de nome no botão de perfil para evitar quebra ou colisão.
+- **Central de Notificações (`#hub-notif-popover` + `#hub-notif-backdrop`):** montada fora de `.top-header` para escapar do contexto de empilhamento do `backdrop-filter`; no mobile (`<= 640px`), abre como sheet centralizado com margens laterais fixas de `12px`, fundo opaco `#FFFFFF` e backdrop escuro translúcido.
+- **Barra inferior (5 abas, `<= 480px`):** espaçamento ajustado com `safe-area-inset-bottom`, fonte `9.5px`, ícones `19px` e `text-overflow: ellipsis` para impedir toque ou sobreposição de rótulos.
