@@ -24,9 +24,10 @@ Lista exata adotada pela seção (levantada de `CONTROLE DE CONTRATOS – CCO`, 
 11. `Receita – Cessão Não-onerosa`
 
 ## 3. Criação de Novo Subprocesso — Responsável (Unidade do ePAG)
-- **Padrão obrigatório pré-preenchido:** código de pessoa **`3770023927`** (**1T Int Dornas**).
-- No modal de Novo Subprocesso (`cockpit.js`), o campo **Responsável (Unidade do ePAG)** usa dropdown com **`flipping chevron`** permitindo trocar dinamicamente na hora para outro integrante da equipe ou informar manualmente qualquer código de pessoa SILOMS.
-- O valor escolhido segue ponta a ponta no payload `create_subprocess` (`responsavel_epag` + `responsavel_epag_nome`) → `scont-agent/plugins/siloms.py` (`--responsavel-epag`) → `siloms-cli/siloms_cli.py` (`#vCD_COMISSAO_PESSOA` / `#IMAGE8` → `aqs01017w`).
+- **Padrão obrigatório pré-selecionado:** **1T Int Dornas** (código `3770023927`, nome de guerra `DORNAS`).
+- No modal de Novo Subprocesso (`cockpit.js`), o campo **Responsável (Unidade do ePAG)** usa combobox de busca inteligente com **`flipping chevron`** (`.mo-chev`), atalhos rápidos da equipe (`1T Int Dornas`, `Sgt Pompeo`, `Sgt Aguiar`) e busca com debounce por nome ou nome de guerra no catálogo de pessoas (`siloms_pessoas` + consulta sob demanda no SILOMS), eliminando a digitação manual de códigos numéricos.
+- O valor escolhido segue ponta a ponta no payload `create_subprocess` (`responsavel_epag` + `responsavel_epag_nome` + `responsavel_epag_guerra`) → `scont-agent/plugins/siloms.py` (`--responsavel-epag`) → `siloms-cli/siloms_cli.py` (`#vCD_COMISSAO_PESSOA` / `#IMAGE8` → `aqs01017w`).
+- Na tela de confirmação, exibe sempre o nome legível do responsável (ex.: `Responsável: 1T Int Dornas`), nunca código numérico cru.
 
 ## 4. Sugestão Inteligente de Responsável (Pompeo vs Aguiar)
 Heurística determinística em `index.html` (`window.SCONT_TEAM_INTEL.suggestAssigneeForProcess`), com aplicação em **1 clique** no card/gaveta e opção de ajuste manual:

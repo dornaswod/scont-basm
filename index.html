@@ -15,7 +15,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=48"></script>
+  <script defer src="motion.js?v=49"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -2436,7 +2436,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="motion.css?v=48" />
+  <link rel="stylesheet" href="motion.css?v=49" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -2485,7 +2485,7 @@
           <div id="hub-notif-wrap" class="hub-notif-wrap" style="display:none;">
             <button type="button" id="hub-notif-btn" class="icon-pill-btn hub-notif-btn" onclick="window.SCONT_NOTIF && window.SCONT_NOTIF.toggle()" aria-label="Central de atividades e notificações" title="Notificações e execuções em andamento">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-              <span id="hub-notif-badge" class="hub-notif-badge" style="display:none;">0</span>
+              <span id="hub-notif-badge" class="hub-notif-badge" data-bell-badge style="display:none;">0</span>
             </button>
           </div>
           <button type="button" id="refresh-btn" class="icon-pill-btn" onclick="refreshAllData()" aria-label="Atualizar dados">
@@ -6231,16 +6231,51 @@
         if (window.SCONT_COCKPIT && typeof window.SCONT_COCKPIT.teardown === 'function') window.SCONT_COCKPIT.teardown();
       };
       async function ensureAssetsLoaded() {
-        window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet };
+        window.openProcessByNrDoc = function (nrDoc) {
+          const clean = String(nrDoc || '').replace(/^#/, '').trim();
+          if (!clean) return;
+          const match = (state.processes || []).find((p) => String(p.doc || '').replace(/^#/, '').trim() === clean);
+          if (typeof openDetailSheet === 'function') openDetailSheet(match ? match.doc : clean);
+        };
+        const onRealtimeMovement = (mov) => {
+          if (!mov) return;
+          const mapped = mapMovementRow(mov);
+          const idx = (state.movements || []).findIndex((m) => m.id && mapped.id && String(m.id) === String(mapped.id));
+          if (idx >= 0) state.movements[idx] = mapped;
+          else state.movements = [mapped, ...(state.movements || [])].slice(0, 120);
+          if (ui.tab === 'overview') renderAll();
+        };
+        const onRealtimeProcess = (eventType, rec, oldRec) => {
+          const targetId = rec?.id || oldRec?.id;
+          if (eventType === 'DELETE' || rec?.coluna_kanban === 'arquivado') {
+            if (targetId) state.processes = (state.processes || []).filter((p) => String(p.id) !== String(targetId));
+          } else if (rec) {
+            const mapped = mapProcessRow(rec);
+            const idx = (state.processes || []).findIndex((p) => String(p.id) === String(mapped.id) || (mapped.doc && String(p.doc) === String(mapped.doc)));
+            if (idx >= 0) state.processes[idx] = mapped;
+            else state.processes = [mapped, ...(state.processes || [])];
+          }
+          if (ui.tab === 'kanban' && typeof updateKanbanColumnsDOM === 'function') updateKanbanColumnsDOM();
+          else if (ui.tab === 'overview') renderAll();
+          if (ui.detailDoc && (String(rec?.nr_documento || rec?.doc || '') === String(ui.detailDoc) || String(oldRec?.nr_documento || '') === String(ui.detailDoc))) {
+            renderDetailSheet();
+          }
+        };
+        const onRealtimeSetting = (row) => {
+          if (!row) return;
+          state.settings = { ...state.settings, ...row };
+          if (ui.tab === 'overview') renderAll();
+        };
+        window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=48';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=49';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=48';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=49';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -6248,7 +6283,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=48';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=49';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });

@@ -2,7 +2,7 @@
  * SCONT HUB — MÓDULO GESTÃO SILOMS (CONTROLE INTEGRADO DE CONTRATOS)
  * - Contratos (Liquid Glass Executivo + Comissões/Fiscais + Consulta por Pessoa
  *              + TODOS os subprocessos em tramitação + Empenhos + NFs + RSC)
- * - Diligências (Automação de Reajustes & Prorrogações + E-mail Zimbra + Log)
+ * - Diligências (Automação de Reajustes e Prorrogações + E-mail Zimbra + Log)
  * - Empenhos (Solicitações, Anulação/Reforço, Assinaturas e Fluxo configurável)
  * - Liquidação (Pipeline oficial de 7 etapas até 2ª assinatura OD -> Paga)
  * - Lotação / IL (Detalhamento com Observação + Omitir/Restaurar persistido)
@@ -398,14 +398,48 @@
     }
   }
 
+  const plural = (n, singular, pluralForm) => `${Number(n || 0)} ${Number(n || 0) === 1 ? singular : pluralForm}`;
+  const normPagDigits = (pag) => String(pag || "").replace(/\D+/g, "");
+  function formatMapaReajusteLabel(val) {
+    const raw = String(val || "").trim();
+    if (!raw) return "";
+    const n = raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+    if (n === "NAO ENCONTRADO" || n === "NÃO ENCONTRADO" || n === "NAO LOCALIZADO" || n === "N/A") {
+      return "Mapa de preços não localizado";
+    }
+    return `Mapa de preços: ${raw}`;
+  }
+
   // ---- Extração inteligente de Comissão / Fiscal + Cruzamento com Processos ----
+  function normalizeComissaoEntry(item) {
+    if (!item || typeof item !== "object") return null;
+    const nome = String(item.nome || item.nome_completo || item.militar || item.guerra || "").trim();
+    const guerra = String(item.guerra || item.nome_guerra || nome).trim();
+    if (!nome && !guerra) return null;
+    const papel = String(item.funcao || item.papel || item.cargo || "Integrante").trim();
+    const portaria = String(item.portaria || item.boletim || item.ato || item.portaria_boletim || "").trim();
+    const inicio = String(item.vigencia_inicio || item.data_inicio || item.inicio || "").trim();
+    const fim = String(item.vigencia_fim || item.data_fim || item.data_termino || item.termino || "").trim();
+    const vigencia = String(item.vigencia || (inicio || fim ? [inicio, fim].filter(Boolean).join(" → ") : "")).trim();
+    return { papel, nome: nome || guerra, guerra: guerra || nome, portaria, vigencia };
+  }
+
   function getContratoComissao(c) {
     const m = c?.meta_gestao || {};
-    if (Array.isArray(m.comissao_membros) && m.comissao_membros.length) return m.comissao_membros;
+    const silomsList = Array.isArray(c?.raw?.comissao_siloms) ? c.raw.comissao_siloms
+      : (Array.isArray(c?.raw?.comissao) ? c.raw.comissao
+        : (Array.isArray(m.comissao_siloms) ? m.comissao_siloms : []));
+    if (silomsList.length) {
+      const normalized = silomsList.map(normalizeComissaoEntry).filter(Boolean);
+      if (normalized.length) return normalized;
+    }
+    if (Array.isArray(m.comissao_membros) && m.comissao_membros.length) {
+      return m.comissao_membros.map(normalizeComissaoEntry).filter(Boolean);
+    }
     const rebuilt = rebuildComissaoMembros(m);
-    if (rebuilt.length) return rebuilt;
+    if (rebuilt.length) return rebuilt.map(normalizeComissaoEntry).filter(Boolean);
     const silomsFisc = String(c?.raw?.["Nome do Fiscal"] || c?.raw?.fiscal || "").trim();
-    if (silomsFisc) return [{ papel: "Fiscal (SILOMS)", nome: silomsFisc, guerra: silomsFisc }];
+    if (silomsFisc) return [{ papel: "Fiscal (SILOMS)", nome: silomsFisc, guerra: silomsFisc, portaria: "", vigencia: "" }];
     return [];
   }
 
@@ -452,10 +486,11 @@
 
   function findContratoForProcess(p) {
     if (!p || !hs.contratos.length) return null;
-    const pag = String(p.pag || "").trim();
-    if (pag) {
-      const byPag = hs.contratos.find((c) => c.pag && c.pag.trim() === pag);
+    const pPagDigits = normPagDigits(p.pag);
+    if (pPagDigits.length >= 10) {
+      const byPag = hs.contratos.find((c) => normPagDigits(c.pag) === pPagDigits);
       if (byPag) return byPag;
+      return null;
     }
     const cands = extractContractNumbersFromText(`${p.nome || ""} ${p.despachoTexto || ""}`);
     for (const num of cands) {
@@ -476,30 +511,26 @@
 
   function getLinksForContrato(c) {
     const num = String(c.numero_contrato || "").trim().toUpperCase();
-    const pag = String(c.pag || "").trim();
+    const pagDigits = normPagDigits(c.pag);
     const cff = String(c.raw?.CD_CFF || "").trim().toUpperCase();
     const empNorm = norm(getEmpresaDisplay(c)).slice(0, 18);
 
     const emps = hs.empenhos.filter((e) =>
       (num && e.contrato && e.contrato.trim().toUpperCase() === num)
-      || (pag && e.pag && e.pag.trim() === pag)
+      || (pagDigits.length >= 10 && normPagDigits(e.pag) === pagDigits)
     );
     const empsAtivos = emps.filter((e) => e.tipo_registro === "empenho");
     const empsTram = emps.filter((e) => e.tipo_registro !== "empenho");
 
-    const allProcs = (host().state?.processes || []).filter((p) => {
-      if (pag && p.pag && p.pag.trim() === pag) return true;
-      if (num) {
-        const txt = `${p.nome || ""} ${p.despachoTexto || ""}`.toUpperCase();
-        if (txt.includes(num)) return true;
-      }
-      return false;
-    });
+    // Vínculo estrito por número do PAG normalizado (evita falsos positivos de outros PAGs)
+    const allProcs = pagDigits.length >= 10
+      ? (host().state?.processes || []).filter((p) => normPagDigits(p.pag) === pagDigits)
+      : [];
     const subprocsEmp = getSubprocessosEmpenhoFluxo().filter((p) => allProcs.some((ap) => ap.doc === p.doc));
 
     const nfs = hs.liquidacao.filter((l) => {
       if (num && l.contrato && l.contrato.toUpperCase().includes(num)) return true;
-      if (pag && l.pag && l.pag.trim() === pag) return true;
+      if (pagDigits.length >= 10 && normPagDigits(l.pag) === pagDigits) return true;
       if (cff && l.raw?.["g CD_CFF"] && String(l.raw["g CD_CFF"]).trim().toUpperCase() === cff) return true;
       if (empNorm.length >= 6 && l.fornecedor && norm(l.fornecedor).includes(empNorm)) return true;
       return false;
@@ -571,7 +602,7 @@
           dias: diasVig,
           resumo: vencido
             ? `Vigência encerrada há ${Math.abs(diasVig)}d (${c.data_final || "—"}). Solicitar termo de encerramento ou justificativa.`
-            : `Vence em ${diasVig} dia(s) (${c.data_final || "—"}). Avaliar necessidade e instruir prorrogação.`,
+            : `Vence em ${plural(diasVig, "dia", "dias")} (${c.data_final || "—"}). Avaliar necessidade e instruir prorrogação.`,
           prazo: c.data_final ? `Até ${c.data_final}` : "Até o término da vigência",
           providencia: vencido
             ? "Solicitar encerramento contratual e conferência de pendências finais"
@@ -599,7 +630,7 @@
             tipo_alerta: "ALERTA REAJUSTE CONTRATUAL",
             urgencia: aniv.dias <= 20 ? "err" : "info",
             dias: aniv.dias,
-            resumo: `Aniversário da data-base (${m.criterio_reajuste || "Proposta"}: ${dataBase}) em ${aniv.dias <= 0 ? `há ${Math.abs(aniv.dias)}d` : `${aniv.dias} dia(s)`} (${aniv.dataBr}).`,
+            resumo: `Aniversário da data-base (${m.criterio_reajuste || "Proposta"}: ${dataBase}) ${aniv.dias <= 0 ? `há ${plural(Math.abs(aniv.dias), "dia", "dias")}` : `em ${plural(aniv.dias, "dia", "dias")}`} (${aniv.dataBr}).`,
             prazo: `Até ${aniv.dataBr}`,
             providencia: "Verificar direito/solicitação de reajuste contratual (preclusão lógica) junto à contratada e instruir apostilamento",
             diligenciaAtiva: jaReg || null,
@@ -843,13 +874,12 @@
                       <div class="sh-ctt-top">
                         <strong class="sh-ctt-num" data-flip-id="ctt-num-${esc(c.numero_contrato)}">${esc(c.numero_contrato)}</strong>
                         ${tipoCtt ? `<span class="sh-pill sh-pill-tipo">${esc(tipoCtt)}</span>` : ""}
-                        ${meta.abreviacao ? `<span class="sh-pill sh-pill-brand">${esc(meta.abreviacao)}</span>` : ""}
                         ${meta.lei ? `<span class="sh-pill">Lei ${esc(meta.lei)}</span>` : ""}
-                        ${dias != null ? `<span class="sh-pill ${vigTone} tabular" data-flip-id="ctt-vig-${esc(c.numero_contrato)}">${dias <= 0 ? `Vencido (${dias}d)` : `${dias}d p/ vencer`}</span>` : ""}
-                        ${anivReaj && anivReaj.dias <= 60 && anivReaj.dias >= -15 ? `<span class="sh-pill warn tabular">Reajuste ${anivReaj.dias <= 0 ? "agora" : `${anivReaj.dias}d`}</span>` : ""}
+                        ${dias != null ? `<span class="sh-pill ${vigTone} tabular" data-flip-id="ctt-vig-${esc(c.numero_contrato)}">${dias <= 0 ? `Vencido (${dias}d)` : `${plural(dias, "dia", "dias")} para vencer`}</span>` : ""}
+                        ${anivReaj && anivReaj.dias <= 60 && anivReaj.dias >= -15 ? `<span class="sh-pill warn tabular">Reajuste ${anivReaj.dias <= 0 ? "agora" : `em ${plural(anivReaj.dias, "dia", "dias")}`}</span>` : ""}
                         ${Number(c.rsc_total_pendentes) > 0 ? `<span class="sh-pill err tabular">${c.rsc_total_pendentes} RSC</span>` : ""}
-                        ${lk.allProcs.length ? `<span class="sh-pill info tabular">${lk.allProcs.length} subproc.</span>` : ""}
-                        ${nfsAtivas.length ? `<span class="sh-pill warn tabular">${nfsAtivas.length} NF</span>` : ""}
+                        ${lk.allProcs.length ? `<span class="sh-pill info tabular">${plural(lk.allProcs.length, "subprocesso", "subprocessos")}</span>` : ""}
+                        ${nfsAtivas.length ? `<span class="sh-pill warn tabular">${plural(nfsAtivas.length, "NF", "NFs")}</span>` : ""}
                       </div>
                       <div class="sh-ctt-company">${esc(empresa)}</div>
                       <div class="sh-ctt-obj">${esc(c.objeto || "Sem descrição")}</div>
@@ -897,7 +927,7 @@
         <div class="glass-card sh-kpi sh-kpi-accent">
           <span class="sh-kpi-lbl">Carteira de Contratos</span>
           <span class="sh-kpi-val tabular">${total}</span>
-          <span class="sh-kpi-sub">${vencidos ? `${vencidos} vencido(s) · ` : ""}${semMeta} p/ completar dados</span>
+          <span class="sh-kpi-sub">${vencidos ? `${plural(vencidos, "vencido", "vencidos")} · ` : ""}${semMeta} para completar dados</span>
         </div>
         <div class="glass-card sh-kpi clickable" onclick="window.SCONT_SILOMS_HUB.setCttFilter('v90')">
           <span class="sh-kpi-lbl">Vencem ≤ 90 dias</span>
@@ -978,52 +1008,61 @@
     `;
   }
 
+  function renderPersonCardDetailHTML(p) {
+    return `
+      <div class="sh-person-detail">
+        <div class="sh-person-detail-meta">${plural(p.vinculos.length, "vínculo contratual", "vínculos contratuais")}</div>
+        <div class="sh-mini-list">
+          ${p.vinculos.map((v) => `
+            <div class="sh-mini-row clickable" onclick="event.stopPropagation(); window.SCONT_SILOMS_HUB.openContrato('${esc(v.numero_contrato)}')">
+              <div>
+                <strong>${esc(v.numero_contrato)}</strong> · <span>${esc(v.empresa)}</span>
+                <div style="font-size:11px;color:var(--text-meta);">${esc(v.objeto.slice(0, 110))}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="sh-pill info">${esc(v.papel)}</span>
+                ${v.portaria ? `<span class="sh-pill">Portaria ${esc(v.portaria)}</span>` : ""}
+                <span class="sh-pill">Abrir ›</span>
+              </div>
+            </div>`).join("")}
+        </div>
+      </div>
+    `;
+  }
+
   function renderConsultaPessoasResultsHTML() {
     const people = buildPeopleIndex();
     const pq = norm(hs.personQuery);
     const filtered = people.filter((p) => !pq || norm(`${p.nome} ${p.nomeCompleto} ${p.vinculos.map((v) => v.numero_contrato + " " + v.empresa).join(" ")}`).includes(pq));
-    const selected = hs.selectedPerson ? people.find((p) => p.key === hs.selectedPerson) : null;
+
+    if (!filtered.length) {
+      return `<div class="glass-card sh-empty">Nenhum militar encontrado para a busca informada.</div>`;
+    }
 
     return `
-      ${selected ? `
-        <div class="glass-card sh-detail-box">
-          <div class="sh-box-head">
-            <div>
-              <strong style="font-size:14px;">${esc(selected.nome)}</strong>
-              <div style="font-size:11.5px;color:var(--text-meta);font-weight:400;">${esc(selected.nomeCompleto)} · ${selected.vinculos.length} vínculo(s) contratuais</div>
-            </div>
-            <button type="button" class="ck-btn quiet" style="height:26px;font-size:11.5px;" onclick="window.SCONT_SILOMS_HUB.selectPerson('')">Fechar seleção</button>
-          </div>
-          <div class="sh-mini-list">
-            ${selected.vinculos.map((v) => `
-              <div class="sh-mini-row clickable" onclick="window.SCONT_SILOMS_HUB.openContrato('${esc(v.numero_contrato)}')">
-                <div>
-                  <strong>${esc(v.numero_contrato)}</strong> · <span>${esc(v.empresa)}</span>
-                  <div style="font-size:11px;color:var(--text-meta);">${esc(v.objeto.slice(0, 110))}</div>
+      <div class="sh-people-grid" data-mo-grid="pessoas">
+        ${filtered.slice(0, 80).map((p) => {
+          const exp = hs.selectedPerson === p.key;
+          return `
+            <article class="glass-card sh-person-card mo-morph-card ${exp ? "active expanded is-expanded" : ""}" data-person-key="${esc(p.key)}" data-flip-id="person-card-${esc(p.key)}" aria-expanded="${exp ? "true" : "false"}">
+              <div class="sh-person-trigger" onclick="window.SCONT_SILOMS_HUB.selectPerson('${esc(p.key)}')">
+                <div class="sh-person-head">
+                  <strong>${esc(p.nome)}</strong>
+                  <div class="sh-person-head-right">
+                    <span class="sh-pill info tabular">${plural(p.vinculos.length, "contrato", "contratos")}</span>
+                    <svg class="mo-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                  </div>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <span class="sh-pill info">${esc(v.papel)}</span>
-                  ${v.portaria ? `<span class="sh-pill">Port. ${esc(v.portaria)}</span>` : ""}
-                  <span class="sh-pill">Abrir ›</span>
-                </div>
-              </div>`).join("")}
-          </div>
-        </div>
-      ` : ""}
-
-      <div class="sh-people-grid">
-        ${filtered.slice(0, 80).map((p) => `
-          <article class="glass-card sh-person-card clickable ${hs.selectedPerson === p.key ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.selectPerson('${esc(p.key)}')">
-            <div class="sh-person-head">
-              <strong>${esc(p.nome)}</strong>
-              <span class="sh-pill info tabular">${p.vinculos.length} ctt</span>
-            </div>
-            <div class="sh-person-full">${esc(p.nomeCompleto)}</div>
-            <div class="sh-chips" style="margin-top:6px;">
-              ${p.vinculos.slice(0, 4).map((v) => `<span class="sh-pill">${esc(v.numero_contrato)} · ${esc(v.papel.replace("Gestor ", "").replace("Fiscal ", "Fisc. "))}</span>`).join("")}
-              ${p.vinculos.length > 4 ? `<span class="sh-pill">+${p.vinculos.length - 4}</span>` : ""}
-            </div>
-          </article>`).join("")}
+                <div class="sh-person-full">${esc(p.nomeCompleto)}</div>
+                ${!exp ? `
+                  <div class="sh-chips" style="margin-top:6px;">
+                    ${p.vinculos.slice(0, 4).map((v) => `<span class="sh-pill">${esc(v.numero_contrato)} · ${esc(v.papel.replace("Gestor ", ""))}</span>`).join("")}
+                    ${p.vinculos.length > 4 ? `<span class="sh-pill">+${p.vinculos.length - 4}</span>` : ""}
+                  </div>` : ""}
+              </div>
+              <div class="mo-card-detail-slot">${exp ? renderPersonCardDetailHTML(p) : ""}</div>
+            </article>`;
+        }).join("")}
       </div>
     `;
   }
@@ -1104,14 +1143,17 @@
             ` : `
               <div class="sh-kv-grid">
                 <div><span>Portaria / Lei</span><strong>${esc(meta.portaria || "—")}${meta.lei ? ` · Lei ${esc(meta.lei)}` : ""}</strong></div>
-                <div><span>Data-base Reajuste (${esc(meta.criterio_reajuste || "Base")})</span><strong>${esc(meta.data_reajuste || "—")}${meta.vencimento_mapa && meta.vencimento_mapa !== meta.data_reajuste ? ` · Mapa: ${esc(meta.vencimento_mapa)}` : ""}</strong></div>
+                <div><span>Data-base Reajuste (${esc(meta.criterio_reajuste || "Base")})</span><strong>${esc(meta.data_reajuste || "—")}${meta.vencimento_mapa && meta.vencimento_mapa !== meta.data_reajuste ? ` · ${esc(formatMapaReajusteLabel(meta.vencimento_mapa))}` : ""}</strong></div>
               </div>
               <div class="sh-sub-label" style="margin-top:8px;">Integrantes da Comissão (${comissao.length})</div>
               ${comissao.length ? `
                 <div class="sh-mini-list">
                   ${comissao.map((m) => `
-                    <div class="sh-mini-row">
-                      <span><strong>${esc(m.papel)}:</strong> ${esc(m.nome || m.guerra)}</span>
+                    <div class="sh-mini-row sh-com-member-row">
+                      <div class="sh-com-member-info">
+                        <div><strong>${esc(m.nome || m.guerra)}</strong> <span class="sh-pill info">${esc(m.papel)}</span></div>
+                        ${m.portaria || m.vigencia ? `<div class="sh-com-meta">${[m.portaria ? `Portaria/Boletim: ${esc(m.portaria)}` : "", m.vigencia ? `Vigência: ${esc(m.vigencia)}` : ""].filter(Boolean).join(" · ")}</div>` : ""}
+                      </div>
                       <button type="button" class="mini-copy-link" onclick="window.SCONT_SILOMS_HUB.lookupPersonByName('${esc(m.guerra || m.nome)}')">Ver contratos ›</button>
                     </div>`).join("")}
                 </div>` : `<div class="sh-muted-line">Comissão ainda não cadastrada. Clique em <strong>Editar</strong> para registrar.</div>`}
@@ -1770,7 +1812,7 @@
       <div class="glass-card sh-cycle-banner">
         <div>
           <strong>Ciclo do Empenho no Contrato:</strong>
-          <span>1. Comissão solicita</span> → <span>2. Assinaturas (GL/ACI/OD)</span> → <span>3. SLC cria subprocesso</span> → <span>4. Fluxo até OD</span> → <span>5. Liberado p/ liquidação</span>
+          <span>1. Comissão solicita</span> → <span>2. Assinaturas (GL/ACI/OD)</span> → <span>3. SLC cria subprocesso</span> → <span>4. Fluxo até OD</span> → <span>5. Liberado para liquidação</span>
         </div>
         <button type="button" class="ck-btn quiet" style="height:26px;font-size:11.5px;" onclick="window.SCONT_SILOMS_HUB.toggleFlowConfig()">Configurar fluxo</button>
       </div>
@@ -1968,14 +2010,16 @@
         ${!filtered.length ? `<div class="glass-card sh-empty">${hs.lotMode === "omitidos" ? "Nenhum crédito disponível omitido." : "Nenhum crédito disponível neste filtro. Experimente alternar para Todos os créditos ou ajustar PIs e Ações."}</div>` : filtered.map((il) => {
           const exp = hs.expandedIl === il.indicador;
           const isOmit = (hs.config.ils_omitidos || []).map((x) => x.toUpperCase()).includes(String(il.indicador).toUpperCase());
+          const hasCredit = Number(il.saldo || 0) > 0;
           const desc = il.raw?.["Descrição"] || "";
           return `
             <div class="mo-reveal-item">
-              <article class="glass-card sh-row-card sh-il-card mo-morph-card ${exp ? "expanded is-expanded" : ""}" data-il="${esc(il.indicador)}" data-flip-id="il-card-${esc(il.indicador)}" aria-expanded="${exp ? "true" : "false"}">
+              <article class="glass-card sh-row-card sh-il-card mo-morph-card ${exp ? "expanded is-expanded" : ""} ${hasCredit ? "has-positive-credit" : ""}" data-il="${esc(il.indicador)}" data-flip-id="il-card-${esc(il.indicador)}" aria-expanded="${exp ? "true" : "false"}">
                 <div class="sh-ctt-head" onclick="window.SCONT_SILOMS_HUB.toggleIl('${esc(il.indicador)}')">
                   <div class="sh-ctt-main">
                     <div class="sh-ctt-top">
                       <strong class="tabular" data-flip-id="il-id-${esc(il.indicador)}">${esc(il.indicador)}</strong>
+                      ${hasCredit ? `<span class="sh-pill sh-pill-credit">Saldo livre</span>` : ""}
                       <span class="sh-pill info tabular">PI ${esc(il.plano_interno || "—")}</span>
                       <span class="sh-pill tabular">ND ${esc(il.natureza)}${il.subelemento ? `.${esc(il.subelemento)}` : ""}</span>
                       ${il.acao ? `<span class="sh-pill tabular">Ação ${esc(il.acao)}</span>` : ""}
@@ -1989,7 +2033,7 @@
                     ${desc ? `<div class="sh-ctt-meta" style="color:var(--text-body);">${esc(desc.slice(0, 120))}${desc.length > 120 ? "…" : ""}</div>` : ""}
                   </div>
                   <div class="sh-ctt-fin" style="min-width:130px;" data-flip-id="il-fin-${esc(il.indicador)}">
-                    <div class="sh-fin-val tabular" style="color:var(--green, #1b7a50);">${esc(fmtBRL(il.saldo))}</div>
+                    <div class="sh-fin-val tabular ${hasCredit ? "sh-credit-val-pos" : ""}">${esc(fmtBRL(il.saldo))}</div>
                     <div class="sh-fin-sub"><span class="mo-chevron" data-flip-id="il-chev-${esc(il.indicador)}" aria-hidden="true">▾</span></div>
                   </div>
                 </div>
@@ -2013,7 +2057,7 @@
         <div class="glass-card sh-kpi"><span class="sh-kpi-lbl">Créditos exibidos</span><span class="sh-kpi-val tabular">${filtered.length}</span><span class="sh-kpi-sub">de ${hs.lotacao.length} (${omitCount} omitido${omitCount === 1 ? "" : "s"})</span></div>
         <div class="glass-card sh-kpi"><span class="sh-kpi-lbl">Creditado</span><span class="sh-kpi-val tabular" style="font-size:16px;">${esc(fmtBRLCompact(totCred))}</span><span class="sh-kpi-sub">soma no filtro</span></div>
         <div class="glass-card sh-kpi"><span class="sh-kpi-lbl">Utilizado</span><span class="sh-kpi-val tabular" style="font-size:16px;">${esc(fmtBRLCompact(totUtil))}</span><span class="sh-kpi-sub">empenhado/alocado</span></div>
-        <div class="glass-card sh-kpi"><span class="sh-kpi-lbl">Crédito Disponível</span><span class="sh-kpi-val tabular" style="font-size:16px;color:var(--green, #1b7a50);">${esc(fmtBRLCompact(totSal))}</span><span class="sh-kpi-sub">pronto p/ empenho</span></div>
+        <div class="glass-card sh-kpi ${totSal > 0 ? "sh-kpi-credit-pos" : ""}"><span class="sh-kpi-lbl">Crédito Disponível</span><span class="sh-kpi-val tabular ${totSal > 0 ? "sh-credit-val-pos" : ""}" style="font-size:16px;">${esc(fmtBRLCompact(totSal))}</span><span class="sh-kpi-sub">${totSal > 0 ? "saldo livre para empenho" : "sem saldo livre no filtro"}</span></div>
       </div>
 
       <div class="sh-toolbar">
@@ -2132,7 +2176,7 @@
         <div class="card-header">
           <div>
             <h2 class="card-heading">Assinaturas Pendentes no SILOMS${ass.usuario_sessao ? ` · ${esc(ass.usuario_sessao)}` : ""}</h2>
-            <span class="row-meta">${total ? `${total} documento(s) aguardando assinatura do gestor` : "Nenhum documento pendente para assinatura na sessão ativa"}</span>
+            <span class="row-meta">${total ? `${plural(total, "documento aguardando", "documentos aguardando")} assinatura do gestor` : "Nenhum documento pendente para assinatura na sessão ativa"}</span>
           </div>
           <button type="button" class="ck-btn quiet" style="height:28px;font-size:12px;" onclick="window.SCONT_SILOMS_HUB.sync('assinaturas')">Atualizar</button>
         </div>
@@ -2152,6 +2196,8 @@
     const syncStamp = hs.updatedAt && host().fmtDateTimeBR ? `Atualizado ${host().fmtDateTimeBR(hs.updatedAt)}` : "Pronto";
     const radarCount = computeRadarDiligencias().length;
     const emAndamLiq = hs.liquidacao.filter((l) => l.tipo_registro === "nf" && getLiqStageNum(l) < 8).length;
+    const filteredLotacao = filterLotacao(hs.lotacao);
+    const hasPositiveCredit = filteredLotacao.some((x) => Number(x.saldo || 0) > 0);
     const content = hs.subtab === "contratos" ? renderContratosTab()
       : hs.subtab === "diligencias" ? renderDiligenciasTab()
         : hs.subtab === "empenhos" ? renderEmpenhosTab()
@@ -2176,7 +2222,7 @@
           <button type="button" class="sh-subtab ${hs.subtab === "diligencias" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('diligencias')">Diligências${radarCount ? ` (${radarCount})` : ""}</button>
           <button type="button" class="sh-subtab ${hs.subtab === "empenhos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('empenhos')">Empenhos (${hs.empenhos.length})</button>
           <button type="button" class="sh-subtab ${hs.subtab === "liquidacao" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('liquidacao')">Liquidação (${emAndamLiq})</button>
-          <button type="button" class="sh-subtab ${hs.subtab === "lotacao" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('lotacao')">Crédito Disponível (${hs.lotacao.length})</button>
+          <button type="button" class="sh-subtab ${hs.subtab === "lotacao" ? "active" : ""} ${hasPositiveCredit ? "has-credit" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('lotacao')">${hasPositiveCredit ? `<span class="sh-credit-dot" aria-hidden="true"></span>` : ""}Crédito Disponível (${filteredLotacao.length})</button>
         </div>
 
         ${content}
@@ -2309,7 +2355,45 @@
         updateResultsOnly();
       }
     },
-    selectPerson(key) { hs.selectedPerson = hs.selectedPerson === key ? "" : key; rerender(); },
+    getContratos() { return hs.contratos || []; },
+    selectPerson(key) {
+      const next = hs.selectedPerson === key ? "" : key;
+      const expanding = Boolean(next);
+      hs.selectedPerson = next;
+      const slot = document.getElementById("sh-people-results-slot");
+      if (!slot) { rerender(); return; }
+      const gridEl = slot.querySelector('.sh-people-grid');
+      const cardEl = gridEl
+        ? Array.from(gridEl.querySelectorAll('.sh-person-card')).find((el) => el.dataset.personKey === key)
+        : null;
+
+      if (!gridEl || !cardEl || !window.ScontMotion || typeof window.ScontMotion.flipAccordion !== "function") {
+        slot.innerHTML = renderConsultaPessoasResultsHTML();
+        return;
+      }
+
+      const people = buildPeopleIndex();
+      window.ScontMotion.flipAccordion({
+        gridEl,
+        cardEl,
+        expanding,
+        mutate() {
+          gridEl.querySelectorAll(".sh-person-card").forEach((el) => {
+            const k = el.dataset.personKey;
+            const isExp = k === hs.selectedPerson;
+            el.classList.toggle("active", isExp);
+            el.classList.toggle("expanded", isExp);
+            el.classList.toggle("is-expanded", isExp);
+            el.setAttribute("aria-expanded", isExp ? "true" : "false");
+            const pObj = people.find((x) => x.key === k);
+            const chips = el.querySelector(".sh-person-trigger .sh-chips");
+            if (chips) chips.style.display = isExp ? "none" : "";
+            const detSlot = el.querySelector(".mo-card-detail-slot");
+            if (detSlot) detSlot.innerHTML = isExp && pObj ? renderPersonCardDetailHTML(pObj) : "";
+          });
+        },
+      });
+    },
     lookupPersonByName(name) {
       hs.subtab = "contratos";
       hs.cttView = "pessoas";

@@ -89,6 +89,7 @@ API global exposta em **`window.ScontMotion`** (com alias retrocompatível `wind
 ## 5. Diagonal Badge Pop (Sininho de Notificações)
 ```js
 window.ScontMotion.setBadge(badgeEl, count, { bellEl });
+window.ScontMotion.popBadge(badgeEl, count); // atalho Realtime (detecta #hub-notif-btn automaticamente)
 // ou disparo manual do pop diagonal (origem inferior-esquerda → superior-direita):
 window.ScontMotion.badgePop(badgeEl, { increment: true });
 window.ScontMotion.ring(bellEl);
@@ -102,10 +103,10 @@ Componente empilhado no topo da viewport (estilo notificações empilhadas iOS),
 ```js
 const id = window.ScontMotion.pushBanner({
   title: 'Nova movimentação SILOMS',
-  message: 'Subprocesso #1024 encaminhado para SCONT.',
-  tone: 'info',          // 'info' | 'success' | 'warning' | 'error'
-  key: 'siloms-mov',     // opcional: agrupa e incrementa contador no mesmo banner
-  timeout: 7000,         // ms (0 = permanece até dispensar)
+  message: 'Subprocesso #1024 encaminhado para SCONT.', // também aceita alias `body` + `meta` opcional
+  tone: 'info',          // 'info' | 'success' | 'warning' | 'error' (aceita aliases 'danger' e 'neutral')
+  key: 'siloms-mov',     // opcional (ou `id`): agrupa e incrementa contador no mesmo banner
+  timeout: 7000,         // ms (0 = permanece até dispensar; também aceita alias `duration`)
   actionLabel: 'Abrir',  // opcional
   onAction: (id) => { ... },
   onClick: (id) => { ... },

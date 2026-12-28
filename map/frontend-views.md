@@ -28,12 +28,20 @@ A antiga aba exclusiva **Movimentações** foi suprimida. Chamadas legadas `swit
 
 ## Botão `+ Novo` no cabeçalho
 - `#hub-new-subproc-btn` exibe **+ Novo** e aciona `#hub-new-menu` (`window.SCONT_NEW_MENU`), posicionado fora do `backdrop-filter` do cabeçalho (`position: fixed`, ancorado com margem segura de viewport):
-  - **Subprocesso:** abre o fluxo `window.SCONT_NEW_SUBPROCESS.open()` com o campo **Responsável (Unidade do ePAG)** em dropdown `flipping chevron` (`.mo-chev`), pré-preenchido com `3770023927` (`1T Int Dornas`) e troca dinâmica para outro integrante ou código de pessoa manual.
+  - **Subprocesso:** abre o fluxo `window.SCONT_NEW_SUBPROCESS.open()` com o campo **Responsável (Unidade do ePAG)** em combobox de busca inteligente com `flipping chevron` (`.mo-chev`), pré-selecionado com `1T Int Dornas` (`3770023927` / `DORNAS`), atalhos rápidos da equipe (`1T Int Dornas`, `Sgt Pompeo`, `Sgt Aguiar`) e pesquisa por nome/nome de guerra no catálogo de pessoas do SILOMS (`siloms_pessoas` + busca sob demanda), sem exigir código numérico manual.
   - **Empenho:** abre a gaveta `#empenho-backdrop` com placeholder limpo indicando conexão na etapa de empenhos.
 
-## Aba Contratos (SILOMS-First e Filtro por Tipo de Contrato)
+## Aba Contratos (SILOMS-First, Vínculo Estrito por PAG e Crédito Disponível)
 - Consome exclusivamente contratos consolidados do **SILOMS** no Supabase (antiga Planilha SCONT aposentada como fonte de consulta).
 - Toolbar da aba Contratos (`#sh-ctt-tipo-dd`) inclui filtro dropdown **Tipo de contrato** com `flipping chevron` (`.mo-chev` + `ScontMotion.menuOpen`/`menuClose`), contendo os 11 tipos oficiais da CCO e integrado à busca textual e aos filtros de status.
+- Cards de contrato exibem razão social completa (sem tag de apelido), vínculo estrito de **Subprocessos em Tramitação** apenas quando o PAG normalizado coincide exatamente, e renderização completa da **Comissão de Fiscalização** vinda do SILOMS (`AQS08014W`: nome, função, portaria/boletim e vigência).
+- **Consulta de Contratos por Militar:** clicar no card do militar expande o próprio card no lugar (`ScontMotion.flipAccordion` + `ease-out resize` + `.mo-chev`), revelando os contratos vinculados sem duplicação.
+- **Crédito Disponível (`N`):** exibe no indicador da subaba somente a contagem filtrada pelo recorte ativo e destaca visualmente em verde discreto estilo Apple quando houver saldo livre maior que zero.
+
+## Supabase Realtime e Fluxo ao Vivo
+- `startScontRealtime` em `cockpit.js` assina `movements`, `processes`, `cockpit_inbox`, `siloms_subprocess_docs` e `settings`, disparando `window.ScontMotion.pushBanner` (stacking banners), `window.ScontMotion.popBadge` (diagonal badge pop no sininho `[data-bell-badge]`) e atualizando as views em tela sem recarregar a página.
+- Clique no banner de movimentação abre diretamente o processo via `window.openProcessByNrDoc`.
+- **Fluxo do Subprocesso (SILOMS ao vivo):** normaliza aliases de chaves JSON, filtra linhas fantasmas vazias, exibe fallbacks legíveis e recorre ao histórico do processo quando o raspador retornar etapas vazias.
 
 ## Inteligência de Equipe e Escalonamento
 - **Sugestão de Responsável (`window.SCONT_TEAM_INTEL`):** cards sem responsável no Quadro exibem pílula de aplicação em 1 clique e a gaveta de detalhes exibe o cartão completo (Sgt Pompeo para demandas jurídicas/CJU/aditivos/apostilamentos/sanções; Sgt Aguiar para rotina operacional) com botão **Justificar com IA** renderizado via `reasoning scroll` (`ScontMotion.reasoningMount`).

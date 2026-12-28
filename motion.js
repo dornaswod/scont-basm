@@ -711,13 +711,15 @@
     if (!badgeEl) return;
     const txt = value === null || value === undefined ? "" : String(value);
     const show = txt !== "" && txt !== "0";
-    const wasHidden = badgeEl.style.display === "none" || !badgeEl.dataset.moVal;
+    const wasHidden = badgeEl.style.display === "none" || badgeEl.hidden || !badgeEl.dataset.moVal;
     const prev = badgeEl.dataset.moVal || "";
     if (!show) {
       badgeEl.style.display = "none";
+      badgeEl.hidden = true;
       badgeEl.dataset.moVal = "";
       return;
     }
+    badgeEl.hidden = false;
     badgeEl.textContent = txt;
     badgeEl.style.display = "inline-flex";
     badgeEl.dataset.moVal = txt;
@@ -726,6 +728,12 @@
       badgePop(badgeEl, { increment: !wasHidden });
       if (wasHidden || grew) ring(opts.bellEl);
     }
+  }
+
+  function popBadge(badgeEl, value, opts = {}) {
+    if (!badgeEl) return;
+    const bellEl = opts.bellEl || (typeof document !== "undefined" ? document.getElementById("hub-notif-btn") : null);
+    setBadge(badgeEl, value, { ...opts, bellEl });
   }
 
   function ring(btn) {
@@ -982,7 +990,10 @@
     title.className = "mo-banner-title";
     const msg = document.createElement("span");
     msg.className = "mo-banner-msg";
-    body.append(title, msg);
+    const meta = document.createElement("span");
+    meta.className = "mo-banner-meta";
+    meta.style.cssText = "display:none;font-size:11px;opacity:0.72;margin-top:2px;";
+    body.append(title, msg, meta);
     el.append(ico, body);
     if (item.actionLabel) {
       const act = document.createElement("button");
@@ -1012,7 +1023,8 @@
     const count = document.createElement("span");
     count.className = "mo-banner-count";
     el.appendChild(count);
-    item.refs = { title, msg, count };
+    item.el = el;
+    item.refs = { title, msg, meta, count };
     fillBanner(item);
     wireBannerDrag(el, item);
     el.addEventListener("click", () => {
@@ -1029,8 +1041,13 @@
     item.refs.title.textContent = item.title || "";
     item.refs.title.style.display = item.title ? "" : "none";
     item.refs.msg.textContent = item.message || "";
+    item.refs.msg.style.display = item.message ? "" : "none";
+    if (item.refs.meta) {
+      item.refs.meta.textContent = item.meta || "";
+      item.refs.meta.style.display = item.meta ? "block" : "none";
+    }
     item.refs.count.textContent = item.count > 1 ? `${item.count}` : "";
-    item.el.classList.toggle("has-count", item.count > 1);
+    if (item.el) item.el.classList.toggle("has-count", item.count > 1);
   }
 
   function wireBannerDrag(el, item) {
@@ -1079,14 +1096,19 @@
   function pushBanner(opts = {}) {
     const o = typeof opts === "string" ? { message: opts } : opts || {};
     const stack = ensureBannerStack();
-    const key = o.key || null;
-    const timeout = typeof o.timeout === "number" ? o.timeout : 7000;
+    const key = o.key || o.id || null;
+    const rawMsg = o.message !== undefined ? o.message : o.body;
+    const timeout = typeof o.timeout === "number" ? o.timeout : (typeof o.duration === "number" ? o.duration : 7000);
+    const toneMap = { danger: "error", neutral: "info" };
+    const normTone = toneMap[o.tone] || o.tone;
+    const tone = ["info", "success", "warning", "error"].includes(normTone) ? normTone : "info";
 
     const existing = key ? _banners.items.find((b) => b.key === key) : null;
     if (existing) {
       Object.assign(existing, {
         title: o.title !== undefined ? o.title : existing.title,
-        message: o.message !== undefined ? o.message : existing.message,
+        message: rawMsg !== undefined ? rawMsg : existing.message,
+        meta: o.meta !== undefined ? o.meta : existing.meta,
         count: existing.count + 1,
         remaining: timeout,
         timeout,
@@ -1104,8 +1126,9 @@
       id: `mo-b-${++_banners.uid}`,
       key,
       title: o.title || "",
-      message: o.message || "",
-      tone: ["info", "success", "warning", "error"].includes(o.tone) ? o.tone : "info",
+      message: rawMsg || "",
+      meta: o.meta || "",
+      tone,
       count: 1,
       timeout,
       remaining: timeout,
@@ -1534,6 +1557,7 @@
     pulse,
     badgePop,
     setBadge,
+    popBadge,
     ring,
     menuOpen,
     menuClose,

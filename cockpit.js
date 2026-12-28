@@ -14,7 +14,7 @@
     dismissed: new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) || "[]")),
     sheet: null,
     cmdOpen: false, cmdQuery: "", cmdIndex: 0,
-    channel: null, pollTimer: null, tickTimer: null, missionTimer: null, keyBound: false, busy: false,
+    channel: null, hubLiveChannel: null, realtimeStatus: "", pollTimer: null, tickTimer: null, missionTimer: null, keyBound: false, busy: false,
     lastDecoded: {},
     knownJobStates: {},
     maxPctByJob: {},
@@ -26,6 +26,7 @@
 
   const host = () => window.SCONT_COCKPIT_HOST || {};
   const sb = () => host().sb;
+  const plural = (n, singular, pluralForm) => `${Number(n || 0)} ${Number(n || 0) === 1 ? singular : pluralForm}`;
   const AI_MERIT_CACHE_KEY = "scont_cockpit_ai_merit_v1";
 
   function isOwnerAiAllowed() {
@@ -1003,7 +1004,7 @@
       stageKey = "scan";
       stepIdx = parsedCount ? 1 : (job.status === "claimed" || elapsedSec < 3 ? 0 : 1);
       subtitle = parsedCount
-        ? `${parsedCount.cur} de ${parsedCount.tot} anexo(s) conferido(s)`
+        ? `${parsedCount.cur} de ${plural(parsedCount.tot, "anexo conferido", "anexos conferidos")}`
         : (job.action === "audit_pdf_single"
           ? "Prioridade máxima · lendo comprovante de e-mail…"
           : "Lendo comprovantes inéditos em segundo plano…");
@@ -1293,7 +1294,7 @@
           group: `ready_${j.action}`,
           level: "warn",
           count: Math.max(1, cnt),
-          title: readyTitleMap[j.action] || `${cnt} subprocesso(s) pronto(s) para envio`,
+          title: readyTitleMap[j.action] || `${plural(cnt, "subprocesso pronto", "subprocessos prontos")} para envio`,
           detail: "Revise e confirme na Caixa da Cabine.",
           actionLabel: "Abrir",
           onAction: () => { cs.view = "inbox"; if (host().switchTab) host().switchTab("cockpit"); rerender(); },
@@ -1309,8 +1310,8 @@
             level: "ok",
             title: "Catálogo de perfis SILOMS atualizado",
             detail: semMud
-              ? `${j.preview_summary?.total ?? 0} perfil(is) conferido(s) — sem alterações.`
-              : `${j.preview_summary?.sincronizados ?? j.preview_summary?.total ?? 0} perfil(is) atualizado(s).`,
+              ? `${plural(j.preview_summary?.total ?? 0, "perfil conferido", "perfis conferidos")} — sem alterações.`
+              : `${plural(j.preview_summary?.sincronizados ?? j.preview_summary?.total ?? 0, "perfil atualizado", "perfis atualizados")}.`,
           });
         }
       } else if (j.status === "completed" && (j.action === "audit_pdfs" || j.action === "audit_pdf_single")) {
@@ -1319,7 +1320,7 @@
           group: "pdf_audit_done",
           level: "ok",
           title: j.action === "audit_pdf_single" ? `Anexo conferido · Doc ${j.params?.doc_id || ""}` : "Anexos conferidos em segundo plano",
-          detail: totAud > 0 ? `${totAud} anexo(s) auditado(s) — Caixa atualizada automaticamente.` : "Caixa atualizada automaticamente.",
+          detail: totAud > 0 ? `${plural(totAud, "anexo auditado", "anexos auditados")} — Caixa atualizada automaticamente.` : "Caixa atualizada automaticamente.",
           ttl: 3800,
         });
       } else if (j.status === "completed" && j.action === "sync_hub") {
@@ -1340,7 +1341,7 @@
             group: "flows_synced",
             level: "ok",
             title: "Catálogo de fluxos SILOMS atualizado",
-            detail: `${j.preview_summary?.total ?? 0} fluxo(s) disponível(is).`,
+            detail: `${plural(j.preview_summary?.total ?? 0, "fluxo disponível", "fluxos disponíveis")}.`,
           });
         }
       } else if (j.status === "completed" && j.action === "list_docs") {
@@ -1370,7 +1371,7 @@
           group: `done_${j.action}`,
           level: "ok",
           count: cnt,
-          title: doneTitleMap[j.action] || `${cnt} subprocesso(s) encaminhado(s) no SILOMS`,
+          title: doneTitleMap[j.action] || `${plural(cnt, "subprocesso encaminhado", "subprocessos encaminhados")} no SILOMS`,
           detail: j.action === "dispatch" && j.params?.destino_label
             ? `Enviado para ${j.params.destino_label} no SILOMS.`
             : jobTitle(j),
@@ -2468,7 +2469,7 @@
           <span class="ck-bg-pulse warn static"></span>
           <div class="ck-bg-copy">
             <div class="ck-bg-head">
-              <span class="ck-bg-title">${pendsAlerts.length} anexo(s) aguardando conferência</span>
+              <span class="ck-bg-title">${plural(pendsAlerts.length, "anexo aguardando conferência", "anexos aguardando conferência")}</span>
             </div>
             <div class="ck-bg-sub">A auditoria em segundo plano está parada. Clique em um processo para conferir na hora ou retome todos agora.</div>
           </div>
@@ -2574,6 +2575,92 @@
     syncMissionTimer();
   }
 
+  // Conecta Supabase Realtime (publicação supabase_realtime + REPLICA IDENTITY FULL)
+  // aos componentes stacking banners (window.ScontMotion.pushBanner) e diagonal badge pop do sininho.
+  function startScontRealtime(supabaseClient, callbacks = {}) {
+    const seenMov = new Set();
+    const META = {
+      entrada_scont:      { tone: "info",    tag: "Novo no SILOMS" },
+      retorno_scont:      { tone: "warning", tag: "Retornou à Subseção" },
+      novo_despacho:      { tone: "info",    tag: "Novo despacho" },
+      mudanca_setor:      { tone: "neutral", tag: "Tramitação" },
+      saida_scont:        { tone: "success", tag: "Encaminhado" },
+      arquivamento:       { tone: "neutral", tag: "Encerrado" },
+      tramitacao_interna: { tone: "info",    tag: "Encaminhamento interno" },
+      alerta_sla:         { tone: "warning", tag: "Alerta de prazo" },
+    };
+
+    function popBell(delta = 1) {
+      const badge = document.querySelector("#notif-badge, [data-bell-badge], .bell-badge");
+      if (!badge) return;
+      const next = Math.max(0, (parseInt(badge.textContent || "0", 10) || 0) + delta);
+      badge.textContent = String(next);
+      badge.hidden = next === 0;
+      badge.classList.remove("badge-pop-diagonal", "is-popping");
+      void badge.offsetWidth;
+      badge.classList.add("badge-pop-diagonal", "is-popping");
+      window.ScontMotion?.popBadge?.(badge, next);
+    }
+
+    return supabaseClient
+      .channel("scont-hub-live")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "movements" }, ({ new: mov }) => {
+        if (!mov?.id || seenMov.has(mov.id)) return;
+        seenMov.add(mov.id);
+        const m = META[mov.tipo_evento] || { tone: "info", tag: "SILOMS" };
+        const detail = mov.despacho_texto
+          ? `${mov.despacho_autor ? mov.despacho_autor + ": " : ""}${String(mov.despacho_texto).slice(0, 140)}`
+          : String(mov.resumo || "").slice(0, 160);
+        window.ScontMotion?.pushBanner?.({
+          id: `mov_${mov.id}`,
+          tone: m.tone,
+          title: `${m.tag}${mov.nr_documento ? " · #" + mov.nr_documento : ""}`,
+          body: detail,
+          meta: mov.setor_nova || mov.ug_nova || "",
+          duration: 6500,
+          onClick: () => mov.nr_documento && window.openProcessByNrDoc?.(String(mov.nr_documento)),
+        });
+        popBell(1);
+        callbacks.onMovement?.(mov);
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "processes" }, ({ eventType, new: rec, old }) => {
+        callbacks.onProcess?.(eventType, rec, old || {});
+      })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "cockpit_inbox" }, ({ new: item }) => {
+        if (!item || item.status === "noise") return;
+        window.ScontMotion?.pushBanner?.({
+          id: `inbox_${item.id}`,
+          tone: item.priority === "P1" ? "danger" : item.priority === "P2" ? "warning" : "info",
+          title: item.title || "Nova notificação na Subseção de Contratos",
+          body: item.sender ? `De: ${item.sender}` : `Origem: ${(item.source || "siloms").toUpperCase()}`,
+          duration: 7000,
+        });
+        popBell(1);
+        callbacks.onInbox?.(item);
+      })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "siloms_subprocess_docs" }, ({ new: row }) => {
+        callbacks.onSubprocessDocs?.(row);
+      })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "settings" }, ({ new: row }) => {
+        callbacks.onSettings?.(row);
+      })
+      .subscribe((status) => callbacks.onStatus?.(status));
+  }
+  window.startScontRealtime = startScontRealtime;
+
+  function applySubprocessDocsRow(row) {
+    if (!row || !row.doc_id) return;
+    const did = String(row.doc_id);
+    if (row.fluxo_resumo && typeof row.fluxo_resumo === "object") {
+      docsSqlState.flowByDoc[did] = row.fluxo_resumo;
+      if (typeof host().updateKanbanColumnsDOM === "function") host().updateKanbanColumnsDOM();
+      if (host().ui?.detailDoc === did && typeof host().renderDetailSheet === "function") host().renderDetailSheet();
+    }
+    if (Array.isArray(row.documentos) && typeof handleListDocsCompleted === "function") {
+      handleListDocsCompleted(did, row.documentos, row.fluxo_resumo);
+    }
+  }
+
   function subscribe() {
     if (cs.channel || !sb()) return;
     cs.channel = sb().channel("cockpit-live")
@@ -2588,21 +2675,31 @@
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_fluxos_catalogo" }, () => {
         if (typeof loadFlowsCatalog === "function") loadFlowsCatalog(true);
       })
-      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_subprocess_docs" }, (payload) => {
-        const row = payload?.new;
-        if (row && row.doc_id) {
-          const did = String(row.doc_id);
-          if (row.fluxo_resumo && typeof row.fluxo_resumo === "object") {
-            docsSqlState.flowByDoc[did] = row.fluxo_resumo;
-            if (typeof host().updateKanbanColumnsDOM === "function") host().updateKanbanColumnsDOM();
-            if (host().ui?.detailDoc === did && typeof host().renderDetailSheet === "function") host().renderDetailSheet();
-          }
-          if (Array.isArray(row.documentos) && typeof handleListDocsCompleted === "function") {
-            handleListDocsCompleted(did, row.documentos, row.fluxo_resumo);
-          }
-        }
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "siloms_subprocess_docs" }, (payload) => {
+        applySubprocessDocsRow(payload?.new);
       })
       .subscribe();
+    if (!cs.hubLiveChannel && typeof sb().channel === "function") {
+      cs.hubLiveChannel = startScontRealtime(sb(), {
+        onMovement: (mov) => {
+          if (typeof host().onRealtimeMovement === "function") host().onRealtimeMovement(mov);
+        },
+        onProcess: (eventType, rec, old) => {
+          if (typeof host().onRealtimeProcess === "function") host().onRealtimeProcess(eventType, rec, old);
+        },
+        onInbox: () => {
+          scheduleRefresh(300);
+          if (window.SCONT_NOTIF && typeof window.SCONT_NOTIF.refresh === "function") window.SCONT_NOTIF.refresh();
+        },
+        onSubprocessDocs: (row) => applySubprocessDocsRow(row),
+        onSettings: (row) => {
+          if (typeof host().onRealtimeSetting === "function") host().onRealtimeSetting(row);
+        },
+        onStatus: (status) => {
+          cs.realtimeStatus = String(status || "");
+        },
+      });
+    }
     if (!cs.pollTimer) cs.pollTimer = setInterval(() => { if (cs.authorized && !document.hidden && (host().ui?.tab === "cockpit" || cs.sheet)) refresh(true); }, 12000);
     if (!cs.tickTimer) cs.tickTimer = setInterval(updateTabDot, 15000);
   }
@@ -2666,14 +2763,14 @@
     if (!cs.authorized || cs.busy) return;
     const selected = Array.from(cs.selectedIdsByJob[jobId] || []);
     if (!selected.length) { toast("Selecione pelo menos um processo."); return; }
-    if (!window.confirm(`Confirmar envio REAL no SILOMS para ${selected.length} processo(s)?`)) return;
+    if (!window.confirm(`Confirmar envio REAL no SILOMS para ${plural(selected.length, "processo", "processos")}?`)) return;
     cs.busy = true;
     try {
       const { error } = await sb().rpc("cockpit_approve_and_enqueue_execute", { p_dry_run_job_id: jobId, p_selected_ids: selected });
       if (error) throw error;
       const dupIds = (getWaitingJobs().find((x) => x.id === jobId)?._supersededIds) || [];
       for (const oldId of dupIds) { try { await sb().rpc("cockpit_cancel_job", { p_job_id: oldId }); } catch {} }
-      pushToast({ group: "subprocess_dispatching", count: selected.length, title: `Encaminhando ${selected.length} processo(s) no SILOMS`, detail: "Acompanhe o progresso na barra superior.", level: "info" });
+      pushToast({ group: "subprocess_dispatching", count: selected.length, title: `Encaminhando ${plural(selected.length, "processo", "processos")} no SILOMS`, detail: "Acompanhe o progresso na barra superior.", level: "info" });
       await refresh(true);
     } catch (err) {
       pushToast({ group: "approve_err", title: "Erro ao aprovar envio", detail: String(err.message || err), level: "error" });
@@ -2828,7 +2925,11 @@
                 : isReorder
                   ? `Nova ordem: ${(it.ordem_desejada || []).join(" → ")}`
                   : isNewSub
-                    ? `PAG ${it.pag || "—"} · Tipo ${it.tipo_label || it.tipo || ""} · Resp. ePAG: ${it.responsavel_epag || "3770023927"}${it.responsavel_epag_nome ? ` (${it.responsavel_epag_nome})` : ""} · ${it.total_arquivos || 0} anexo(s)`
+                    ? (() => {
+                        const respLabel = resolveFriendlyResponsavelLabel(it.responsavel_epag, it.responsavel_epag_nome || it.responsavel_epag_guerra);
+                        const anexosTxt = Number(it.total_arquivos || 0) > 0 ? plural(it.total_arquivos, "anexo", "anexos") : "Sem anexos";
+                        return `PAG ${it.pag || "—"} · Tipo ${it.tipo_label || it.tipo || ""} · Responsável: ${respLabel} · ${anexosTxt}`;
+                      })()
                     : (isDispatch ? `Destino: ${destLabel}` : (it.assunto ? cleanTitle(it.assunto) : "Auditado e pronto para envio"));
             const prevTxt = isUpload
               ? (it.metadados?.assunto || `Titular SILOMS: ${it.usuario_sessao_siloms || "—"}`)
@@ -2844,22 +2945,22 @@
               <div class="ck-mail-body">
                 <div class="ck-mail-top">
                   <span class="ck-mail-sender">${esc(senderTxt)}</span>
-                  <span class="ck-mail-time tabular">${esc(it.doc_id || "")}</span>
+                  <span class="ck-mail-time tabular">${esc(it.doc_id === "NOVO_SUBPROCESSO" ? "Novo subprocesso" : (it.doc_id || ""))}</span>
                 </div>
                 <div class="ck-mail-subject">${esc(subjTxt)}</div>
                 <div class="ck-mail-preview">${esc(prevTxt)}</div>
                 <div class="ck-mail-tags">
                   ${it.pag ? `<span class="ck-tag tabular">PAG ${esc(it.pag)}</span>` : ""}
                   ${it.precisa_inserir_etapa ? `<span class="ck-tag warn">Inserirá etapa no fluxo</span>` : ""}
-                  ${Array.isArray(it.divergencias) && it.divergencias.length ? `<span class="ck-tag error">${it.divergencias.length} divergência(s)</span>` : ""}
-                  ${it.arquivos_divergentes ? `<span class="ck-tag error">${it.arquivos_divergentes} PDF(s) divergente(s)</span>` : ""}
+                  ${Array.isArray(it.divergencias) && it.divergencias.length ? `<span class="ck-tag error">${plural(it.divergencias.length, "divergência", "divergências")}</span>` : ""}
+                  ${it.arquivos_divergentes ? `<span class="ck-tag error">${plural(it.arquivos_divergentes, "PDF divergente", "PDFs divergentes")}</span>` : ""}
                   ${!isDispatch && !isUpload && !isDelete && !isReorder && !isNewSub && it.rotina ? `<span class="ck-tag ok">${esc(it.rotina === "autuacao_pos_remessa" ? "Autuação ACI-2" : (it.rotina === "autuacao_epag" ? "Autuação ePAG" : (it.rotina === "remessa_fiscal" ? "Remessa inicial" : it.rotina)))}</span>` : ""}
                 </div>
               </div>
             </label>`;
           }).join("")}
           <div class="ck-batch-bar">
-            <span style="font-size:12px;color:var(--text-meta);" class="tabular">${sel.size} selecionado(s)${mins !== null ? ` · válido por ${mins} min` : ""}</span>
+            <span style="font-size:12px;color:var(--text-meta);" class="tabular">${plural(sel.size, "selecionado", "selecionados")}${mins !== null ? ` · válido por ${mins} min` : ""}</span>
             <div style="display:flex;gap:8px;">
               <button type="button" class="ck-btn danger" data-ck-cancel="${esc(job.id)}">Descartar</button>
               <button type="button" class="ck-btn primary" data-ck-approve="${esc(job.id)}">${esc(confirmVerb)}</button>
@@ -2974,7 +3075,7 @@
       const dotCls = j.status === "completed" || j.status === "approved" ? "ok" : (j.status === "failed" ? "error" : (j.status === "awaiting_approval" || isRun ? "warn" : "muted"));
       const sub = j.error_message
         ? (diagnoseError(j.error_message, j)?.title || "Não concluído")
-        : (cnt || pendN ? `${cnt} processo(s)${pendN ? ` · ${pendN} pendência(s)` : ""}` : stLabel(j.status));
+        : (cnt || pendN ? `${plural(cnt, "processo", "processos")}${pendN ? ` · ${plural(pendN, "pendência", "pendências")}` : ""}` : stLabel(j.status));
       return `<div class="ck-mail-row" data-open-job="${esc(j.id)}">
         <span class="ck-unread ${dotCls}"></span>
         <div class="ck-mail-body">
@@ -3000,7 +3101,7 @@
     const subtitle = !cs.loadedOnce
       ? "Sincronizando estação da base…"
       : (inboxBadge
-        ? `${activeAlerts.length ? `${activeAlerts.length} pendência(s)` : ""}${activeAlerts.length && waiting.length ? " · " : ""}${waiting.length ? `${waiting.length} aguardando confirmação` : ""}` || `${inboxBadge} item(ns) na caixa`
+        ? `${activeAlerts.length ? plural(activeAlerts.length, "pendência", "pendências") : ""}${activeAlerts.length && waiting.length ? " · " : ""}${waiting.length ? `${waiting.length} aguardando confirmação` : ""}` || `${plural(inboxBadge, "item", "itens")} na caixa`
         : "Tudo em dia · Auditoria automática de anexos ativa");
 
     const topbar = `<div class="ck-topbar">
@@ -3122,7 +3223,7 @@
           }, {
             background: true,
             toastTitle: "Conferindo anexos em segundo plano",
-            toastDetail: `${pends.length} anexo(s) colocado(s) na fila da estação.`,
+            toastDetail: `${plural(pends.length, "anexo colocado", "anexos colocados")} na fila da estação.`,
           });
         }
         if (k === "verify") {
@@ -3216,6 +3317,8 @@
     if (window.SCONT_NOTIF && typeof window.SCONT_NOTIF.close === "function") window.SCONT_NOTIF.close();
     if (cs.channel && sb()) { try { sb().removeChannel(cs.channel); } catch {} }
     cs.channel = null;
+    if (cs.hubLiveChannel && sb()) { try { sb().removeChannel(cs.hubLiveChannel); } catch {} }
+    cs.hubLiveChannel = null;
     if (cs.pollTimer) { clearInterval(cs.pollTimer); cs.pollTimer = null; }
     if (cs.tickTimer) { clearInterval(cs.tickTimer); cs.tickTimer = null; }
     if (cs.missionTimer) { clearInterval(cs.missionTimer); cs.missionTimer = null; }
@@ -3644,7 +3747,7 @@
               ${renderProfileListItems({ query: pst.query, isHub, inlineDoc })}
             </div>
             <div class="ck-prof-foot">
-              <span class="tabular">${profilesState.items.length} perfil(is) no catálogo${profilesState.updatedAt ? ` · ${fmtDate(profilesState.updatedAt)}` : ""}</span>
+              <span class="tabular">${plural(profilesState.items.length, "perfil", "perfis")} no catálogo${profilesState.updatedAt ? ` · ${fmtDate(profilesState.updatedAt)}` : ""}</span>
               <button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" data-prof-toggle="${esc(scopeId)}" ${isHub ? `onclick="window.SCONT_PROFILES.toggleHub('${esc(inlineDoc)}')"` : ""}>Fechar</button>
             </div>
           </div>` : ""}
@@ -3810,7 +3913,7 @@
         campo: "NE",
         esperado: nesEsp,
         encontrado_pdf: nes,
-        mensagem: `PDF cita NE ${nes.join(", ")}, divergindo da(s) NE(s) ${nesEsp.join(", ")}.`,
+        mensagem: `PDF cita NE ${nes.join(", ")}, divergindo ${nesEsp.length === 1 ? "da NE" : "das NEs"} ${nesEsp.join(", ")}.`,
       });
     }
     const contratoEsp = String(ctx?.contrato || "").trim().toUpperCase();
@@ -4747,7 +4850,7 @@
         },
         {
           background: true,
-          toastTitle: `Baixando ${st.docs.length} anexo(s)…`,
+          toastTitle: `Baixando ${plural(st.docs.length, "anexo", "anexos")}…`,
           toastDetail: "Baixando anexos diretamente do SILOMS.",
         }
       );
@@ -4928,9 +5031,25 @@
   const SIGNER_PRESETS = ["OD", "ACI", "GC", "Fiscal", "Cmt"];
   const DEFAULT_EPAG_RESPONSAVEL = {
     codigo: "3770023927",
+    guerra: "DORNAS",
     label: "1T Int Dornas",
   };
   const EPAG_MEMBER_CODES_KEY = "scont_epag_member_codes_v1";
+
+  const epagPeopleState = {
+    loaded: false,
+    loading: false,
+    items: [], // [{ id, label, guerra, nomeCompleto, codigo, sub, source }]
+    query: "",
+    remoteSearching: false,
+  };
+
+  function extractWarName(label) {
+    const clean = String(label || "").trim();
+    if (!clean) return "";
+    const parts = clean.split(/\s+/).filter(Boolean);
+    return (parts[parts.length - 1] || clean).toUpperCase();
+  }
 
   function loadSavedEpagCodes() {
     try {
@@ -4951,34 +5070,267 @@
     } catch {}
   }
 
-  function buildEpagResponsavelOptions() {
+  function buildEpagTeamShortcuts() {
     const saved = loadSavedEpagCodes();
     const team = Array.isArray(host().state?.team) ? host().state.team : [];
     const opts = [
       {
         id: "default_dornas",
         label: DEFAULT_EPAG_RESPONSAVEL.label,
+        guerra: DEFAULT_EPAG_RESPONSAVEL.guerra,
+        nomeCompleto: "1T Int Walace de Oliveira Dornas",
         codigo: DEFAULT_EPAG_RESPONSAVEL.codigo,
         sub: "Padrão · Chefe da Subseção de Contratos",
         isDefault: true,
+        isTeam: true,
       },
     ];
-    team.forEach((m) => {
-      const nameNorm = String(m.name || m.shortName || "")
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase();
+    const seen = new Set(["dornas"]);
+    const addTeamMember = (m) => {
+      const rawName = String(m.name || m.shortName || "").trim();
+      if (!rawName) return;
+      const nameNorm = normSearchText(rawName);
       if (/\bdornas\b/.test(nameNorm)) return;
+      const guerra = extractWarName(rawName);
+      const gKey = normSearchText(guerra);
+      if (seen.has(gKey)) return;
+      seen.add(gKey);
       const savedCode = String(m.codigoPessoaSiloms || m.codigo_pessoa_siloms || saved[m.id] || "").replace(/\D+/g, "");
       opts.push({
-        id: m.id,
-        label: m.name || m.shortName || "Integrante",
+        id: m.id || `team_${gKey}`,
+        label: rawName,
+        guerra,
+        nomeCompleto: rawName,
         codigo: savedCode,
-        sub: savedCode ? `Cód. pessoa: ${savedCode}` : "Selecionar e informar código de pessoa",
+        sub: m.role === "gestor" ? "Gestão da Subseção" : "Equipe da Subseção de Contratos",
         isDefault: false,
+        isTeam: true,
       });
-    });
+    };
+    team.forEach(addTeamMember);
+    // Garante atalhos rápidos de Sgt Pompeo e Sgt Aguiar mesmo antes do carregamento completo da equipe
+    [
+      { id: "shortcut_pompeo", name: "Sgt Pompeo", role: "efetivo" },
+      { id: "shortcut_aguiar", name: "Sgt Aguiar", role: "efetivo" },
+    ].forEach(addTeamMember);
     return opts;
+  }
+
+  function resolveFriendlyResponsavelLabel(codigoOrValue, nomeHint = "") {
+    const hint = String(nomeHint || "").trim();
+    if (hint && !/^\d+$/.test(hint) && !/^outro respons/i.test(hint)) return hint;
+    const raw = String(codigoOrValue || "").trim();
+    const digits = raw.replace(/\D+/g, "");
+    if (!raw || digits === DEFAULT_EPAG_RESPONSAVEL.codigo) return DEFAULT_EPAG_RESPONSAVEL.label;
+    const pool = [...buildEpagTeamShortcuts(), ...(epagPeopleState.items || [])];
+    const byCode = digits ? pool.find((p) => p.codigo && p.codigo === digits) : null;
+    if (byCode) return byCode.label;
+    const byName = pool.find((p) => normSearchText(p.guerra) === normSearchText(raw) || normSearchText(p.label) === normSearchText(raw));
+    if (byName) return byName.label;
+    return /^\d+$/.test(raw) ? "Responsável selecionado no SILOMS" : raw;
+  }
+
+  async function loadEpagPeopleCache(force = false) {
+    if (!sb() || epagPeopleState.loading || (epagPeopleState.loaded && !force)) return;
+    epagPeopleState.loading = true;
+    try {
+      const collected = [];
+      const seenKeys = new Set();
+      const pushPerson = (p) => {
+        const label = String(p.label || p.nome_exibicao || p.nome_completo || p.nome || "").trim();
+        const guerra = String(p.guerra || p.nome_guerra || extractWarName(label)).trim().toUpperCase();
+        const codigo = String(p.codigo || p.codigo_pessoa || p.cd_pessoa || "").replace(/\D+/g, "");
+        if (!label && !guerra) return;
+        const key = codigo || normSearchText(label || guerra);
+        if (seenKeys.has(key)) return;
+        seenKeys.add(key);
+        collected.push({
+          id: p.id || `siloms_${key}`,
+          label: label || guerra,
+          guerra,
+          nomeCompleto: String(p.nome_completo || p.nome || label || "").trim(),
+          codigo,
+          sub: String(p.sub || p.om || p.unidade || p.posto_grad || "Cadastro SILOMS").trim(),
+          source: p.source || "siloms_pessoas",
+        });
+      };
+
+      // 1) Consulta tabela dedicada siloms_pessoas (populada pelo backend)
+      try {
+        const { data, error } = await sb()
+          .from("siloms_pessoas")
+          .select("*")
+          .limit(300);
+        if (!error && Array.isArray(data)) {
+          data.forEach((r) => {
+            const posto = String(r.posto_grad || r.posto || "").trim();
+            const guerra = String(r.nome_guerra || r.guerra || "").trim();
+            const completo = String(r.nome_completo || r.nome || "").trim();
+            const label = [posto, guerra].filter(Boolean).join(" ") || completo;
+            pushPerson({
+              id: r.id || r.codigo_pessoa || r.cd_pessoa,
+              label,
+              guerra: guerra || extractWarName(label),
+              nome_completo: completo,
+              codigo: r.codigo_pessoa || r.cd_pessoa || r.codigo || "",
+              sub: [r.om || r.unidade || "BASM", completo && completo !== label ? completo : ""].filter(Boolean).join(" · "),
+              source: "siloms_pessoas",
+            });
+          });
+        }
+      } catch {}
+
+      // 2) Complementa com militares conhecidos da aba Contratos (comissões de fiscalização)
+      try {
+        const hubContratos = window.SCONT_SILOMS_HUB?.getContratos?.() || [];
+        if (Array.isArray(hubContratos)) {
+          hubContratos.forEach((c) => {
+            const m = c?.meta_gestao || {};
+            const membros = Array.isArray(m.comissao_membros) ? m.comissao_membros : [];
+            membros.forEach((mb) => {
+              const nm = String(mb.nome || mb.guerra || "").trim();
+              if (!nm) return;
+              pushPerson({
+                label: String(mb.guerra || nm).trim(),
+                guerra: extractWarName(mb.guerra || nm),
+                nome_completo: nm,
+                codigo: mb.codigo_pessoa || "",
+                sub: mb.papel ? `${mb.papel} · BASM` : "Comissão de Fiscalização",
+                source: "comissao",
+              });
+            });
+          });
+        }
+      } catch {}
+
+      epagPeopleState.items = collected;
+      epagPeopleState.loaded = true;
+    } finally {
+      epagPeopleState.loading = false;
+      if (cs.sheet?.type === "new_subprocess" && newSubState.responsavelEpagOpen) {
+        updateEpagPeopleDropdownList();
+      }
+    }
+  }
+
+  function getFilteredEpagPeople(query = "") {
+    const shortcuts = buildEpagTeamShortcuts();
+    const shortcutKeys = new Set(shortcuts.map((s) => normSearchText(s.guerra || s.label)));
+    const extras = (epagPeopleState.items || []).filter((p) => !shortcutKeys.has(normSearchText(p.guerra || p.label)));
+    const q = normSearchText(query);
+    if (!q) {
+      return { shortcuts, others: extras.slice(0, 24) };
+    }
+    const matchFn = (p) => normSearchText(`${p.label} ${p.guerra} ${p.nomeCompleto || ""} ${p.sub || ""}`).includes(q);
+    return {
+      shortcuts: shortcuts.filter(matchFn),
+      others: extras.filter(matchFn).slice(0, 40),
+    };
+  }
+
+  function renderEpagPeopleOptionsHtml(query = "") {
+    const { shortcuts, others } = getFilteredEpagPeople(query);
+    const qTrim = String(query || "").trim();
+    const renderOpt = (opt) => {
+      const isAct = newSubState.responsavelEpagId === opt.id
+        || (opt.codigo && newSubState.responsavelEpagCodigo && opt.codigo === newSubState.responsavelEpagCodigo);
+      return `
+        <button type="button" class="mo-dd-opt ${isAct ? "active" : ""}" role="option" aria-selected="${isAct ? "true" : "false"}"
+          data-epag-resp-id="${esc(opt.id)}"
+          data-epag-resp-code="${esc(opt.codigo || "")}"
+          data-epag-resp-guerra="${esc(opt.guerra || extractWarName(opt.label))}"
+          data-epag-resp-label="${esc(opt.label)}">
+          <span class="mo-dd-opt-body">
+            <span>${esc(opt.label)}</span>
+            <span class="mo-dd-opt-sub">${esc(opt.sub || "Cadastro SILOMS")}</span>
+          </span>
+          ${opt.isDefault ? `<span class="mo-dd-opt-cnt">Padrão</span>` : ""}
+        </button>`;
+    };
+
+    const parts = [];
+    if (shortcuts.length) {
+      parts.push(`<div class="ck-ns-resp-group-lbl">Equipe da Subseção</div>`);
+      parts.push(shortcuts.map(renderOpt).join(""));
+    }
+    if (others.length) {
+      if (shortcuts.length) parts.push(`<div class="mo-dd-sep" role="separator"></div>`);
+      parts.push(`<div class="ck-ns-resp-group-lbl">Pessoas cadastradas no SILOMS</div>`);
+      parts.push(others.map(renderOpt).join(""));
+    }
+    if (!shortcuts.length && !others.length && !qTrim) {
+      parts.push(`<div class="ck-ns-resp-empty">${epagPeopleState.loading ? "Carregando pessoas do SILOMS…" : "Digite o nome ou nome de guerra para pesquisar."}</div>`);
+    }
+    if (qTrim) {
+      parts.push(`<div class="mo-dd-sep" role="separator"></div>`);
+      parts.push(`
+        <button type="button" class="mo-dd-opt" role="option" style="border-style:dashed;"
+          data-epag-resp-id="name_${esc(normSearchText(qTrim))}"
+          data-epag-resp-code=""
+          data-epag-resp-guerra="${esc(extractWarName(qTrim))}"
+          data-epag-resp-label="${esc(qTrim)}">
+          <span class="mo-dd-opt-body">
+            <span>Selecionar “${esc(qTrim)}”</span>
+            <span class="mo-dd-opt-sub">Localizar automaticamente pelo nome no SILOMS</span>
+          </span>
+        </button>`);
+      if (cs.authorized) {
+        parts.push(`
+          <button type="button" class="mo-dd-opt" id="ns-resp-epag-siloms-search" data-epag-siloms-q="${esc(qTrim)}">
+            <span class="mo-dd-opt-body">
+              <span>${epagPeopleState.remoteSearching ? "Consultando no SILOMS…" : `Consultar “${esc(qTrim)}” ao vivo no SILOMS`}</span>
+              <span class="mo-dd-opt-sub">Atualiza o catálogo de pessoas da base</span>
+            </span>
+          </button>`);
+      }
+    }
+    return parts.join("");
+  }
+
+  function updateEpagPeopleDropdownList() {
+    const listEl = document.querySelector("#ns-resp-epag-list");
+    if (!listEl) return;
+    listEl.innerHTML = renderEpagPeopleOptionsHtml(epagPeopleState.query);
+    bindEpagPeopleOptionButtons(listEl);
+  }
+
+  function bindEpagPeopleOptionButtons(scope) {
+    if (!scope) return;
+    scope.querySelectorAll("[data-epag-resp-id]").forEach((optBtn) => {
+      optBtn.onclick = () => {
+        const id = optBtn.dataset.epagRespId || "default_dornas";
+        const code = String(optBtn.dataset.epagRespCode || "").replace(/\D+/g, "");
+        const label = optBtn.dataset.epagRespLabel || DEFAULT_EPAG_RESPONSAVEL.label;
+        const guerra = optBtn.dataset.epagRespGuerra || extractWarName(label);
+        newSubState.responsavelEpagId = id;
+        newSubState.responsavelEpagLabel = label;
+        newSubState.responsavelEpagGuerra = guerra;
+        newSubState.responsavelEpagCodigo = code;
+        newSubState.responsavelEpagCustom = false;
+        newSubState.responsavelEpagOpen = false;
+        epagPeopleState.query = "";
+        renderSheet();
+      };
+    });
+    const remoteBtn = scope.querySelector("#ns-resp-epag-siloms-search");
+    if (remoteBtn) {
+      remoteBtn.onclick = async () => {
+        const q = String(remoteBtn.dataset.epagSilomsQ || "").trim();
+        if (!q || epagPeopleState.remoteSearching) return;
+        epagPeopleState.remoteSearching = true;
+        updateEpagPeopleDropdownList();
+        try {
+          await enqueueJob("siloms", "search_person", "read_only", { query: q, headless: cs.form.headless }, {
+            background: true,
+            toastTitle: `Consultando “${q}” no SILOMS`,
+            toastDetail: "Assim que concluído, o nome aparecerá na lista de pessoas.",
+          });
+        } finally {
+          epagPeopleState.remoteSearching = false;
+          updateEpagPeopleDropdownList();
+        }
+      };
+    }
   }
 
   const newSubState = {
@@ -4990,6 +5342,7 @@
     unidadeEpag: "BASM",
     responsavelEpagId: "default_dornas",
     responsavelEpagCodigo: DEFAULT_EPAG_RESPONSAVEL.codigo,
+    responsavelEpagGuerra: DEFAULT_EPAG_RESPONSAVEL.guerra,
     responsavelEpagLabel: DEFAULT_EPAG_RESPONSAVEL.label,
     responsavelEpagCustom: false,
     responsavelEpagOpen: false,
@@ -5099,52 +5452,30 @@
 
             <div class="ck-field">
               ${(() => {
-                const respOpts = buildEpagResponsavelOptions();
-                const cleanCode = String(newSubState.responsavelEpagCodigo || "").replace(/\D+/g, "");
-                const triggerLabel = newSubState.responsavelEpagCustom
-                  ? (cleanCode ? `Código manual (${cleanCode})` : "Informar código de pessoa")
-                  : `${newSubState.responsavelEpagLabel || DEFAULT_EPAG_RESPONSAVEL.label}`;
-                const needsInput = newSubState.responsavelEpagCustom || !cleanCode || newSubState.responsavelEpagId !== "default_dornas";
+                const isDefault = newSubState.responsavelEpagId === "default_dornas" || newSubState.responsavelEpagCodigo === DEFAULT_EPAG_RESPONSAVEL.codigo;
+                const triggerLabel = newSubState.responsavelEpagLabel || DEFAULT_EPAG_RESPONSAVEL.label;
                 return `
                   <div class="ck-ns-label-row">
                     <label class="ck-label" for="ns-resp-epag-btn">Responsável (Unidade do ePAG) *</label>
-                    <span class="ck-ns-resp-pill tabular" id="ns-resp-epag-pill">${cleanCode ? `Cód. ${esc(cleanCode)}` : "Informe o código"}</span>
+                    ${!isDefault ? `<button type="button" class="mini-copy-link" id="ns-resp-epag-reset">Restaurar padrão</button>` : `<span class="ck-ns-resp-pill">Padrão da Subseção</span>`}
                   </div>
                   <div class="mo-dd-wrap mo-dd-block" id="ns-resp-epag-dd">
                     <button type="button" class="mo-dd-trigger" id="ns-resp-epag-btn" aria-haspopup="listbox" aria-expanded="${newSubState.responsavelEpagOpen ? "true" : "false"}">
                       <span class="mo-dd-trigger-main">
                         <span class="mo-dd-value">${esc(triggerLabel)}</span>
-                        ${cleanCode === DEFAULT_EPAG_RESPONSAVEL.codigo && !newSubState.responsavelEpagCustom ? `<span class="mo-dd-badge">Padrão</span>` : ""}
+                        ${isDefault ? `<span class="mo-dd-badge">Padrão</span>` : ""}
                       </span>
                       <svg class="mo-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                     </button>
                     <div class="mo-dd-menu ${newSubState.responsavelEpagOpen ? "open" : ""}" id="ns-resp-epag-menu" role="listbox" aria-label="Selecionar responsável da Unidade do ePAG">
-                      ${respOpts.map((opt) => {
-                        const isAct = !newSubState.responsavelEpagCustom && newSubState.responsavelEpagId === opt.id;
-                        return `
-                          <button type="button" class="mo-dd-opt ${isAct ? "active" : ""}" role="option" aria-selected="${isAct ? "true" : "false"}" data-epag-resp-id="${esc(opt.id)}" data-epag-resp-code="${esc(opt.codigo)}" data-epag-resp-label="${esc(opt.label)}">
-                            <span class="mo-dd-opt-body">
-                              <span>${esc(opt.label)}</span>
-                              <span class="mo-dd-opt-sub">${esc(opt.sub)}</span>
-                            </span>
-                            ${opt.codigo ? `<span class="mo-dd-opt-cnt tabular">${esc(opt.codigo)}</span>` : `<span class="mo-dd-opt-cnt">Digitar</span>`}
-                          </button>`;
-                      }).join("")}
-                      <div class="mo-dd-sep" role="separator"></div>
-                      <button type="button" class="mo-dd-opt ${newSubState.responsavelEpagCustom ? "active" : ""}" role="option" aria-selected="${newSubState.responsavelEpagCustom ? "true" : "false"}" data-epag-resp-custom="1">
-                        <span class="mo-dd-opt-body">
-                          <span>Outro código de pessoa…</span>
-                          <span class="mo-dd-opt-sub">Informar código SILOMS dinamicamente</span>
-                        </span>
-                        <span class="mo-dd-opt-cnt">Manual</span>
-                      </button>
+                      <div class="ck-ns-resp-search-wrap">
+                        <input id="ns-resp-epag-search" type="search" class="ck-input" style="height:32px;font-size:12.5px;" placeholder="Pesquisar por nome ou nome de guerra no SILOMS…" value="${esc(epagPeopleState.query || "")}" autocomplete="off" />
+                      </div>
+                      <div class="ck-ns-resp-list" id="ns-resp-epag-list">
+                        ${renderEpagPeopleOptionsHtml(epagPeopleState.query)}
+                      </div>
                     </div>
                   </div>
-                  ${needsInput ? `
-                    <div class="ck-ns-resp-custom">
-                      <input id="ns-resp-epag-code" type="text" inputmode="numeric" pattern="[0-9]*" class="ck-input tabular" style="flex:1;min-width:160px;height:34px;" placeholder="Código de pessoa SILOMS (ex.: 3770023927)" value="${esc(newSubState.responsavelEpagCodigo)}" />
-                      <button type="button" class="ck-btn quiet" id="ns-resp-epag-reset" style="height:34px;font-size:11.5px;white-space:nowrap;">Padrão (1T Int Dornas)</button>
-                    </div>` : ""}
                 `;
               })()}
             </div>
@@ -5214,7 +5545,7 @@
                     </button>` : ""}
                   </div>
                   <div class="ck-prof-foot">
-                    <span class="tabular">${flowsState.items.length} fluxo(s) no catálogo${flowsState.updatedAt ? ` · ${fmtDate(flowsState.updatedAt)}` : ""}</span>
+                    <span class="tabular">${plural(flowsState.items.length, "fluxo", "fluxos")} no catálogo${flowsState.updatedAt ? ` · ${fmtDate(flowsState.updatedAt)}` : ""}</span>
                     <button type="button" class="ck-btn quiet" id="ns-flow-close" style="height:24px;font-size:11px;">Fechar</button>
                   </div>
                 </div>` : ""}
@@ -5280,9 +5611,10 @@
     syncField("#ns-tipo", "tipo");
     syncField("#ns-assunto", "assunto");
 
-    // Dropdown com flipping chevron: Responsável (Unidade do ePAG)
+    // Combobox com flipping chevron e busca inteligente: Responsável (Unidade do ePAG)
     const respBtn = bodyEl.querySelector("#ns-resp-epag-btn");
     const respMenu = bodyEl.querySelector("#ns-resp-epag-menu");
+    const respSearch = bodyEl.querySelector("#ns-resp-epag-search");
     if (respBtn && respMenu) {
       respBtn.onclick = (e) => {
         e.stopPropagation();
@@ -5290,11 +5622,13 @@
         newSubState.responsavelEpagOpen = next;
         respBtn.setAttribute("aria-expanded", next ? "true" : "false");
         if (next) {
+          loadEpagPeopleCache(false);
           if (window.ScontMotion && typeof window.ScontMotion.menuOpen === "function") {
             window.ScontMotion.menuOpen(respMenu, respBtn);
           } else {
             respMenu.classList.add("open");
           }
+          requestAnimationFrame(() => respSearch?.focus());
         } else if (window.ScontMotion && typeof window.ScontMotion.menuClose === "function") {
           window.ScontMotion.menuClose(respMenu, respBtn);
         } else {
@@ -5302,45 +5636,22 @@
         }
       };
     }
-    bodyEl.querySelectorAll("[data-epag-resp-id]").forEach((optBtn) => {
-      optBtn.onclick = () => {
-        const id = optBtn.dataset.epagRespId || "default_dornas";
-        const code = String(optBtn.dataset.epagRespCode || "").replace(/\D+/g, "");
-        const label = optBtn.dataset.epagRespLabel || DEFAULT_EPAG_RESPONSAVEL.label;
-        newSubState.responsavelEpagId = id;
-        newSubState.responsavelEpagLabel = label;
-        newSubState.responsavelEpagCodigo = code;
-        newSubState.responsavelEpagCustom = false;
-        newSubState.responsavelEpagOpen = false;
-        renderSheet();
-        if (!code) {
-          requestAnimationFrame(() => document.querySelector("#ns-resp-epag-code")?.focus());
-        }
+    bindEpagPeopleOptionButtons(bodyEl);
+    if (respSearch) {
+      let epagSearchTimer = null;
+      respSearch.onclick = (e) => e.stopPropagation();
+      respSearch.oninput = () => {
+        epagPeopleState.query = respSearch.value;
+        clearTimeout(epagSearchTimer);
+        epagSearchTimer = setTimeout(() => {
+          updateEpagPeopleDropdownList();
+        }, 200);
       };
-    });
-    const customOptBtn = bodyEl.querySelector("[data-epag-resp-custom]");
-    if (customOptBtn) {
-      customOptBtn.onclick = () => {
-        newSubState.responsavelEpagId = "custom";
-        newSubState.responsavelEpagLabel = "Outro responsável";
-        newSubState.responsavelEpagCustom = true;
-        newSubState.responsavelEpagOpen = false;
-        if (newSubState.responsavelEpagCodigo === DEFAULT_EPAG_RESPONSAVEL.codigo) {
-          newSubState.responsavelEpagCodigo = "";
-        }
-        renderSheet();
-        requestAnimationFrame(() => document.querySelector("#ns-resp-epag-code")?.focus());
-      };
-    }
-    const respCodeInp = bodyEl.querySelector("#ns-resp-epag-code");
-    if (respCodeInp) {
-      respCodeInp.oninput = () => {
-        const clean = String(respCodeInp.value || "").replace(/\D+/g, "");
-        newSubState.responsavelEpagCodigo = clean;
-        const pill = bodyEl.querySelector("#ns-resp-epag-pill");
-        if (pill) pill.textContent = clean ? `Cód. ${clean}` : "Informe o código";
-        if (newSubState.responsavelEpagId && newSubState.responsavelEpagId !== "default_dornas" && newSubState.responsavelEpagId !== "custom" && clean.length >= 4) {
-          saveEpagCodeForMember(newSubState.responsavelEpagId, clean);
+      respSearch.onkeydown = (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          clearTimeout(epagSearchTimer);
+          updateEpagPeopleDropdownList();
         }
       };
     }
@@ -5349,9 +5660,11 @@
       respResetBtn.onclick = () => {
         newSubState.responsavelEpagId = "default_dornas";
         newSubState.responsavelEpagLabel = DEFAULT_EPAG_RESPONSAVEL.label;
+        newSubState.responsavelEpagGuerra = DEFAULT_EPAG_RESPONSAVEL.guerra;
         newSubState.responsavelEpagCodigo = DEFAULT_EPAG_RESPONSAVEL.codigo;
         newSubState.responsavelEpagCustom = false;
         newSubState.responsavelEpagOpen = false;
+        epagPeopleState.query = "";
         renderSheet();
       };
     }
@@ -5494,15 +5807,17 @@
         const tipo = (newSubState.tipo || "1").trim().toUpperCase();
         const assunto = (newSubState.assunto || "").trim();
         const fluxo = (newSubState.fluxo || "").trim();
-        const responsavelEpag = String(newSubState.responsavelEpagCodigo || "").replace(/\D+/g, "").trim();
-        const responsavelEpagNome = String(newSubState.responsavelEpagLabel || "").trim();
+        const responsavelEpagCode = String(newSubState.responsavelEpagCodigo || "").replace(/\D+/g, "").trim();
+        const responsavelEpagNome = String(newSubState.responsavelEpagLabel || DEFAULT_EPAG_RESPONSAVEL.label).trim();
+        const responsavelEpagGuerra = String(newSubState.responsavelEpagGuerra || extractWarName(responsavelEpagNome)).trim();
+        const responsavelEpag = responsavelEpagCode || responsavelEpagGuerra || DEFAULT_EPAG_RESPONSAVEL.codigo;
         if (!pag || !nome || !assunto) {
           newSubState.error = "Preencha PAG, Nome e Assunto antes de continuar.";
           renderSheet();
           return;
         }
         if (!responsavelEpag) {
-          newSubState.error = "Informe o código de pessoa do Responsável (Unidade do ePAG) — padrão 3770023927 (1T Int Dornas).";
+          newSubState.error = "Selecione o Responsável (Unidade do ePAG) antes de continuar.";
           renderSheet();
           return;
         }
@@ -5537,6 +5852,7 @@
               unidade_epag: newSubState.unidadeEpag || "BASM",
               responsavel_epag: responsavelEpag,
               responsavel_epag_nome: responsavelEpagNome || undefined,
+              responsavel_epag_guerra: responsavelEpagGuerra || undefined,
               fluxo: fluxo || undefined,
               usuario_solicitante: profEmail,
               ignorar_divergencia: ignorarDiv,
@@ -5554,9 +5870,11 @@
           newSubState.fluxo = "";
           newSubState.responsavelEpagId = "default_dornas";
           newSubState.responsavelEpagCodigo = DEFAULT_EPAG_RESPONSAVEL.codigo;
+          newSubState.responsavelEpagGuerra = DEFAULT_EPAG_RESPONSAVEL.guerra;
           newSubState.responsavelEpagLabel = DEFAULT_EPAG_RESPONSAVEL.label;
           newSubState.responsavelEpagCustom = false;
           newSubState.responsavelEpagOpen = false;
+          epagPeopleState.query = "";
           newSubState.assinaturas = [];
           flowsState.pickerOpen = false;
           window.SCONT_DOC_UPLOADER.reset("new-subproc");
@@ -5595,9 +5913,11 @@
         newSubState.responsavelEpagCustom = false;
       }
       newSubState.responsavelEpagOpen = false;
+      epagPeopleState.query = "";
       newSubState.error = "";
       newSubState.busy = false;
       loadFlowsCatalog(false);
+      loadEpagPeopleCache(false);
       openSheet({ type: "new_subprocess" });
     },
     getState() {
@@ -5610,15 +5930,17 @@
         unidade_epag: newSubState.unidadeEpag || "BASM",
         responsavel_epag: newSubState.responsavelEpagCodigo,
         responsavel_epag_nome: newSubState.responsavelEpagLabel,
+        responsavel_epag_guerra: newSubState.responsavelEpagGuerra,
         responsavel_epag_custom: newSubState.responsavelEpagCustom,
       };
     },
     setResponsavelEpag(codigo, label = "", opts = {}) {
       const clean = String(codigo || "").replace(/\D+/g, "").trim();
       newSubState.responsavelEpagCodigo = clean;
-      newSubState.responsavelEpagLabel = label || (clean === DEFAULT_EPAG_RESPONSAVEL.codigo ? DEFAULT_EPAG_RESPONSAVEL.label : "Outro responsável");
+      newSubState.responsavelEpagLabel = label || (clean === DEFAULT_EPAG_RESPONSAVEL.codigo ? DEFAULT_EPAG_RESPONSAVEL.label : "Responsável selecionado");
+      newSubState.responsavelEpagGuerra = opts.guerra || extractWarName(newSubState.responsavelEpagLabel);
       newSubState.responsavelEpagId = opts.id || (clean === DEFAULT_EPAG_RESPONSAVEL.codigo ? "default_dornas" : "custom");
-      newSubState.responsavelEpagCustom = opts.custom !== undefined ? Boolean(opts.custom) : (newSubState.responsavelEpagId === "custom");
+      newSubState.responsavelEpagCustom = opts.custom !== undefined ? Boolean(opts.custom) : false;
       return this.getState();
     },
   };
@@ -5752,12 +6074,63 @@
     };
   }
 
+  function normalizeFlowStage(e) {
+    if (!e || typeof e !== "object") return null;
+    const rawPerfil = String(
+      e.caixa || e.perfil_raw || e.perfil || e.setor || e.etapa || e.nome || e.destino || ""
+    ).trim();
+    const cleanPerfil = rawPerfil === "—" || rawPerfil === "-" ? "" : rawPerfil;
+    const dataMov = String(
+      e.data_mov || e.data_movimentacao || e.movimentacao || e.data || e.dt_mov || e.quando || ""
+    ).trim();
+    const cleanData = dataMov === "—" || dataMov === "-" ? "" : dataMov;
+    const usuario = String(
+      e.usuario || e.usuario_mov || e.responsavel || e.autor || e.militar || ""
+    ).trim();
+    const cleanUser = usuario === "—" || usuario === "-" ? "" : usuario;
+    const durRaw = String(
+      e.duracao_label || e.tempo || e.duracao || (e.duracao_horas != null ? fmtShortDurationHours(Number(e.duracao_horas)) : "") || ""
+    ).trim();
+    const cleanDur = durRaw === "—" || durRaw === "-" ? "" : durRaw;
+
+    // Ignora linhas fantasmas completamente vazias vindas do raspador
+    if (!cleanPerfil && !cleanData && !cleanUser && !cleanDur) return null;
+
+    const st = e.status
+      || (String(e.estagio_atual || "").toUpperCase() === "S" ? "atual" : (cleanData ? "concluida" : "proxima"));
+
+    return {
+      ...e,
+      caixa: cleanPerfil,
+      perfil_raw: cleanPerfil,
+      data_mov: cleanData,
+      usuario: cleanUser,
+      duracao_label: cleanDur,
+      status: st,
+    };
+  }
+
   function getFlowResumoForProcess(p) {
     const doc = String(p?.doc || p?.doc_id || "").trim();
     if (!doc) return null;
     const fromScan = docsSqlState.flowByDoc[doc];
-    if (fromScan && typeof fromScan === "object" && (fromScan.com_quem_esta || (Array.isArray(fromScan.etapas) && fromScan.etapas.length))) {
-      return { ...fromScan, source: "siloms" };
+    if (fromScan && typeof fromScan === "object") {
+      const normalizedEtapas = Array.isArray(fromScan.etapas)
+        ? fromScan.etapas.map(normalizeFlowStage).filter(Boolean)
+        : [];
+      if (normalizedEtapas.length > 0) {
+        const curStage = normalizedEtapas.find((x) => x.status === "atual") || normalizedEtapas[normalizedEtapas.length - 1];
+        const curIdx = normalizedEtapas.indexOf(curStage);
+        const nextStage = curIdx >= 0 ? normalizedEtapas[curIdx + 1] : null;
+        return {
+          ...fromScan,
+          com_quem_esta: fromScan.com_quem_esta || curStage?.caixa || p?.setorAtual || "",
+          para_quem_vai: fromScan.para_quem_vai || nextStage?.caixa || p?.proximoPasso || null,
+          duracao_atual_label: fromScan.duracao_atual_label || curStage?.duracao_label || "",
+          etapas: normalizedEtapas,
+          source: "siloms",
+        };
+      }
     }
     return buildFallbackFlowResumo(p);
   }
@@ -5765,9 +6138,16 @@
   const flowExpandState = {};
 
   function renderFlowRowHtml(e) {
-    const st = e.status || "concluida";
+    const norm = normalizeFlowStage(e);
+    if (!norm) return "";
+    const st = norm.status || "concluida";
     const isCur = st === "atual";
-    const perfil = friendlyBoxName(e.caixa || e.perfil_raw || "—");
+    const perfil = friendlyBoxName(norm.caixa || norm.perfil_raw || "") || "Etapa no SILOMS";
+    const dataMov = norm.data_mov || (st === "proxima" ? "Prevista" : (isCur ? "Em andamento" : "Registrada"));
+    const usuario = norm.usuario || (st === "proxima" ? "Aguardando" : "SILOMS");
+    const durHtml = norm.duracao_label
+      ? `<span class="hub-flow-dur-chip ${esc(st)}">${esc(norm.duracao_label)}</span>`
+      : `<span class="hub-flow-muted">${st === "proxima" ? "Prevista" : (isCur ? "Em curso" : "—")}</span>`;
     return `
       <tr class="hub-flow-row ${esc(st)}">
         <td class="col-ind">
@@ -5776,9 +6156,9 @@
             : (st === "concluida" ? `<span class="hub-flow-done-dot" aria-hidden="true"></span>` : `<span class="hub-flow-next-dot" aria-hidden="true"></span>`)}
         </td>
         <td class="col-perfil">${esc(perfil)}</td>
-        <td class="col-data tabular">${esc(e.data_mov || "")}</td>
-        <td class="col-user">${esc(e.usuario || "")}</td>
-        <td class="col-dur tabular">${e.duracao_label ? `<span class="hub-flow-dur-chip ${esc(st)}">${esc(e.duracao_label)}</span>` : ""}</td>
+        <td class="col-data tabular">${esc(dataMov)}</td>
+        <td class="col-user">${esc(usuario)}</td>
+        <td class="col-dur tabular">${durHtml}</td>
       </tr>`;
   }
 
