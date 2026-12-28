@@ -51,7 +51,10 @@
       --radius-md: 13px;
       --radius-sm: 9px;
       --radius-pill: 999px;
-      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --motion-glide: cubic-bezier(.26, .72, .12, 1);
+      --motion-settle: cubic-bezier(.28, .78, .18, 1.045);
+      --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+      --ease: cubic-bezier(.26, .72, .12, 1);
     }
 
     *, *::before, *::after {
@@ -331,11 +334,11 @@
       width: 100%;
       max-width: 1120px;
       margin: 0 auto;
-      padding: 12px 16px 28px;
+      padding: 12px 16px calc(98px + env(safe-area-inset-bottom, 0px));
     }
 
     @media (min-width: 768px) {
-      .view-inner { padding: 16px 28px 34px; }
+      .view-inner { padding: 16px 28px calc(108px + env(safe-area-inset-bottom, 0px)); }
     }
 
     .intraer-strip {
@@ -989,7 +992,7 @@
     .fanout-stack { display: inline-flex; align-items: center; margin-left: 2px; }
     .fanout-stack .avatar-circle { margin-left: -6px; border: 1.5px solid #fff; box-shadow: none; }
     .fanout-stack .avatar-circle:first-child { margin-left: 0; }
-    .fanout-tray { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 60; display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: var(--radius-pill); background: #ffffff; border: 1px solid rgba(var(--accent-rgb), 0.22); box-shadow: 0 14px 32px rgba(11, 31, 58, 0.20); opacity: 0; pointer-events: none; transform: translate3d(0, 6px, 0) scale(0.94); transform-origin: bottom left; transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1); will-change: transform, opacity; }
+    .fanout-tray { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 60; display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: var(--radius-pill); background: #ffffff; border: 1px solid rgba(var(--accent-rgb), 0.22); box-shadow: 0 14px 32px rgba(11, 31, 58, 0.20); opacity: 0; pointer-events: none; transform: translate3d(0, 6px, 0) scale(0.92); transform-origin: bottom left; transition: opacity 0.22s ease, transform 0.38s var(--motion-settle); will-change: transform, opacity; }
     .fanout-wrap.open .fanout-tray { opacity: 1; pointer-events: auto; transform: translate3d(0, 0, 0) scale(1); }
 
     /* Disposição horizontal em 3 colunas no desktop dentro do Detail Sheet (Esquerda: Info/Anexos · Centro: Encaminhar/Movimentações · Direita: Fluxo) */
@@ -1091,56 +1094,142 @@
     .note-kind.nota { background: rgba(var(--accent-rgb), 0.10); color: var(--accent-text); }
     .note-kind.bastao { background: var(--amber-soft); color: var(--amber); }
 
-    /* Tab Bar */
+    /* Tab Bar flutuante compactável por scroll (linguagem Estudo Pro) */
     .tab-bar {
-      flex-shrink: 0;
+      position: fixed;
+      left: 50%;
+      bottom: max(12px, env(safe-area-inset-bottom, 0px));
+      transform: translate3d(-50%, 0, 0);
       z-index: 40;
-      background: var(--glass-chrome);
-      backdrop-filter: blur(12px) saturate(140%);
-      -webkit-backdrop-filter: blur(12px) saturate(140%);
-      border-top: 0.5px solid rgba(11, 42, 82, 0.09);
-      padding-top: 6px;
-      padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+      width: min(calc(100vw - 24px), 520px);
+      padding: 6px;
+      border-radius: 26px;
+      background: rgba(255, 255, 255, 0.78);
+      backdrop-filter: blur(18px) saturate(165%);
+      -webkit-backdrop-filter: blur(18px) saturate(165%);
+      border: 1px solid rgba(255, 255, 255, 0.88);
+      box-shadow: 0 12px 32px rgba(10, 35, 70, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      will-change: width, border-radius, padding, transform;
     }
 
-    .tab-bar-inner { max-width: 600px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); }
+    .tabbar-morph {
+      transition: width .55s var(--motion-settle),
+                  border-radius .55s var(--motion-glide),
+                  padding .55s var(--motion-glide),
+                  box-shadow .4s var(--motion-glide);
+    }
+
+    .tabbar-morph.is-compact {
+      width: min(calc(100vw - 48px), 340px);
+      border-radius: 999px;
+      padding: 5px;
+      box-shadow: 0 10px 26px rgba(10, 35, 70, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+
+    .tab-bar-inner {
+      position: relative;
+      max-width: 600px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(var(--count, 4), minmax(0, 1fr));
+      align-items: center;
+      isolation: isolate;
+    }
+
+    /* Indicador deslizante entre abas */
+    .tabbar-morph::before {
+      content: "";
+      position: absolute;
+      z-index: 0;
+      left: 6px;
+      top: 6px;
+      bottom: 6px;
+      width: calc((100% - 12px) / var(--count, 4));
+      border-radius: 20px;
+      background: rgba(var(--accent-rgb), 0.10);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+      pointer-events: none;
+      transform: translate3d(calc(100% * var(--index, 0)), 0, 0);
+      transition: transform .52s var(--motion-settle),
+                  width .55s var(--motion-settle),
+                  left .55s var(--motion-glide),
+                  top .55s var(--motion-glide),
+                  bottom .55s var(--motion-glide),
+                  border-radius .55s var(--motion-glide);
+      will-change: transform, width;
+    }
+
+    .tabbar-morph.is-compact::before {
+      left: 5px;
+      top: 5px;
+      bottom: 5px;
+      width: calc((100% - 10px) / var(--count, 4));
+      border-radius: 999px;
+    }
 
     .tab-btn {
+      position: relative;
+      z-index: 1;
       border: none;
       background: transparent;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 3px;
-      padding: 4px 0;
+      gap: 2px;
+      padding: 6px 4px;
+      min-height: 44px;
+      border-radius: 20px;
       color: var(--text-subtle);
       font-size: 10.5px;
       font-weight: 500;
       cursor: pointer;
+      transition: color 0.24s var(--motion-glide), transform 0.28s var(--motion-settle), padding .55s var(--motion-glide), gap .46s var(--motion-glide);
     }
-
-    .tab-btn { transition: color 0.18s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1); }
-    .tab-btn:active { transform: scale(0.94); }
-    .tab-btn svg { transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
-    .tab-btn.active { color: var(--accent); }
+    .tabbar-morph.is-compact .tab-btn {
+      padding: 5px 4px;
+      gap: 0;
+      min-height: 40px;
+    }
+    .tab-btn:active { transform: scale(0.92); }
+    .tab-btn svg { transition: transform 0.42s var(--motion-settle); }
+    .tab-btn.active { color: var(--accent); font-weight: 600; }
     .tab-btn.active svg { transform: translateY(-1px) scale(1.06); }
+    .tabbar-morph.is-compact .tab-btn.active svg { transform: translateY(0) scale(1.08); }
+
+    .tabbar-morph .dock-label {
+      max-height: 16px;
+      line-height: 16px;
+      overflow: hidden;
+      white-space: nowrap;
+      opacity: 1;
+      transform: translateY(0);
+      transition: max-height .46s var(--motion-glide),
+                  opacity .24s ease,
+                  transform .46s var(--motion-glide);
+    }
+    .tabbar-morph.is-compact .dock-label {
+      opacity: 0;
+      max-height: 0;
+      transform: translateY(5px);
+    }
 
     @keyframes tabEnterRight {
-      from { opacity: 0; transform: translate3d(16px, 0, 0); }
-      to { opacity: 1; transform: translate3d(0, 0, 0); }
+      from { opacity: 0; transform: translate3d(18px, 0, 0) scale(0.992); }
+      to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
     }
     @keyframes tabEnterLeft {
-      from { opacity: 0; transform: translate3d(-16px, 0, 0); }
-      to { opacity: 1; transform: translate3d(0, 0, 0); }
+      from { opacity: 0; transform: translate3d(-18px, 0, 0) scale(0.992); }
+      to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
     }
-    .tab-enter-right { will-change: transform, opacity; animation: tabEnterRight 0.22s cubic-bezier(0.22, 1, 0.36, 1) both; }
-    .tab-enter-left { will-change: transform, opacity; animation: tabEnterLeft 0.22s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .tab-enter-right { will-change: transform, opacity; animation: tabEnterRight 0.36s var(--motion-glide) both; }
+    .tab-enter-left { will-change: transform, opacity; animation: tabEnterLeft 0.36s var(--motion-glide) both; }
     @media (prefers-reduced-motion: reduce) {
       .tab-enter-right, .tab-enter-left { animation: none !important; }
+      .tabbar-morph, .tabbar-morph::before, .tabbar-morph .dock-label, .tab-btn, .tab-btn svg { transition: none !important; }
     }
 
-    /* Bottom Sheets */
+    /* Bottom Sheets (container morphing) */
     .sheet-backdrop {
       position: fixed;
       inset: 0;
@@ -1149,7 +1238,7 @@
       will-change: opacity;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.22s ease;
+      transition: opacity 0.3s var(--motion-glide);
       display: flex;
       align-items: flex-end;
       justify-content: center;
@@ -1172,7 +1261,7 @@
       box-shadow: 0 -10px 34px rgba(11, 31, 58, 0.16);
       transform: translate3d(0, 100%, 0);
       will-change: transform;
-      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform 0.42s var(--ease-spring);
     }
 
     .sheet-backdrop.open .sheet-panel { transform: translate3d(0, 0, 0); }
@@ -1339,7 +1428,7 @@
       background: rgba(255, 255, 255, 0.96);
       border-radius: 8.5px;
       box-shadow: 0 1px 4px rgba(11, 42, 82, 0.10);
-      transition: transform 0.22s var(--ease);
+      transition: transform 0.52s var(--motion-settle);
       pointer-events: none;
     }
 
@@ -1379,10 +1468,10 @@
         border: 1px solid rgba(255, 255, 255, 0.95);
         padding: 16px 18px 18px;
         box-shadow: 0 18px 44px rgba(11, 31, 58, 0.18);
-        transform: translate3d(0, -8px, 0) scale(0.97);
+        transform: translate3d(0, -10px, 0) scale(0.955);
         transform-origin: top right;
         opacity: 0;
-        transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+        transition: transform 0.38s var(--motion-settle), opacity 0.24s var(--motion-glide);
         will-change: transform, opacity;
       }
       #profile-backdrop.open .sheet-panel { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
@@ -1400,9 +1489,9 @@
         border: 1px solid rgba(255, 255, 255, 0.95);
         padding: 18px 20px 20px;
         box-shadow: 0 22px 54px rgba(11, 31, 58, 0.20);
-        transform: translate3d(0, 12px, 0) scale(0.97);
+        transform: translate3d(0, 14px, 0) scale(0.955);
         opacity: 0;
-        transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+        transition: transform 0.4s var(--motion-settle), opacity 0.24s var(--motion-glide);
         will-change: transform, opacity;
       }
       #team-backdrop.open .sheet-panel { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
@@ -1750,23 +1839,23 @@
       </div>
     </section>
 
-    <nav class="tab-bar" aria-label="Navegação principal">
+    <nav id="scont-tabbar" class="tab-bar tabbar-morph" aria-label="Navegação principal" style="--index:0; --count:4;">
       <div class="tab-bar-inner">
         <button type="button" class="tab-btn active" data-tab="overview" onclick="switchTab('overview')">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-          <span>Visão Geral</span>
+          <span class="dock-label">Visão Geral</span>
         </button>
         <button type="button" class="tab-btn" data-tab="movements" onclick="switchTab('movements')">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-          <span>Movimentações</span>
+          <span class="dock-label">Movimentações</span>
         </button>
         <button type="button" class="tab-btn" data-tab="kanban" onclick="switchTab('kanban')">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="14" rx="1"/></svg>
-          <span>Quadro</span>
+          <span class="dock-label">Quadro</span>
         </button>
         <button type="button" class="tab-btn" data-tab="pdf" onclick="switchTab('pdf')">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
-          <span>PAG · PDF</span>
+          <span class="dock-label">PAG · PDF</span>
         </button>
       </div>
     </nav>
@@ -2332,6 +2421,7 @@
         prioridadeMotivo: r.prioridade_motivo || '',
         nome: r.nome_objeto || `Subprocesso ${r.nr_documento}`,
         coluna: col,
+        naMinhaCaixa: [r.na_minha_caixa, r.meu_perfil, r.in_inbox].find(v => typeof v === 'boolean'),
         ugAtual: r.ug_atual || 'BASM',
         setorAtual: r.setor_atual || 'SCONT',
         diasParado: Number(r.dias_uteis_parado ?? 0),
@@ -2981,6 +3071,48 @@
       requestAnimationFrame(() => requestAnimationFrame(apply));
     }
 
+    /* Histerese de scroll e indicador deslizante da tabbar (portado de Estudo Pro) */
+    let _dockLastScroll = 0;
+    let _dockTravel = 0;
+    function updateTabbarIndicator() {
+      const nav = document.getElementById('scont-tabbar');
+      if (!nav) return;
+      const inner = nav.querySelector('.tab-bar-inner');
+      if (!inner) return;
+      const tabs = Array.from(inner.querySelectorAll('.tab-btn'));
+      if (!tabs.length) return;
+      nav.style.setProperty('--count', String(tabs.length));
+      const idx = tabs.findIndex(b => b.dataset.tab === ui.tab);
+      nav.style.setProperty('--index', String(Math.max(0, idx)));
+    }
+    function resetDock() {
+      const nav = document.getElementById('scont-tabbar');
+      const scroller = document.querySelector('#app-content .scroll-view');
+      _dockLastScroll = Math.max(0, scroller ? scroller.scrollTop : 0);
+      _dockTravel = 0;
+      if (nav) nav.classList.remove('is-compact');
+    }
+    document.addEventListener('scroll', (e) => {
+      const nav = document.getElementById('scont-tabbar');
+      const el = e.target;
+      if (!nav || !el || !el.classList || !el.classList.contains('scroll-view') || nav.hidden) return;
+      if (!el.closest('#app-content')) return;
+      const y = Math.max(0, Math.min(el.scrollTop, el.scrollHeight - el.clientHeight));
+      const delta = y - _dockLastScroll;
+      _dockLastScroll = y;
+      if (y <= 8) { _dockTravel = 0; nav.classList.remove('is-compact'); return; }
+      if (!delta) return;
+      _dockTravel = Math.sign(delta) === Math.sign(_dockTravel) ? _dockTravel + delta : delta;
+      if (_dockTravel > 28) { nav.classList.add('is-compact'); _dockTravel = 0; }
+      else if (_dockTravel < -28) { nav.classList.remove('is-compact'); _dockTravel = 0; }
+    }, { passive: true, capture: true });
+    (function observeTabbarMutations() {
+      const inner = document.querySelector('#scont-tabbar .tab-bar-inner');
+      if (!inner || typeof MutationObserver === 'undefined') return;
+      new MutationObserver(() => updateTabbarIndicator()).observe(inner, { childList: true });
+      updateTabbarIndicator();
+    })();
+
     function switchTab(tab, opts = {}) {
       saveCurrentTabScroll();
       ui.tab = tab;
@@ -2998,6 +3130,8 @@
       if (opts.sector !== undefined) ui.kanbanSector = opts.sector;
 
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      updateTabbarIndicator();
+      resetDock();
       renderAll();
       if (tab === 'kanban') {
         requestAnimationFrame(() => {
@@ -4653,7 +4787,7 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=22';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=23';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
@@ -4667,7 +4801,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=22';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=23';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });

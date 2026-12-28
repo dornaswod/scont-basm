@@ -349,6 +349,54 @@
       fiscal: String(saved.fiscal || "").trim() || DEFAULT_PERFIL_MAP.fiscal,
     };
   }
+  // ---------------------------------------------------------------------------
+  // Posse do subprocesso: o SILOMS só libera editar/assinar/anexar/encaminhar
+  // documentos que estão na caixa (perfil) ativa do usuário.
+  // 1) Flag booleana vinda do banco/scanner (na_minha_caixa | meu_perfil | in_inbox)
+  // 2) Fallback: local atual (setor_atual/ug_atual) pertence às caixas da Subseção.
+  // ---------------------------------------------------------------------------
+  function _normBox(s) {
+    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+  }
+  function isSubprocessoNaMinhaCaixa(proc) {
+    if (!proc) return false;
+    const raw = proc.raw || proc._raw || {};
+    for (const k of ["na_minha_caixa", "meu_perfil", "in_inbox"]) {
+      if (typeof proc[k] === "boolean") return proc[k];
+      if (typeof raw[k] === "boolean") return raw[k];
+    }
+    if (typeof proc.naMinhaCaixa === "boolean") return proc.naMinhaCaixa;
+    const ug = _normBox(proc.ugAtual ?? proc.ug_atual);
+    const setor = _normBox(proc.setorAtual ?? proc.setor_atual ?? proc.local_atual ?? proc.perfil_atual);
+    if (!setor) return false;
+    if (ug && !/BASM/.test(ug)) return false;
+    const pm = getPerfilMap();
+    const boxes = [
+      "SUBSECAO DE CONTRATOS", "CELULA DE CONTRATOS", "SSCONT", "CCO", "GESTOR DE CONTRATOS",
+      "SCONT", pm.scont, pm.gestor,
+    ].map(_normBox).filter(Boolean);
+    return boxes.some((b) => setor === b || new RegExp(`(^|[^A-Z0-9])${b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Z0-9]|$)`).test(setor));
+  }
+  function localAtualLabel(proc) {
+    const ug = String(proc?.ugAtual || proc?.ug_atual || "").trim();
+    const setor = String(proc?.setorAtual || proc?.setor_atual || proc?.local_atual || proc?.perfil_atual || "").trim();
+    return [ug, setor].filter(Boolean).join(" · ") || "outra caixa";
+  }
+  function renderReadOnlyNotice(proc, idAttr) {
+    const loc = localAtualLabel(proc);
+    return `
+      <div class="hub-fwd-stack" ${idAttr || ""}>
+        <div class="ck-readonly-card" role="note">
+          <span class="ck-readonly-ico" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          </span>
+          <div class="ck-readonly-txt">
+            <div class="ck-readonly-title">Somente leitura</div>
+            <div class="ck-readonly-msg">Somente leitura — este processo está atualmente em <strong>${esc(loc)}</strong>. No SILOMS, encaminhamento, anexos e assinaturas só ficam disponíveis quando o documento está na sua caixa.</div>
+          </div>
+        </div>
+      </div>`;
+  }
   function savePerfilMap(next) {
     try {
       const cur = getPerfilMap();
@@ -1261,7 +1309,7 @@
       btn.className = "tab-btn cockpit-tab-btn";
       btn.dataset.tab = "cockpit";
       btn.setAttribute("onclick", "switchTab('cockpit')");
-      btn.innerHTML = `<span class="cockpit-tab-dot offline" id="ck-tab-dot"></span><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/></svg><span>Cabine</span>`;
+      btn.innerHTML = `<span class="cockpit-tab-dot offline" id="ck-tab-dot"></span><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/></svg><span class="dock-label">Cabine</span>`;
       inner.appendChild(btn);
     }
     if (host().ui) btn.classList.toggle("active", host().ui.tab === "cockpit");
@@ -3114,6 +3162,7 @@
   function renderHubFwdCard(p, isGestor) {
     const doc = String(p?.doc || p?.doc_id || "");
     if (!doc) return "";
+    if (!isSubprocessoNaMinhaCaixa(p)) return renderReadOnlyNotice(p, `id="hub-fwd-card-${esc(doc)}"`);
     const g = !!isGestor;
     const st = ensureHubState(p, g);
     const routes = getHubFwdRoutes(g);
@@ -3205,6 +3254,7 @@
 
   window.SCONT_FWD = {
     renderCard: renderHubFwdCard,
+    isNaMinhaCaixa: isSubprocessoNaMinhaCaixa,
     select(doc, routeId) {
       const st = hubFwdState[String(doc)];
       if (!st) return;
@@ -3282,6 +3332,7 @@
     quickAutuacao(doc) {
       const st = hubFwdState[String(doc)];
       if (!st) return;
+      if (!isSubprocessoNaMinhaCaixa(st.proc)) return toast("Somente leitura: o processo não está na sua caixa no SILOMS.");
       const pm = getPerfilMap();
       const perfilDestino = (pm.autuacao || "ACI-2 - Autuação no EPAG").trim();
       const despacho = "Encaminho para autuação";
@@ -3312,6 +3363,7 @@
     submit(doc) {
       const st = hubFwdState[String(doc)];
       if (!st) return;
+      if (!isSubprocessoNaMinhaCaixa(st.proc)) return toast("Somente leitura: o processo não está na sua caixa no SILOMS.");
       const r = getHubFwdRoutes(st.isGestor).find((x) => x.id === st.routeId) || getHubFwdRoutes(st.isGestor)[0];
       const perfilDestino = (st.customPerfil || r.perfil || "").trim();
       const labelDestino = st.customPerfil || r.label;
@@ -4354,8 +4406,9 @@
     const docId = String(p?.doc || p?.doc_id || "");
     if (!docId) return "";
     const st = ensureDocsPanelState(p);
+    const readOnly = !isSubprocessoNaMinhaCaixa(p);
     const nes = extractNesFromProcess(p);
-    const uploaderHtml = st.showUploader
+    const uploaderHtml = st.showUploader && !readOnly
       ? window.SCONT_DOC_UPLOADER.mount(`hub-doc-${docId}`, {
           mode: "single",
           docId,
@@ -4378,9 +4431,10 @@
               <button type="button" class="mini-copy-link" ${st.loadingList ? "disabled" : ""} onclick="window.SCONT_DOCS_PANEL.refreshList('${esc(docId)}')" title="Sincronizar lista de documentos do SILOMS">
                 ${st.loadingList ? "Lendo…" : "Atualizar"}
               </button>` : ""}
+            ${readOnly ? "" : `
             <button type="button" class="mini-copy-link" onclick="window.SCONT_DOCS_PANEL.toggleUploader('${esc(docId)}')">
               ${st.showUploader ? "Ocultar upload" : "+ Anexar PDF"}
-            </button>
+            </button>`}
           </div>
         </div>
 
@@ -4396,7 +4450,7 @@
             ${st.docs.map((d, i) => {
               const dlKey = `${d.seq}:${d.nuxeo_id || d.documento}`;
               const isDl = st.downloadingKey === dlKey;
-              const canDrag = cs.authorized && st.docs.length > 1;
+              const canDrag = !readOnly && cs.authorized && st.docs.length > 1;
               return `
                 <div class="hub-doc-row ${canDrag ? "draggable" : ""}"
                      ${canDrag ? `draggable="true"
@@ -4421,14 +4475,14 @@
                       <button type="button" class="hub-doc-icon-btn mob-only" ${i === 0 ? "disabled" : ""} title="Mover para cima" aria-label="Mover para cima" onclick="window.SCONT_DOCS_PANEL.moveDoc('${esc(docId)}', ${i}, -1)">↑</button>
                       <button type="button" class="hub-doc-icon-btn mob-only" ${i === st.docs.length - 1 ? "disabled" : ""} title="Mover para baixo" aria-label="Mover para baixo" onclick="window.SCONT_DOCS_PANEL.moveDoc('${esc(docId)}', ${i}, 1)">↓</button>
                     ` : ""}
-                    ${cs.authorized ? `
+                    ${cs.authorized && !readOnly ? `
                       <button type="button" class="hub-doc-icon-btn del" title="Excluir documento no SILOMS" aria-label="Excluir documento" onclick="window.SCONT_DOCS_PANEL.deleteDoc('${esc(docId)}', ${i})">×</button>
                     ` : ""}
                   </div>
                 </div>`;
             }).join("")}
           </div>
-          ${st.orderDirty ? `
+          ${st.orderDirty && !readOnly ? `
             <div class="hub-docs-order-bar">
               <span>Ordem alterada — pronta para aplicar no SILOMS.</span>
               <div style="display:flex;gap:6px;">
@@ -4440,11 +4494,11 @@
           <div style="font-size:12px;color:var(--text-meta);line-height:1.42;">
             ${st.loadingList
               ? "Carregando os documentos deste processo no SILOMS (ficará salvo para abertura instantânea)…"
-              : "Ainda não há documentos listados para este processo. Clique em Atualizar para buscar no SILOMS ou anexe um PDF."}
+              : `Ainda não há documentos listados para este processo. Clique em Atualizar para buscar no SILOMS${readOnly ? "" : " ou anexe um PDF"}.`}
           </div>
         `}
 
-        ${st.showUploader ? `<div style="margin-top:4px;">${uploaderHtml}</div>` : ""}
+        ${st.showUploader && !readOnly ? `<div style="margin-top:4px;">${uploaderHtml}</div>` : ""}
       </div>
     `;
   }
@@ -4454,6 +4508,7 @@
     toggleUploader(docId) {
       const st = docsPanelState[String(docId)];
       if (!st) return;
+      if (st.proc && !isSubprocessoNaMinhaCaixa(st.proc)) return toast("Somente leitura: o processo não está na sua caixa no SILOMS.");
       st.showUploader = !st.showUploader;
       rerenderDocsPanel(docId);
     },
@@ -4575,6 +4630,7 @@
     moveDoc(docId, idx, delta) {
       const st = docsPanelState[String(docId)];
       if (!st) return;
+      if (st.proc && !isSubprocessoNaMinhaCaixa(st.proc)) return toast("Somente leitura: o processo não está na sua caixa no SILOMS.");
       const next = idx + delta;
       if (next < 0 || next >= st.docs.length) return;
       const tmp = st.docs[idx];
@@ -4594,6 +4650,7 @@
     async saveOrder(docId) {
       const st = docsPanelState[String(docId)];
       if (!st || !cs.authorized) return;
+      if (st.proc && !isSubprocessoNaMinhaCaixa(st.proc)) return toast("Somente leitura: o processo não está na sua caixa no SILOMS.");
       const order = st.docs.map((d) => d.documento || d.seq);
       await enqueueJob(
         "siloms",
@@ -4609,6 +4666,7 @@
     async deleteDoc(docId, idx) {
       const st = docsPanelState[String(docId)];
       if (!st || !cs.authorized) return;
+      if (st.proc && !isSubprocessoNaMinhaCaixa(st.proc)) return toast("Somente leitura: o processo não está na sua caixa no SILOMS.");
       const d = st.docs[idx];
       if (!d) return;
       const ok = window.confirm(

@@ -31,7 +31,9 @@
     cttFilter: "all", // all | v90 | rsc | pend | sem_meta
     personQuery: "",
     selectedPerson: "",
-    empFilter: "pendentes", // pendentes | solicitacoes | anul_ref | subprocessos | todos
+    empYear: "", // "" (auto: exercício mais recente) | "2026" | "2027" | "Sem exercício" | "all"
+    empYearManual: false,
+    empFilter: "todos", // todos | empenho | solicitacao | anulacao_reforco | pendente_assinatura | subprocessos
     liqStage: "andamento", // andamento | 1..7 | pagas | cpr | todas
     lotMode: "contratos", // contratos | todos | omitidos
     dilFilter: "radar", // radar | pendentes | historico
@@ -44,6 +46,7 @@
     showFlowConfig: false,
     contratos: [],
     empenhos: [],
+    fornecedoresByCode: new Map(),
     liquidacao: [],
     lotacao: [],
     diligencias: [],
@@ -133,7 +136,7 @@
       btn.setAttribute("onclick", "switchTab('siloms_hub')");
       btn.innerHTML = `
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h8"/><path d="M8 17h5"/><path d="M8 9h2"/></svg>
-        <span>Contratos</span>`;
+        <span class="dock-label">Contratos</span>`;
       const cockpitBtn = inner.querySelector('.tab-btn[data-tab="cockpit"]');
       if (cockpitBtn) inner.insertBefore(btn, cockpitBtn);
       else inner.appendChild(btn);
@@ -157,6 +160,7 @@
       if (!eRes.error && Array.isArray(eRes.data)) hs.empenhos = eRes.data;
       if (!lRes.error && Array.isArray(lRes.data)) hs.liquidacao = lRes.data;
       if (!ilRes.error && Array.isArray(ilRes.data)) hs.lotacao = ilRes.data;
+      await loadFornecedoresForHub();
       if (!sRes.error && Array.isArray(sRes.data)) {
         sRes.data.forEach((row) => {
           if (row.chave === "assinaturas_pendentes") hs.assinaturas = row.dados || hs.assinaturas;
@@ -188,6 +192,7 @@
     hs.channel = sb().channel("siloms-hub-live")
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_contratos" }, () => loadAll(true))
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_empenhos" }, () => loadAll(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_fornecedores" }, () => loadAll(true))
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_liquidacao" }, () => loadAll(true))
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_lotacao" }, () => loadAll(true))
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_hub_snapshots" }, () => loadAll(true))
@@ -1097,21 +1102,383 @@
   }
 
   // ---- 3. ABA EMPENHOS ----
+  const NO_EXERCISE_LABEL = "Sem exercício";
+
+  function normSilomsCode(val) {
+    return String(val ?? "").trim().toUpperCase();
+  }
+
+  function isLikelySilomsCode(val, knownCode = "") {
+    const s = normSilomsCode(val);
+    if (!s) return false;
+    if (knownCode && s === normSilomsCode(knownCode)) return true;
+    if (/^[A-Z0-9]{3,7}\$$/.test(s)) return true;
+    if (/^\d+#?$/.test(s)) return true;
+    if (/^\d{2}[A-Z0-9]{3}$/.test(s)) return true;
+    return false;
+  }
+
+  function extractEmpSilomsCode(e) {
+    if (!e) return "";
+    const candidates = [
+      e.raw?.CODEMP,
+      e.raw?.CD_CFF,
+      e.raw?.["g CD_CFF"],
+      e.codigo_siloms,
+      e.cd_cff,
+    ];
+    for (const cand of candidates) {
+      const c = normSilomsCode(cand);
+      if (c) return c;
+    }
+    const rawForn = String(e.fornecedor || "").trim();
+    if (rawForn.includes("|")) {
+      const left = normSilomsCode(rawForn.split("|")[0]);
+      if (isLikelySilomsCode(left)) return left;
+    }
+    if (isLikelySilomsCode(rawForn)) return normSilomsCode(rawForn);
+    return "";
+  }
+
+  function cleanFornecedorName(val, code = "") {
+    let s = String(val || "").trim();
+    if (!s) return "";
+    if (s.includes("|")) {
+      const idx = s.indexOf("|");
+      const left = normSilomsCode(s.slice(0, idx));
+      const right = s.slice(idx + 1).trim();
+      if (right && isLikelySilomsCode(left, code)) s = right;
+    }
+    if (isLikelySilomsCode(s, code)) return "";
+    if (norm(s) === "fornecedor nao informado") return "";
+    return s;
+  }
+
+  function formatCpfCnpj(val) {
+    const d = String(val || "").replace(/\D/g, "");
+    if (d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+    if (d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
+    return "";
+  }
+
+  function extractRawCnpjCpf(obj) {
+    if (!obj) return "";
+    const r = obj.raw || {};
+    const cand = obj.cnpj_cpf || r.cnpj_cpf || r.CNPJ_CPF || r.NR_CNPJ || r.CNPJ || r.CPF_CNPJ || r.CPF || "";
+    const digits = String(cand || "").replace(/\D/g, "");
+    return (digits.length === 11 || digits.length === 14) ? digits : "";
+  }
+
+  async function loadFornecedoresForHub() {
+    if (!sb()) return;
+    const codeSet = new Set();
+    const addCode = (v) => {
+      const c = normSilomsCode(v);
+      if (c) codeSet.add(c);
+    };
+    hs.empenhos.forEach((e) => {
+      addCode(extractEmpSilomsCode(e));
+      addCode(e.raw?.CODEMP);
+      addCode(e.raw?.CD_CFF);
+      addCode(e.raw?.["g CD_CFF"]);
+    });
+    hs.contratos.forEach((c) => {
+      addCode(c.raw?.CD_CFF);
+      addCode(c.raw?.CODEMP);
+    });
+    hs.liquidacao.forEach((l) => {
+      addCode(l.raw?.["g CD_CFF"]);
+      addCode(l.raw?.CD_CFF);
+      addCode(l.raw?.CODEMP);
+    });
+
+    const codes = [...codeSet];
+    const map = new Map();
+    if (!codes.length) {
+      hs.fornecedoresByCode = map;
+      return;
+    }
+
+    const CHUNK = 150;
+    const tasks = [];
+    for (let i = 0; i < codes.length; i += CHUNK) {
+      const slice = codes.slice(i, i + CHUNK);
+      tasks.push(
+        sb().from("siloms_fornecedores")
+          .select("codigo_siloms, cd_cff, razao_social, cnpj_cpf, tipo_pessoa, situacao")
+          .in("codigo_siloms", slice)
+      );
+      tasks.push(
+        sb().from("siloms_fornecedores")
+          .select("codigo_siloms, cd_cff, razao_social, cnpj_cpf, tipo_pessoa, situacao")
+          .in("cd_cff", slice)
+      );
+    }
+
+    try {
+      const results = await Promise.all(tasks);
+      results.forEach((res) => {
+        if (res && !res.error && Array.isArray(res.data)) {
+          res.data.forEach((row) => {
+            const c1 = normSilomsCode(row.codigo_siloms);
+            const c2 = normSilomsCode(row.cd_cff);
+            if (c1) map.set(c1, row);
+            if (c2 && !map.has(c2)) map.set(c2, row);
+          });
+        }
+      });
+      hs.fornecedoresByCode = map;
+    } catch (err) {
+      console.warn("hub-siloms loadFornecedoresForHub:", err);
+    }
+  }
+
+  function buildEmpenhoFornecedorIndex(empenhosList = hs.empenhos, contratosList = hs.contratos, liquidacaoList = hs.liquidacao) {
+    const byCode = new Map();
+    const byContrato = new Map();
+    const byPag = new Map();
+    const byNe = new Map();
+
+    const putBetter = (map, key, nome, cnpjDigits) => {
+      if (!key || !nome) return;
+      const prev = map.get(key);
+      if (!prev) {
+        map.set(key, { nome, cnpjDigits: cnpjDigits || "" });
+        return;
+      }
+      const nextNome = nome.length > prev.nome.length ? nome : prev.nome;
+      const nextCnpj = prev.cnpjDigits || cnpjDigits || "";
+      map.set(key, { nome: nextNome, cnpjDigits: nextCnpj });
+    };
+
+    const crossTypes = new Set(["solicitacao", "anulacao_reforco", "pendente_assinatura"]);
+    (empenhosList || []).forEach((e) => {
+      if (!crossTypes.has(e.tipo_registro)) return;
+      const code = extractEmpSilomsCode(e);
+      const nome = cleanFornecedorName(e.fornecedor, code);
+      if (!nome) return;
+      const cnpj = extractRawCnpjCpf(e);
+      if (code) putBetter(byCode, code, nome, cnpj);
+      const neKey = normSilomsCode(e.ne);
+      if (neKey) putBetter(byNe, neKey, nome, cnpj);
+      const pagKey = String(e.pag || "").trim();
+      if (pagKey) putBetter(byPag, pagKey, nome, cnpj);
+    });
+
+    (contratosList || []).forEach((c) => {
+      const code = normSilomsCode(c.raw?.CD_CFF || c.raw?.CODEMP);
+      const nome = cleanFornecedorName(getEmpresaDisplay(c), code);
+      if (!nome) return;
+      const cnpj = extractRawCnpjCpf(c);
+      if (code) putBetter(byCode, code, nome, cnpj);
+      const cttKey = normSilomsCode(c.numero_contrato);
+      if (cttKey) putBetter(byContrato, cttKey, nome, cnpj);
+      const pagKey = String(c.pag || "").trim();
+      if (pagKey) putBetter(byPag, pagKey, nome, cnpj);
+    });
+
+    (liquidacaoList || []).forEach((l) => {
+      const code = normSilomsCode(l.raw?.["g CD_CFF"] || l.raw?.CD_CFF || l.raw?.CODEMP);
+      const nome = cleanFornecedorName(l.fornecedor, code);
+      if (!nome) return;
+      const cnpj = extractRawCnpjCpf(l);
+      if (code) putBetter(byCode, code, nome, cnpj);
+      const neKey = normSilomsCode(l.ne);
+      if (neKey) putBetter(byNe, neKey, nome, cnpj);
+      const pagKey = String(l.pag || "").trim();
+      if (pagKey) putBetter(byPag, pagKey, nome, cnpj);
+    });
+
+    return { byCode, byContrato, byPag, byNe };
+  }
+
+  function resolveEmpenhoFornecedor(e, fallbackIdx, masterMap = hs.fornecedoresByCode) {
+    const code = extractEmpSilomsCode(e);
+
+    // 1. Tabela mestre siloms_fornecedores
+    if (code && masterMap && masterMap.has(code)) {
+      const m = masterMap.get(code);
+      const nomeMaster = cleanFornecedorName(m.razao_social, code);
+      const cnpjDigits = String(m.cnpj_cpf || "").replace(/\D/g, "");
+      if (nomeMaster) {
+        return {
+          nome: nomeMaster,
+          cnpjCpf: formatCpfCnpj(cnpjDigits),
+          cnpjDigits,
+          code,
+          source: "master",
+          resolved: true,
+        };
+      }
+    }
+
+    // 2. Fallback: cruzamento contra solicitacao, anulacao_reforco, pendente_assinatura, contratos e liquidacao (+ nome proprio valido)
+    const idx = fallbackIdx || buildEmpenhoFornecedorIndex();
+    const ownNome = cleanFornecedorName(e?.fornecedor, code);
+    const ownCnpj = extractRawCnpjCpf(e);
+    const hit = (code && idx.byCode.get(code))
+      || (e?.contrato && idx.byContrato.get(normSilomsCode(e.contrato)))
+      || (e?.ne && idx.byNe.get(normSilomsCode(e.ne)))
+      || (e?.pag && idx.byPag.get(String(e.pag).trim()))
+      || null;
+
+    if (hit || ownNome) {
+      const nome = hit && (!ownNome || hit.nome.length >= ownNome.length) ? hit.nome : ownNome;
+      const cnpjDigits = (hit && hit.cnpjDigits) || ownCnpj || "";
+      if (nome) {
+        return {
+          nome,
+          cnpjCpf: formatCpfCnpj(cnpjDigits),
+          cnpjDigits,
+          code,
+          source: hit ? "cross" : "record",
+          resolved: true,
+        };
+      }
+    }
+
+    // 3. Ultimo fallback
+    return {
+      nome: "Fornecedor não informado",
+      cnpjCpf: "",
+      cnpjDigits: "",
+      code,
+      source: "unknown",
+      resolved: false,
+    };
+  }
+
+  function extractEmpenhoExercicio(e) {
+    if (!e) return NO_EXERCISE_LABEL;
+    const dt = String(e.data_emissao || e.raw?.Data || e.raw?.["Dt Solicitação"] || e.raw?.["Dt Identificador"] || "").trim();
+    const mDate = dt.match(/(?:^|\D)((?:19|20)\d{2})(?:\D|$)/);
+    if (mDate) return mDate[1];
+
+    const id = String(e.identificador || "").trim().toUpperCase();
+    const mId = id.match(/^(\d{2})[ESM]\d+/);
+    if (mId) return `20${mId[1]}`;
+
+    const ne = String(e.ne || "").trim().toUpperCase();
+    const mNe = ne.match(/^(\d{4})NE\d+/);
+    if (mNe) return mNe[1];
+
+    return NO_EXERCISE_LABEL;
+  }
+
+  function getEmpenhosExercicios(list = hs.empenhos) {
+    const set = new Set();
+    (list || []).forEach((e) => set.add(extractEmpenhoExercicio(e)));
+    const arr = [...set];
+    const numeric = arr.filter((y) => /^\d{4}$/.test(y)).sort((a, b) => Number(b) - Number(a));
+    const others = arr.filter((y) => !/^\d{4}$/.test(y));
+    return [...numeric, ...others];
+  }
+
+  function getActiveEmpenhoExercicio(list = hs.empenhos, manual = hs.empYearManual, selected = hs.empYear) {
+    const years = getEmpenhosExercicios(list);
+    const numeric = years.filter((y) => /^\d{4}$/.test(y));
+    const latest = numeric[0] || years[0] || "all";
+    if (!manual || !selected) return latest;
+    if (selected === "all" || years.includes(selected)) return selected;
+    return latest;
+  }
+
+  function extractIdPrefixes(list) {
+    const set = new Set();
+    (list || []).forEach((e) => {
+      const m = String(e.identificador || "").trim().toUpperCase().match(/^(\d{2}[A-Z])/);
+      if (m) set.add(m[1]);
+    });
+    return [...set].sort((a, b) => b.localeCompare(a));
+  }
+
+  function buildEmpenhoComposition(yearPool, activeYear) {
+    const ativos = yearPool.filter((e) => e.tipo_registro === "empenho");
+    const sols = yearPool.filter((e) => e.tipo_registro === "solicitacao");
+    const anuls = yearPool.filter((e) => e.tipo_registro === "anulacao_reforco");
+    const pendAss = yearPool.filter((e) => e.tipo_registro === "pendente_assinatura");
+
+    const solPrefixes = extractIdPrefixes(sols);
+    const anulPrefixes = extractIdPrefixes(anuls);
+
+    const segments = [];
+    if (ativos.length) {
+      segments.push(`${ativos.length} ${ativos.length === 1 ? "NE emitida" : "NEs emitidas"}`);
+    }
+    if (sols.length) {
+      const pfx = solPrefixes.length ? ` (${solPrefixes.join(", ")})` : "";
+      segments.push(`${sols.length} ${sols.length === 1 ? "solicitação" : "solicitações"}${pfx}`);
+    }
+    if (anuls.length) {
+      const pfx = anulPrefixes.length ? ` (${anulPrefixes.join(", ")})` : "";
+      segments.push(`${anuls.length} ${anuls.length === 1 ? "anulação/reforço" : "anulações/reforços"}${pfx}`);
+    }
+    if (pendAss.length) {
+      segments.push(`${pendAss.length} ${pendAss.length === 1 ? "pendente de assinatura" : "pendentes de assinatura"}`);
+    }
+
+    const title = activeYear === "all"
+      ? "Todos os exercícios"
+      : activeYear === NO_EXERCISE_LABEL
+        ? NO_EXERCISE_LABEL
+        : `Exercício ${activeYear}`;
+
+    return {
+      title,
+      total: yearPool.length,
+      ativos,
+      sols,
+      anuls,
+      pendAss,
+      solPrefixes,
+      anulPrefixes,
+      segments,
+    };
+  }
+
   function renderEmpenhosTab() {
     const q = norm(hs.q);
-    const pendAss = hs.empenhos.filter((e) => e.tipo_registro === "pendente_assinatura");
-    const sols = hs.empenhos.filter((e) => e.tipo_registro === "solicitacao");
-    const anuls = hs.empenhos.filter((e) => e.tipo_registro === "anulacao_reforco");
-    const ativos = hs.empenhos.filter((e) => e.tipo_registro === "empenho");
+    const qDigits = String(hs.q || "").replace(/\D/g, "");
+    const years = getEmpenhosExercicios(hs.empenhos);
+    const activeYear = getActiveEmpenhoExercicio(hs.empenhos, hs.empYearManual, hs.empYear);
+    const yearCounts = new Map();
+    hs.empenhos.forEach((e) => {
+      const y = extractEmpenhoExercicio(e);
+      yearCounts.set(y, (yearCounts.get(y) || 0) + 1);
+    });
+
+    const yearPool = activeYear === "all"
+      ? hs.empenhos
+      : hs.empenhos.filter((e) => extractEmpenhoExercicio(e) === activeYear);
+
+    const comp = buildEmpenhoComposition(yearPool, activeYear);
     const subprocs = getSubprocessosEmpenhoFluxo();
 
-    const pool = hs.empFilter === "pendentes" ? pendAss
-      : hs.empFilter === "solicitacoes" ? sols
-        : hs.empFilter === "anul_ref" ? anuls
-          : hs.empFilter === "todos" ? ativos : [];
+    const pool = hs.empFilter === "todos" ? yearPool
+      : hs.empFilter === "empenho" ? comp.ativos
+        : hs.empFilter === "solicitacao" ? comp.sols
+          : hs.empFilter === "anulacao_reforco" ? comp.anuls
+            : hs.empFilter === "pendente_assinatura" ? comp.pendAss
+              : [];
 
-    const filtered = pool.filter((e) => !q || norm(`${e.ne} ${e.identificador} ${e.contrato} ${e.pag} ${e.fornecedor} ${e.indicador_lotacao} ${e.falta_assinar}`).includes(q));
+    const fallbackIdx = buildEmpenhoFornecedorIndex();
+    const enriched = pool.map((e) => ({ e, forn: resolveEmpenhoFornecedor(e, fallbackIdx) }));
+
+    const filtered = enriched.filter(({ e, forn }) => {
+      if (!q) return true;
+      const hay = norm(`${e.ne} ${e.identificador} ${e.contrato} ${e.pag} ${e.fornecedor} ${forn.nome} ${forn.cnpjCpf} ${forn.code} ${e.indicador_lotacao} ${e.falta_assinar}`);
+      if (hay.includes(q)) return true;
+      if (qDigits.length >= 3 && forn.cnpjDigits && forn.cnpjDigits.includes(qDigits)) return true;
+      return false;
+    });
     const filteredSubs = subprocs.filter((p) => !q || norm(`${p.doc} ${p.pag} ${p.nome} ${p.setorAtual} ${p.fluxo}`).includes(q));
+
+    const tipoLabel = (tr) => ({
+      empenho: "NE emitida",
+      solicitacao: "Solicitação",
+      anulacao_reforco: "Anulação/Reforço",
+      pendente_assinatura: "Pendente assinatura",
+    }[tr] || "");
 
     return `
       <div class="glass-card sh-cycle-banner">
@@ -1131,14 +1498,41 @@
           </div>
         </div>` : ""}
 
+      <div class="glass-card sh-emp-comp-banner" data-active-year="${esc(activeYear)}">
+        <div class="sh-emp-comp-head">
+          <strong>${esc(comp.title)}</strong>
+          <span class="sh-pill info tabular">${comp.total} ${comp.total === 1 ? "registro" : "registros"}</span>
+        </div>
+        <div class="sh-emp-comp-segs">
+          ${comp.segments.length
+            ? comp.segments.map((seg) => `<span class="sh-emp-comp-seg">${esc(seg)}</span>`).join(`<span class="sh-emp-comp-dot" aria-hidden="true">·</span>`)
+            : `<span class="sh-muted-line">Nenhum registro neste exercício.</span>`}
+        </div>
+      </div>
+
       <div class="sh-toolbar">
-        <input type="search" class="ck-input sh-search" placeholder="Buscar NE, solicitação, PAG, contrato, fornecedor ou IL..." value="${esc(hs.q)}" oninput="window.SCONT_SILOMS_HUB.setQuery(this.value)" />
-        <div class="sh-chips">
-          <button type="button" class="filter-chip ${hs.empFilter === "pendentes" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('pendentes')">Pendentes Assinatura (${pendAss.length})</button>
-          <button type="button" class="filter-chip ${hs.empFilter === "solicitacoes" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('solicitacoes')">Solicitações (${sols.length})</button>
-          <button type="button" class="filter-chip ${hs.empFilter === "anul_ref" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('anul_ref')">Anulação/Reforço (${anuls.length})</button>
-          <button type="button" class="filter-chip ${hs.empFilter === "subprocessos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('subprocessos')">Subprocessos no Fluxo (${subprocs.length})</button>
-          <button type="button" class="filter-chip ${hs.empFilter === "todos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('todos')">Empenhos (${ativos.length})</button>
+        <input type="search" class="ck-input sh-search" placeholder="Buscar NE, solicitação, razão social, CNPJ/CPF, código SILOMS, PAG, contrato ou IL..." value="${esc(hs.q)}" oninput="window.SCONT_SILOMS_HUB.setQuery(this.value)" />
+
+        <div class="sh-filter-row" role="group" aria-label="Filtro por exercício">
+          <span class="sh-filter-lbl">Exercício</span>
+          <div class="sh-chips">
+            ${years.map((y) => `
+              <button type="button" class="filter-chip ${activeYear === y ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpYear('${esc(y)}')">${esc(y)} (${yearCounts.get(y) || 0})</button>
+            `).join("")}
+            <button type="button" class="filter-chip ${activeYear === "all" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpYear('all')">Todos os exercícios (${hs.empenhos.length})</button>
+          </div>
+        </div>
+
+        <div class="sh-filter-row" role="group" aria-label="Filtro por tipo de registro">
+          <span class="sh-filter-lbl">Tipo</span>
+          <div class="sh-chips">
+            <button type="button" class="filter-chip ${hs.empFilter === "todos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('todos')">Todos (${comp.total})</button>
+            <button type="button" class="filter-chip ${hs.empFilter === "empenho" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('empenho')">NEs emitidas (${comp.ativos.length})</button>
+            <button type="button" class="filter-chip ${hs.empFilter === "solicitacao" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('solicitacao')">Solicitações (${comp.sols.length})</button>
+            <button type="button" class="filter-chip ${hs.empFilter === "anulacao_reforco" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('anulacao_reforco')">Anulações/Reforços (${comp.anuls.length})</button>
+            <button type="button" class="filter-chip ${hs.empFilter === "pendente_assinatura" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('pendente_assinatura')">Pendentes de assinatura (${comp.pendAss.length})</button>
+            <button type="button" class="filter-chip ${hs.empFilter === "subprocessos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('subprocessos')">Subprocessos no Fluxo (${subprocs.length})</button>
+          </div>
         </div>
       </div>
 
@@ -1155,21 +1549,26 @@
         </div>
       ` : `
         <div class="sh-list">
-          ${!filtered.length ? `<div class="glass-card sh-empty">Nenhum registro neste filtro.</div>` : filtered.slice(0, 120).map((e) => `
-            <article class="glass-card sh-row-card">
+          ${!filtered.length ? `<div class="glass-card sh-empty">Nenhum registro neste filtro.</div>` : filtered.slice(0, 250).map(({ e, forn }) => `
+            <article class="glass-card sh-row-card sh-emp-card">
               <div class="sh-ctt-top">
                 <strong class="tabular">${esc(e.ne || e.identificador)}</strong>
                 ${e.identificador && e.ne ? `<span class="sh-pill tabular">${esc(e.identificador)}</span>` : ""}
+                ${hs.empFilter === "todos" && tipoLabel(e.tipo_registro) ? `<span class="sh-pill">${esc(tipoLabel(e.tipo_registro))}</span>` : ""}
                 ${e.especie ? `<span class="sh-pill">${esc(e.especie)}</span>` : ""}
                 ${e.contrato ? `<span class="sh-pill info clickable" onclick="window.SCONT_SILOMS_HUB.openContrato('${esc(e.contrato)}')">Ctt ${esc(e.contrato)}</span>` : ""}
                 ${e.falta_assinar ? `<span class="sh-pill err">Falta assinar: ${esc(e.falta_assinar)}</span>` : ""}
-                <span class="sh-fin-val tabular" style="margin-left:auto;">${esc(fmtBRL(e.valor_atual || e.valor_original))}</span>
+                <span class="sh-fin-val tabular sh-emp-val">${esc(fmtBRL(e.valor_atual || e.valor_original))}</span>
+              </div>
+              <div class="sh-emp-forn-line">
+                <span class="sh-emp-forn-name${forn.resolved ? "" : " muted"}">${esc(forn.nome)}</span>
+                ${forn.cnpjCpf ? `<span class="sh-emp-doc tabular">${esc(forn.cnpjCpf)}</span>` : ""}
+                ${forn.code ? `<span class="sh-emp-code tabular">Cód. SILOMS ${esc(forn.code)}</span>` : ""}
               </div>
               <div class="sh-ctt-meta">
-                ${esc(e.fornecedor || "—")}
-                ${e.pag ? ` · PAG ${esc(e.pag)}` : ""}
-                ${e.indicador_lotacao ? ` · IL ${esc(e.indicador_lotacao)}` : ""}
-                ${e.data_emissao ? ` · ${esc(e.data_emissao)}` : ""}
+                ${e.pag ? `PAG ${esc(e.pag)}` : ""}
+                ${e.indicador_lotacao ? `${e.pag ? " · " : ""}IL ${esc(e.indicador_lotacao)}` : ""}
+                ${e.data_emissao ? `${(e.pag || e.indicador_lotacao) ? " · " : ""}${esc(e.data_emissao)}` : ""}
                 ${e.tipo_registro === "empenho" ? ` · A liquidar: <strong>${esc(fmtBRL(e.valor_a_liquidar))}</strong>` : ""}
               </div>
             </article>`).join("")}
@@ -1504,7 +1903,26 @@
       hs.selectedPerson = "";
       rerender();
     },
+    setEmpYear(y) { hs.empYear = y; hs.empYearManual = true; rerender(); },
     setEmpFilter(f) { hs.empFilter = f; rerender(); },
+    _empenhosHelpers: {
+      normSilomsCode,
+      extractEmpSilomsCode,
+      formatCpfCnpj,
+      extractEmpenhoExercicio,
+      getEmpenhosExercicios,
+      getActiveEmpenhoExercicio,
+      buildEmpenhoComposition,
+      buildEmpenhoFornecedorIndex,
+      resolveEmpenhoFornecedor,
+      setStateForTest(patch) {
+        if (patch && typeof patch === "object") {
+          Object.assign(hs, patch);
+          rerender();
+        }
+      },
+      renderEmpenhosTab,
+    },
     setLiqStage(s) { hs.liqStage = s; rerender(); },
     setLotMode(m) { hs.lotMode = m; rerender(); },
     setDilFilter(f) { hs.dilFilter = f; rerender(); },
