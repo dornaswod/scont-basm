@@ -1214,6 +1214,10 @@
             </div>` : `<div class="sh-muted-line">Nenhum subprocesso aberto no quadro vinculado a este PAG ou contrato.</div>`}
         </div>
 
+        ${window.SCONT_SIGADAER_HUB && typeof window.SCONT_SIGADAER_HUB.renderContractSectionHTML === "function"
+          ? window.SCONT_SIGADAER_HUB.renderContractSectionHTML(c.numero_contrato, c.pag)
+          : ""}
+
         <div class="sh-detail-box mo-detail-stagger">
           <div class="sh-box-head">
             <span>Empenhos (${lk.empsAtivos.length}) · Em tramitação / Anulação-Reforço (${lk.empsTram.length})</span>
@@ -2310,6 +2314,7 @@
       };
     },
     reload() { loadAll(true); },
+    rerender,
     sync(mods) { triggerSync(mods); },
     setSubtab(t) { hs.subtab = t; hs.q = ""; rerender(); },
     setQuery(v, searchId, immediate = false) {
