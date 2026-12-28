@@ -2392,6 +2392,7 @@
     let root = c.querySelector("#ck-root");
     if (!root) {
       cs.slotCache = { topbar: "", banner: "", toolbar: "", bg: "", body: "" };
+      if (window.SCONT_MOTION) window.SCONT_MOTION.revertScope("cockpit-body");
       c.innerHTML = `<div class="scroll-view"><div class="view-inner">${render()}</div></div>`;
       afterRender();
       return;
@@ -2440,8 +2441,15 @@
 
     const bodyEl = root.querySelector("#ck-slot-body");
     if (bodyEl && parts.body !== cs.slotCache.body) {
+      if (window.SCONT_MOTION) window.SCONT_MOTION.revertScope("cockpit-body");
       cs.slotCache.body = parts.body;
       bodyEl.innerHTML = parts.body;
+      if (window.SCONT_MOTION) {
+        window.SCONT_MOTION.initScrollCards(bodyEl, {
+          scope: "cockpit-body",
+          selector: ".ck-mail-row, .ck-wait",
+        });
+      }
     }
 
     syncMissionTimer();
@@ -2940,6 +2948,13 @@
     if (!root) return;
     bindScopeSelect(root);
     syncMissionTimer();
+    const bodyEl = root.querySelector("#ck-slot-body");
+    if (bodyEl && window.SCONT_MOTION) {
+      window.SCONT_MOTION.initScrollCards(bodyEl, {
+        scope: "cockpit-body",
+        selector: ".ck-mail-row, .ck-wait",
+      });
+    }
 
     root.onclick = (e) => {
       const cn = e.target.closest("[data-ck-cancel]");
@@ -5471,8 +5486,11 @@
     toggleExpand(docKey) {
       flowExpandState[docKey] = !flowExpandState[docKey];
       const acc = document.getElementById(`hub-flow-acc-${docKey}`);
-      if (acc) {
+      if (!acc) return;
+      const mutate = () => {
         acc.classList.toggle("open", flowExpandState[docKey]);
+        const btn = acc.querySelector(".hub-flow-toggle-btn");
+        if (btn) btn.setAttribute("aria-expanded", flowExpandState[docKey] ? "true" : "false");
         const lbl = acc.querySelector(".hub-flow-toggle-btn span:first-child");
         if (lbl) {
           const totalHidden = acc.querySelectorAll(".hub-flow-collapse .hub-flow-row").length;
@@ -5480,6 +5498,13 @@
             ? "Recolher fluxo completo"
             : `Ver fluxo completo (+${totalHidden} etapa${totalHidden === 1 ? "" : "s"})`;
         }
+      };
+      if (window.SCONT_MOTION && typeof window.SCONT_MOTION.flipContainer === "function") {
+        window.SCONT_MOTION.flipContainer(acc, mutate, {
+          staggerSelector: flowExpandState[docKey] ? ".hub-flow-collapse .hub-flow-row" : null,
+        });
+      } else {
+        mutate();
       }
     },
   };

@@ -12,6 +12,10 @@
   <title>Subseção de Contratos</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
+  <script defer src="motion.js?v=44"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -70,8 +74,8 @@
       width: 100%;
       max-width: 100%;
       height: 100%;
-      overflow: hidden;
-      overflow-x: hidden;
+      overflow-y: hidden;
+      overflow-x: clip;
       overscroll-behavior: none;
       background-color: var(--bg-base);
       font-family: var(--font-sans);
@@ -1230,10 +1234,139 @@
     }
 
     /* Colapso universal (grid 0fr->1fr): "card que já existia oculto" */
-    .mo-collapse { display: grid; grid-template-rows: 0fr; opacity: 0; transform: translateY(6px) scale(0.988); transform-origin: top center; transition: grid-template-rows .46s var(--motion-glide), opacity .28s ease, transform .46s var(--motion-glide); }
-    .mo-collapse > .mo-collapse-inner { min-height: 0; overflow: hidden; }
-    .mo-collapse.open, .open > .mo-collapse { grid-template-rows: 1fr; opacity: 1; transform: translateY(0) scale(1); }
-    @media (prefers-reduced-motion: reduce) { .mo-collapse { transition: none !important; } }
+    /* Sistema Unificado de Motion (GSAP ScrollTrigger + Flip) · GPU-only */
+    .mo-reveal-item { min-width: 0; will-change: transform, opacity; }
+    .mo-morph-card {
+      position: relative;
+      isolation: isolate;
+      transition: background-color 0.24s ease, border-color 0.24s ease;
+    }
+    .mo-morph-card::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      box-shadow: 0 18px 38px rgba(10, 35, 70, 0.12), 0 2px 8px rgba(10, 35, 70, 0.06);
+      opacity: 0;
+      transition: opacity 0.34s var(--motion-glide);
+      z-index: -1;
+    }
+    .mo-morph-card.is-expanded {
+      background: rgba(255, 255, 255, 0.96);
+      border-color: rgba(var(--accent-rgb), 0.24);
+    }
+    .mo-morph-card.is-expanded::after { opacity: 1; }
+    .mo-chevron {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      color: var(--text-subtle);
+      transform: rotate(0deg);
+      transition: transform 0.38s var(--motion-settle), color 0.2s ease;
+      flex-shrink: 0;
+    }
+    .mo-morph-card.is-expanded .mo-chevron {
+      transform: rotate(180deg);
+      color: var(--accent-text);
+    }
+    .mo-expand-hint {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 4px;
+    }
+    .mo-card-detail-slot:empty { display: none; }
+
+    /* Busca Morphing (Botão compacto -> Campo expandido via GSAP Flip) */
+    .mo-search-morph {
+      display: inline-flex;
+      align-items: center;
+      max-width: 100%;
+      flex: 0 0 auto;
+    }
+    .mo-search-morph.is-open {
+      flex: 1 1 260px;
+      width: 100%;
+    }
+    .mo-search-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: var(--radius-pill);
+      background: var(--glass-strong);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 4px 14px rgba(10, 35, 70, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      color: var(--text-body);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+    }
+    .mo-search-trigger:hover {
+      background: #fff;
+      border-color: rgba(var(--accent-rgb), 0.22);
+      color: var(--text-title);
+    }
+    .mo-search-morph.is-open .mo-search-trigger { display: none; }
+    .mo-search-field {
+      display: none;
+      position: relative;
+      align-items: center;
+      width: 100%;
+      height: 36px;
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid rgba(var(--accent-rgb), 0.24);
+      box-shadow: 0 8px 22px rgba(10, 35, 70, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+    .mo-search-morph.is-open .mo-search-field { display: flex; }
+    .mo-search-field .mo-search-ico {
+      position: absolute;
+      left: 11px;
+      color: var(--accent-text);
+      pointer-events: none;
+    }
+    .mo-search-input {
+      width: 100%;
+      height: 100%;
+      border: none;
+      background: transparent;
+      padding: 0 32px 0 33px;
+      font-size: 13.5px;
+      color: var(--text-card);
+      outline: none;
+      min-width: 0;
+    }
+    .mo-search-input::placeholder { color: var(--text-subtle); }
+    .mo-search-close {
+      position: absolute;
+      right: 6px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(11, 42, 82, 0.07);
+      color: var(--text-meta);
+      font-size: 11px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .mo-search-close:hover {
+      background: rgba(11, 42, 82, 0.14);
+      color: var(--text-title);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .mo-morph-card, .mo-morph-card::after, .mo-chevron, .mo-search-trigger, .mo-search-close {
+        transition: none !important;
+      }
+    }
 
     /* Bottom Sheets (container morphing) */
     .sheet-backdrop {
@@ -3091,16 +3224,6 @@
       const idx = tabs.findIndex(b => b.dataset.tab === ui.tab);
       nav.style.setProperty('--index', String(Math.max(0, idx)));
     }
-    // Entrada suave (porte de anki.js enter()) para views/cards dinâmicos
-    const _reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-    function enter(el, x = 0, y = 10, delay = 0) {
-      if (!el?.animate || _reducedMotion.matches) return;
-      el.animate(
-        [{ opacity: 0.5, transform: `translate3d(${x}px,${y}px,0) scale(.988)` }, { opacity: 1, transform: 'translate3d(0,0,0) scale(1)' }],
-        { duration: 480, delay, fill: 'backwards', easing: 'cubic-bezier(.26,.72,.12,1)' }
-      );
-    }
-    window.scontEnter = enter;
     function resetDock() {
       const nav = document.getElementById('scont-tabbar');
       const scroller = document.querySelector('#app-content .scroll-view');
@@ -3248,16 +3371,20 @@
       if (container) container.style.display = 'flex';
 
       saveCurrentTabScroll();
+      if (window.SCONT_MOTION) window.SCONT_MOTION.revertAll();
       _renderedTab = ui.tab;
       if (ui.tab === 'overview') {
         container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${renderOverview()}</div></div>`;
         restoreCurrentTabScroll();
+        if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(container.querySelector('.view-inner'), { scope: 'overview' });
       } else if (ui.tab === 'movements') {
         container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${renderMovements()}</div></div>`;
         restoreCurrentTabScroll();
+        if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(container.querySelector('#mov-list-slot') || container.querySelector('.view-inner'), { scope: 'movements' });
       } else if (ui.tab === 'siloms_hub' && window.SCONT_SILOMS_HUB) {
         container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${window.SCONT_SILOMS_HUB.render()}</div></div>`;
         restoreCurrentTabScroll();
+        if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(container.querySelector('#siloms-hub-root'), { scope: 'siloms-hub' });
       } else if (ui.tab === 'cockpit' && window.SCONT_COCKPIT && window.SCONT_COCKPIT.isAuthorized()) {
         container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${window.SCONT_COCKPIT.render()}</div></div>`;
         requestAnimationFrame(() => { window.SCONT_COCKPIT.afterRender(); restoreCurrentTabScroll(); });
@@ -3266,6 +3393,7 @@
         requestAnimationFrame(() => {
           bindKanbanSync();
           updateSegmentedUI(ui.kanbanCol);
+          if (window.SCONT_MOTION) window.SCONT_MOTION.initKanbanScroll(document.getElementById('kanban-track'));
         });
       }
     }
@@ -3573,13 +3701,7 @@
     /* ==========================================================================
        ABA 2: MOVIMENTAÇÕES
        ========================================================================== */
-    function renderMovements() {
-      const filters = [
-        { id: 'todas', label: 'Todas' },
-        { id: 'scont', label: 'Trâmites' },
-        { id: 'retorno', label: 'Retornos' },
-        { id: 'alerta', label: 'CJU / Alertas' }
-      ];
+    function buildMovementsListHTML() {
       const q = ui.movSearch.trim().toLowerCase();
       const list = getScopedMovements().filter(m => {
         if (ui.movFilter !== 'todas' && m.categoria !== ui.movFilter) return false;
@@ -3590,15 +3712,7 @@
         }
         return true;
       });
-
       return `
-        <div class="search-field-wrap" style="margin-bottom:10px;">
-          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="search" class="search-input" placeholder="Buscar movimentação, Nr. Doc ou objeto" value="${esc(ui.movSearch)}" oninput="ui.movSearch=this.value;renderAll()" />
-        </div>
-        <div class="chips-scroller" style="margin-bottom:10px;">
-          ${filters.map(f => `<button type="button" class="filter-chip ${ui.movFilter === f.id ? 'active' : ''}" onclick="ui.movFilter='${f.id}';renderAll()">${f.label}</button>`).join('')}
-        </div>
         <section class="glass-card">
           <div class="card-header">
             <h2 class="card-heading">Movimentações</h2>
@@ -3623,6 +3737,43 @@
             </div>
           ` : `<div class="empty-state"><span>Nenhuma movimentação encontrada.</span></div>`}
         </section>
+      `;
+    }
+
+    function updateMovementsListDOM() {
+      const slot = document.getElementById('mov-list-slot');
+      if (!slot) { renderAll(); return; }
+      if (window.SCONT_MOTION) window.SCONT_MOTION.revertScope('movements');
+      slot.innerHTML = buildMovementsListHTML();
+      if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(slot, { scope: 'movements' });
+    }
+
+    function renderMovements() {
+      const filters = [
+        { id: 'todas', label: 'Todas' },
+        { id: 'scont', label: 'Trâmites' },
+        { id: 'retorno', label: 'Retornos' },
+        { id: 'alerta', label: 'CJU / Alertas' }
+      ];
+      const searchHtml = window.SCONT_MOTION
+        ? window.SCONT_MOTION.renderMorphSearch({
+            id: 'mov-search',
+            value: ui.movSearch,
+            placeholder: 'Buscar movimentação, Nr. Doc ou objeto',
+            buttonLabel: 'Buscar movimentação',
+            onInputExpr: 'ui.movSearch=this.value;updateMovementsListDOM()',
+            ariaLabel: 'Buscar movimentação'
+          })
+        : `<div class="search-field-wrap"><svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" class="search-input" placeholder="Buscar movimentação, Nr. Doc ou objeto" value="${esc(ui.movSearch)}" oninput="ui.movSearch=this.value;updateMovementsListDOM()" /></div>`;
+
+      return `
+        <div class="mo-search-row" style="margin-bottom:10px;display:flex;align-items:center;gap:8px;">
+          ${searchHtml}
+        </div>
+        <div class="chips-scroller" style="margin-bottom:10px;">
+          ${filters.map(f => `<button type="button" class="filter-chip ${ui.movFilter === f.id ? 'active' : ''}" onclick="ui.movFilter='${f.id}';renderAll()">${f.label}</button>`).join('')}
+        </div>
+        <div id="mov-list-slot">${buildMovementsListHTML()}</div>
       `;
     }
 
@@ -3742,7 +3893,15 @@
     function updateKanbanColumnsDOM() {
       const built = buildKanbanColumnsHTML();
       const track = document.getElementById('kanban-track');
-      if (track) track.innerHTML = built.html;
+      if (track) {
+        if (window.SCONT_MOTION) {
+          window.SCONT_MOTION.revertScope('kanban-col-0');
+          window.SCONT_MOTION.revertScope('kanban-col-1');
+          window.SCONT_MOTION.revertScope('kanban-col-2');
+        }
+        track.innerHTML = built.html;
+        if (window.SCONT_MOTION) window.SCONT_MOTION.initKanbanScroll(track);
+      }
       ['Na SCONT', 'Na BASM', 'Externos'].forEach((lbl, idx) => {
         const btn = document.getElementById(`seg-btn-${idx}`);
         if (btn) btn.textContent = `${lbl} (${built.counts[idx]})`;
@@ -3775,9 +3934,17 @@
               `).join('')}
             </div>
 
-            <div class="search-field-wrap">
-              <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="search" class="search-input" placeholder="Buscar Nr. Doc, PAG, SIGAD, objeto ou despacho" value="${esc(ui.kanbanSearch)}" oninput="ui.kanbanSearch=this.value;updateKanbanColumnsDOM()" />
+            <div class="mo-search-row" style="display:flex;align-items:center;gap:8px;">
+              ${window.SCONT_MOTION
+                ? window.SCONT_MOTION.renderMorphSearch({
+                    id: 'kanban-search',
+                    value: ui.kanbanSearch,
+                    placeholder: 'Buscar Nr. Doc, PAG, SIGAD, objeto ou despacho',
+                    buttonLabel: 'Buscar processo',
+                    onInputExpr: 'ui.kanbanSearch=this.value;updateKanbanColumnsDOM()',
+                    ariaLabel: 'Buscar processo no quadro'
+                  })
+                : `<div class="search-field-wrap"><svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="search" class="search-input" placeholder="Buscar Nr. Doc, PAG, SIGAD, objeto ou despacho" value="${esc(ui.kanbanSearch)}" oninput="ui.kanbanSearch=this.value;updateKanbanColumnsDOM()" /></div>`}
             </div>
 
             ${activeFilterParts.length ? `
@@ -4803,13 +4970,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=43';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=44';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=42';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=44';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -4817,7 +4984,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=42';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=44';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });

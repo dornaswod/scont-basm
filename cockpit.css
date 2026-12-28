@@ -1419,6 +1419,7 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
 .sh-list { display: flex; flex-direction: column; gap: 9px; }
 .sh-empty { padding: 24px 16px; text-align: center; font-size: 13px; color: var(--text-meta); }
 .sh-ctt-card, .sh-row-card { padding: 12px 14px; }
+.sh-emp-head { cursor: pointer; }
 .sh-ctt-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; cursor: pointer; }
 .sh-ctt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .sh-ctt-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--text-title); }
@@ -1470,7 +1471,7 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
   .sh-ctt-fin { text-align: left; width: 100%; }
 }
 
-/* Fluxo expansível com animação suave (grid-template-rows) */
+/* Fluxo expansível animado via GSAP Flip (sem animação de layout CSS) */
 .hub-flow-accordion { margin-top: 8px; }
 .hub-flow-toggle-btn {
   width: 100%;
@@ -1486,22 +1487,15 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
   align-items: center;
   justify-content: space-between;
   cursor: pointer;
-  transition: background 0.16s ease, border-color 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
 }
 .hub-flow-toggle-btn:hover { background: rgba(30, 100, 183, 0.08); border-color: rgba(30, 100, 183, 0.3); }
-.hub-flow-chevron { transition: transform 0.44s var(--motion-settle); display: inline-block; }
+.hub-flow-chevron { transition: transform 0.38s var(--motion-settle); display: inline-block; }
 .hub-flow-accordion.open .hub-flow-chevron { transform: rotate(180deg); }
-.hub-flow-collapse {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition: grid-template-rows 0.46s var(--motion-glide), opacity 0.28s ease;
-}
-.hub-flow-accordion.open .hub-flow-collapse {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-.hub-flow-collapse-inner { overflow: hidden; }
+.hub-flow-collapse { display: none; }
+.hub-flow-accordion.open .hub-flow-collapse { display: block; }
+@media (prefers-reduced-motion: reduce) { .hub-flow-chevron, .hub-flow-toggle-btn { transition: none !important; } }
+.hub-flow-collapse-inner { min-height: 0; }
 .hub-flow-grp-lbl {
   font-size: 10.5px;
   font-weight: 700;

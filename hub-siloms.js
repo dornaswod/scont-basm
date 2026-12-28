@@ -39,6 +39,8 @@
     dilFilter: "radar", // radar | pendentes | historico
     expandedCtt: "",
     expandedIl: "",
+    expandedEmp: "",
+    expandedLiq: "",
     editingMetaCtt: "",
     creatingCtt: false,
     composingDil: null, // { numero_contrato, tipo_alerta, fiscal, email_destino, providencia, prazo, assunto, corpo, observacoes }
@@ -89,11 +91,30 @@
   function isCurrentTab() {
     return host().ui?.tab === "siloms_hub";
   }
+  function renderHubSearch(id, value, placeholder, onInputExpr) {
+    if (window.SCONT_MOTION && typeof window.SCONT_MOTION.renderMorphSearch === "function") {
+      return window.SCONT_MOTION.renderMorphSearch({
+        id,
+        value,
+        placeholder,
+        buttonLabel: "Buscar",
+        onInputExpr,
+        ariaLabel: placeholder,
+      });
+    }
+    return `<input type="search" class="ck-input sh-search" placeholder="${esc(placeholder)}" value="${esc(value)}" oninput="${onInputExpr}" />`;
+  }
+
   function rerender() {
     if (isCurrentTab()) {
       const slot = document.getElementById("siloms-hub-root");
-      if (slot) slot.innerHTML = renderBody();
-      else if (host().renderAll) host().renderAll();
+      if (slot) {
+        if (window.SCONT_MOTION) window.SCONT_MOTION.revertScope("siloms-hub");
+        slot.innerHTML = renderBody();
+        if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(slot, { scope: "siloms-hub" });
+      } else if (host().renderAll) {
+        host().renderAll();
+      }
     }
     if (window.SCONT_NOTIF && typeof window.SCONT_NOTIF.refresh === "function") {
       window.SCONT_NOTIF.refresh();
@@ -684,7 +705,7 @@
 
       <div class="sh-toolbar">
         <div class="sh-search-row">
-          <input type="search" class="ck-input sh-search" placeholder="Buscar contrato, PAG, empresa, objeto, portaria, lei ou fiscal..." value="${esc(hs.q)}" oninput="window.SCONT_SILOMS_HUB.setQuery(this.value)" />
+          ${renderHubSearch("hub-contratos", hs.q, "Buscar contrato, PAG, empresa, objeto, portaria, lei ou fiscal...", "window.SCONT_SILOMS_HUB.setQuery(this.value,'hub-contratos',this.selectionStart)")}
           <button type="button" class="ck-btn" onclick="window.SCONT_SILOMS_HUB.setCttView('pessoas')">Consultar por Fiscal</button>
           <button type="button" class="ck-btn primary" onclick="window.SCONT_SILOMS_HUB.toggleCreateCtt()">+ Cadastrar Contrato</button>
         </div>
@@ -744,39 +765,42 @@
             const anivReaj = meta.data_reajuste ? nextAnniversaryInfo(meta.data_reajuste) : null;
             const comCount = getContratoComissao(c).length;
             return `
-              <article class="glass-card sh-ctt-card sh-ctt-exec ${exp ? "expanded" : ""}">
-                <div class="sh-ctt-head" onclick="window.SCONT_SILOMS_HUB.toggleCtt('${esc(c.numero_contrato)}')">
-                  <div class="sh-ctt-main">
-                    <div class="sh-ctt-top">
-                      <strong class="sh-ctt-num">${esc(c.numero_contrato)}</strong>
-                      ${meta.abreviacao ? `<span class="sh-pill sh-pill-brand">${esc(meta.abreviacao)}</span>` : ""}
-                      ${meta.lei ? `<span class="sh-pill">Lei ${esc(meta.lei)}</span>` : ""}
-                      ${dias != null ? `<span class="sh-pill ${vigTone} tabular">${dias <= 0 ? `Vencido (${dias}d)` : `${dias}d p/ vencer`}</span>` : ""}
-                      ${anivReaj && anivReaj.dias <= 60 && anivReaj.dias >= -15 ? `<span class="sh-pill warn tabular">Reajuste ${anivReaj.dias <= 0 ? "agora" : `${anivReaj.dias}d`}</span>` : ""}
-                      ${Number(c.rsc_total_pendentes) > 0 ? `<span class="sh-pill err tabular">${c.rsc_total_pendentes} RSC</span>` : ""}
-                      ${lk.allProcs.length ? `<span class="sh-pill info tabular">${lk.allProcs.length} subproc.</span>` : ""}
-                      ${nfsAtivas.length ? `<span class="sh-pill warn tabular">${nfsAtivas.length} NF</span>` : ""}
+              <div class="mo-reveal-item">
+                <article class="glass-card sh-ctt-card sh-ctt-exec mo-morph-card ${exp ? "expanded is-expanded" : ""}" data-ctt="${esc(c.numero_contrato)}" data-flip-id="ctt-card-${esc(c.numero_contrato)}" aria-expanded="${exp ? "true" : "false"}">
+                  <div class="sh-ctt-head" onclick="window.SCONT_SILOMS_HUB.toggleCtt('${esc(c.numero_contrato)}')">
+                    <div class="sh-ctt-main">
+                      <div class="sh-ctt-top">
+                        <strong class="sh-ctt-num" data-flip-id="ctt-num-${esc(c.numero_contrato)}">${esc(c.numero_contrato)}</strong>
+                        ${meta.abreviacao ? `<span class="sh-pill sh-pill-brand">${esc(meta.abreviacao)}</span>` : ""}
+                        ${meta.lei ? `<span class="sh-pill">Lei ${esc(meta.lei)}</span>` : ""}
+                        ${dias != null ? `<span class="sh-pill ${vigTone} tabular" data-flip-id="ctt-vig-${esc(c.numero_contrato)}">${dias <= 0 ? `Vencido (${dias}d)` : `${dias}d p/ vencer`}</span>` : ""}
+                        ${anivReaj && anivReaj.dias <= 60 && anivReaj.dias >= -15 ? `<span class="sh-pill warn tabular">Reajuste ${anivReaj.dias <= 0 ? "agora" : `${anivReaj.dias}d`}</span>` : ""}
+                        ${Number(c.rsc_total_pendentes) > 0 ? `<span class="sh-pill err tabular">${c.rsc_total_pendentes} RSC</span>` : ""}
+                        ${lk.allProcs.length ? `<span class="sh-pill info tabular">${lk.allProcs.length} subproc.</span>` : ""}
+                        ${nfsAtivas.length ? `<span class="sh-pill warn tabular">${nfsAtivas.length} NF</span>` : ""}
+                      </div>
+                      <div class="sh-ctt-company">${esc(empresa)}</div>
+                      <div class="sh-ctt-obj">${esc(c.objeto || "Sem descrição")}</div>
+                      <div class="sh-ctt-meta-row">
+                        <span><strong>Fiscal:</strong> ${esc(fiscal || "Pendente cadastro")}${comCount > 1 ? ` (+${comCount - 1})` : ""}</span>
+                        ${meta.portaria ? `<span><strong>Portaria:</strong> ${esc(meta.portaria)}</span>` : ""}
+                        ${c.pag ? `<span class="tabular"><strong>PAG:</strong> ${esc(c.pag)}</span>` : ""}
+                        ${c.data_final ? `<span class="tabular"><strong>Vigência:</strong> ${esc(c.data_final)}</span>` : ""}
+                        ${meta.data_reajuste ? `<span class="tabular"><strong>Reajuste (${esc(meta.criterio_reajuste || "Base")}):</strong> ${esc(meta.data_reajuste)}</span>` : ""}
+                      </div>
                     </div>
-                    <div class="sh-ctt-company">${esc(empresa)}</div>
-                    <div class="sh-ctt-obj">${esc(c.objeto || "Sem descrição")}</div>
-                    <div class="sh-ctt-meta-row">
-                      <span><strong>Fiscal:</strong> ${esc(fiscal || "Pendente cadastro")}${comCount > 1 ? ` (+${comCount - 1})` : ""}</span>
-                      ${meta.portaria ? `<span><strong>Portaria:</strong> ${esc(meta.portaria)}</span>` : ""}
-                      ${c.pag ? `<span class="tabular"><strong>PAG:</strong> ${esc(c.pag)}</span>` : ""}
-                      ${c.data_final ? `<span class="tabular"><strong>Vigência:</strong> ${esc(c.data_final)}</span>` : ""}
-                      ${meta.data_reajuste ? `<span class="tabular"><strong>Reajuste (${esc(meta.criterio_reajuste || "Base")}):</strong> ${esc(meta.data_reajuste)}</span>` : ""}
+                    <div class="sh-ctt-fin" data-flip-id="ctt-fin-${esc(c.numero_contrato)}">
+                      ${Number(c.valor_total) > 0 ? `
+                        <div class="sh-fin-val tabular">${esc(fmtBRL(c.valor_total))}</div>
+                        <div class="sh-fin-sub tabular">Emp. ${esc(fmtBRLCompact(c.valor_empenhado))} · Liq. ${execPct}%</div>
+                        <div class="sh-bar"><span style="width:${execPct}%;"></span></div>
+                      ` : `<span class="sh-pill">${esc(c.status || "Planilha SCONT")}</span>`}
+                      <div class="mo-expand-hint"><span class="mo-chevron" data-flip-id="ctt-chev-${esc(c.numero_contrato)}" aria-hidden="true">▾</span></div>
                     </div>
                   </div>
-                  <div class="sh-ctt-fin">
-                    ${Number(c.valor_total) > 0 ? `
-                      <div class="sh-fin-val tabular">${esc(fmtBRL(c.valor_total))}</div>
-                      <div class="sh-fin-sub tabular">Emp. ${esc(fmtBRLCompact(c.valor_empenhado))} · Liq. ${execPct}%</div>
-                      <div class="sh-bar"><span style="width:${execPct}%;"></span></div>
-                    ` : `<span class="sh-pill">${esc(c.status || "Planilha SCONT")}</span>`}
-                  </div>
-                </div>
-                ${exp ? renderContratoDetail(c, lk) : ""}
-              </article>`;
+                  <div class="mo-card-detail-slot">${exp ? renderContratoDetail(c, lk) : ""}</div>
+                </article>
+              </div>`;
           }).join("")}
         </div>
       `}
@@ -795,7 +819,7 @@
           <span>Consulta de Contratos por Militar / Comissão de Fiscalização (${people.length} militares mapeados)</span>
           <button type="button" class="ck-btn quiet" style="height:26px;font-size:11.5px;" onclick="window.SCONT_SILOMS_HUB.setCttView('lista')">← Voltar aos Contratos</button>
         </div>
-        <input type="search" class="ck-input sh-search" placeholder="Digite nome de guerra, nome completo ou SARAM do militar..." value="${esc(hs.personQuery)}" oninput="window.SCONT_SILOMS_HUB.setPersonQuery(this.value)" />
+        ${renderHubSearch("hub-pessoas", hs.personQuery, "Digite nome de guerra, nome completo ou SARAM do militar...", "window.SCONT_SILOMS_HUB.setPersonQuery(this.value,this.selectionStart)")}
       </div>
 
       ${selected ? `
@@ -852,7 +876,7 @@
     return `
       <div class="sh-ctt-detail">
         <div class="sh-detail-grid">
-          <div class="sh-detail-box">
+          <div class="sh-detail-box mo-detail-stagger">
             <div class="sh-box-head">
               <span>Execução Financeira (SILOMS)</span>
               <span class="tabular">Ação: ${esc(c.acao || "—")}</span>
@@ -867,7 +891,7 @@
             </div>
           </div>
 
-          <div class="sh-detail-box">
+          <div class="sh-detail-box mo-detail-stagger">
             <div class="sh-box-head">
               <span>Comissão de Fiscalização, Portaria & Reajuste</span>
               <button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" onclick="window.SCONT_SILOMS_HUB.toggleEditMeta('${esc(c.numero_contrato)}')">${editing ? "Cancelar" : "Editar"}</button>
@@ -907,7 +931,7 @@
           </div>
         </div>
 
-        <div class="sh-detail-box">
+        <div class="sh-detail-box mo-detail-stagger">
           <div class="sh-box-head">
             <span>Subprocessos em Tramitação neste Contrato (${lk.allProcs.length})</span>
             <span class="sh-muted-line">Todos os fluxos (Aditivos, Apostilamentos, Empenhos, Sanções…)</span>
@@ -928,7 +952,7 @@
             </div>` : `<div class="sh-muted-line">Nenhum subprocesso aberto no Kanban vinculado a este PAG/contrato.</div>`}
         </div>
 
-        <div class="sh-detail-box">
+        <div class="sh-detail-box mo-detail-stagger">
           <div class="sh-box-head">
             <span>Empenhos (${lk.empsAtivos.length}) · Em tramitação / Anulação-Reforço (${lk.empsTram.length})</span>
           </div>
@@ -955,7 +979,7 @@
             </div>` : `<div class="sh-muted-line">Nenhum empenho vinculado neste recorte.</div>`}
         </div>
 
-        <div class="sh-detail-box">
+        <div class="sh-detail-box mo-detail-stagger">
           <div class="sh-box-head"><span>Liquidação / Notas Fiscais vinculadas (${lk.nfs.length})</span></div>
           ${lk.nfs.length ? `
             <div class="sh-mini-list">
@@ -972,7 +996,7 @@
         </div>
 
         ${rscEntries.length ? `
-          <div class="sh-detail-box">
+          <div class="sh-detail-box mo-detail-stagger">
             <div class="sh-box-head"><span>RSC — Relatório de Situação Contratual</span></div>
             <div class="sh-rsc-strip">
               ${rscEntries.map(([mes, val]) => {
@@ -1049,7 +1073,7 @@
       ` : ""}
 
       <div class="sh-toolbar">
-        <input type="search" class="ck-input sh-search" placeholder="Buscar diligência por contrato, fiscal, tipo (reajuste/prorrogação)..." value="${esc(hs.q)}" oninput="window.SCONT_SILOMS_HUB.setQuery(this.value)" />
+        ${renderHubSearch("hub-diligencias", hs.q, "Buscar diligência por contrato, fiscal, tipo (reajuste/prorrogação)...", "window.SCONT_SILOMS_HUB.setQuery(this.value,'hub-diligencias',this.selectionStart)")}
         <div class="sh-chips">
           <button type="button" class="filter-chip ${hs.dilFilter === "radar" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setDilFilter('radar')">Radar Automático (${radar.length})</button>
           <button type="button" class="filter-chip ${hs.dilFilter === "pendentes" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setDilFilter('pendentes')">Em Acompanhamento (${pendentes.length})</button>
@@ -1511,7 +1535,7 @@
       </div>
 
       <div class="sh-toolbar">
-        <input type="search" class="ck-input sh-search" placeholder="Buscar NE, solicitação, razão social, CNPJ/CPF, código SILOMS, PAG, contrato ou IL..." value="${esc(hs.q)}" oninput="window.SCONT_SILOMS_HUB.setQuery(this.value)" />
+        ${renderHubSearch("hub-empenhos", hs.q, "Buscar NE, solicitação, razão social, CNPJ/CPF, código SILOMS, PAG, contrato ou IL...", "window.SCONT_SILOMS_HUB.setQuery(this.value,'hub-empenhos',this.selectionStart)")}
 
         <div class="sh-filter-row" role="group" aria-label="Filtro por exercício">
           <span class="sh-filter-lbl">Exercício</span>
@@ -1548,30 +1572,40 @@
             </article>`).join("")}
         </div>
       ` : `
-        <div class="sh-list">
-          ${!filtered.length ? `<div class="glass-card sh-empty">Nenhum registro neste filtro.</div>` : filtered.slice(0, 250).map(({ e, forn }) => `
-            <article class="glass-card sh-row-card sh-emp-card">
-              <div class="sh-ctt-top">
-                <strong class="tabular">${esc(e.ne || e.identificador)}</strong>
-                ${e.identificador && e.ne ? `<span class="sh-pill tabular">${esc(e.identificador)}</span>` : ""}
-                ${hs.empFilter === "todos" && tipoLabel(e.tipo_registro) ? `<span class="sh-pill">${esc(tipoLabel(e.tipo_registro))}</span>` : ""}
-                ${e.especie ? `<span class="sh-pill">${esc(e.especie)}</span>` : ""}
-                ${e.contrato ? `<span class="sh-pill info clickable" onclick="window.SCONT_SILOMS_HUB.openContrato('${esc(e.contrato)}')">Ctt ${esc(e.contrato)}</span>` : ""}
-                ${e.falta_assinar ? `<span class="sh-pill err">Falta assinar: ${esc(e.falta_assinar)}</span>` : ""}
-                <span class="sh-fin-val tabular sh-emp-val">${esc(fmtBRL(e.valor_atual || e.valor_original))}</span>
-              </div>
-              <div class="sh-emp-forn-line">
-                <span class="sh-emp-forn-name${forn.resolved ? "" : " muted"}">${esc(forn.nome)}</span>
-                ${forn.cnpjCpf ? `<span class="sh-emp-doc tabular">${esc(forn.cnpjCpf)}</span>` : ""}
-                ${forn.code ? `<span class="sh-emp-code tabular">Cód. SILOMS ${esc(forn.code)}</span>` : ""}
-              </div>
-              <div class="sh-ctt-meta">
-                ${e.pag ? `PAG ${esc(e.pag)}` : ""}
-                ${e.indicador_lotacao ? `${e.pag ? " · " : ""}IL ${esc(e.indicador_lotacao)}` : ""}
-                ${e.data_emissao ? `${(e.pag || e.indicador_lotacao) ? " · " : ""}${esc(e.data_emissao)}` : ""}
-                ${e.tipo_registro === "empenho" ? ` · A liquidar: <strong>${esc(fmtBRL(e.valor_a_liquidar))}</strong>` : ""}
-              </div>
-            </article>`).join("")}
+        <div class="sh-list" data-mo-grid="empenhos">
+          ${!filtered.length ? `<div class="glass-card sh-empty">Nenhum registro neste filtro.</div>` : filtered.slice(0, 250).map(({ e, forn }, empIdx) => {
+            const empKey = String(e.ne || e.identificador || `emp-${empIdx}`);
+            const exp = hs.expandedEmp === empKey;
+            return `
+            <div class="mo-reveal-item">
+              <article class="glass-card sh-row-card sh-emp-card mo-morph-card ${exp ? "expanded is-expanded" : ""}" data-emp-key="${esc(empKey)}" data-flip-id="emp-card-${esc(empKey)}" aria-expanded="${exp ? "true" : "false"}">
+                <div class="sh-emp-head" onclick="window.SCONT_SILOMS_HUB.toggleEmp('${esc(empKey)}')">
+                  <div class="sh-ctt-top">
+                    <strong class="tabular" data-flip-id="emp-id-${esc(empKey)}">${esc(e.ne || e.identificador)}</strong>
+                    ${e.identificador && e.ne ? `<span class="sh-pill tabular">${esc(e.identificador)}</span>` : ""}
+                    ${hs.empFilter === "todos" && tipoLabel(e.tipo_registro) ? `<span class="sh-pill">${esc(tipoLabel(e.tipo_registro))}</span>` : ""}
+                    ${e.especie ? `<span class="sh-pill">${esc(e.especie)}</span>` : ""}
+                    ${e.contrato ? `<span class="sh-pill info clickable" onclick="event.stopPropagation(); window.SCONT_SILOMS_HUB.openContrato('${esc(e.contrato)}')">Ctt ${esc(e.contrato)}</span>` : ""}
+                    ${e.falta_assinar ? `<span class="sh-pill err">Falta assinar: ${esc(e.falta_assinar)}</span>` : ""}
+                    <span class="sh-fin-val tabular sh-emp-val" data-flip-id="emp-val-${esc(empKey)}">${esc(fmtBRL(e.valor_atual || e.valor_original))}</span>
+                    <span class="mo-chevron" data-flip-id="emp-chev-${esc(empKey)}" aria-hidden="true">▾</span>
+                  </div>
+                  <div class="sh-emp-forn-line">
+                    <span class="sh-emp-forn-name${forn.resolved ? "" : " muted"}">${esc(forn.nome)}</span>
+                    ${forn.cnpjCpf ? `<span class="sh-emp-doc tabular">${esc(forn.cnpjCpf)}</span>` : ""}
+                    ${forn.code ? `<span class="sh-emp-code tabular">Cód. SILOMS ${esc(forn.code)}</span>` : ""}
+                  </div>
+                  <div class="sh-ctt-meta">
+                    ${e.pag ? `PAG ${esc(e.pag)}` : ""}
+                    ${e.indicador_lotacao ? `${e.pag ? " · " : ""}IL ${esc(e.indicador_lotacao)}` : ""}
+                    ${e.data_emissao ? `${(e.pag || e.indicador_lotacao) ? " · " : ""}${esc(e.data_emissao)}` : ""}
+                    ${e.tipo_registro === "empenho" ? ` · A liquidar: <strong>${esc(fmtBRL(e.valor_a_liquidar))}</strong>` : ""}
+                  </div>
+                </div>
+                <div class="mo-card-detail-slot">${exp ? renderEmpenhoDetail(e, forn) : ""}</div>
+              </article>
+            </div>`;
+          }).join("")}
         </div>
       `}
     `;
@@ -1650,30 +1684,38 @@
       </div>
 
       <div class="sh-toolbar">
-        <input type="search" class="ck-input sh-search" placeholder="Buscar NF, contrato, fornecedor, etapa ou setor..." value="${esc(hs.q)}" oninput="window.SCONT_SILOMS_HUB.setQuery(this.value)" />
+        ${renderHubSearch("hub-liquidacao", hs.q, "Buscar NF, contrato, fornecedor, etapa ou setor...", "window.SCONT_SILOMS_HUB.setQuery(this.value,'hub-liquidacao',this.selectionStart)")}
       </div>
 
-      <div class="sh-list">
-        ${!list.length ? `<div class="glass-card sh-empty">Nenhuma Nota Fiscal nesta etapa. Clique em <strong>Sincronizar SILOMS</strong> para atualizar as 7 etapas ao vivo.</div>` : list.slice(0, 120).map((l) => {
+      <div class="sh-list" data-mo-grid="liquidacao">
+        ${!list.length ? `<div class="glass-card sh-empty">Nenhuma Nota Fiscal nesta etapa. Clique em <strong>Sincronizar SILOMS</strong> para atualizar as 7 etapas ao vivo.</div>` : list.slice(0, 120).map((l, liqIdx) => {
           const stNum = getLiqStageNum(l);
           const isPaid = stNum === 8;
           const pct = isPaid ? 100 : Math.round((stNum / 7) * 100);
+          const liqKey = String(l.nr_documento || `liq-${liqIdx}`);
+          const exp = hs.expandedLiq === liqKey;
           return `
-            <article class="glass-card sh-row-card">
-              <div class="sh-ctt-top">
-                <strong>${l.tipo_registro === "cpr" ? "CPR" : "NF"} ${esc(l.nr_documento)}</strong>
-                ${l.contrato ? `<span class="sh-pill info clickable" onclick="window.SCONT_SILOMS_HUB.openContrato('${esc(l.contrato.split(",")[0].trim())}')">Ctt ${esc(l.contrato)}</span>` : ""}
-                <span class="sh-pill ${isPaid ? "ok" : (Number(l.dias_na_fase || 0) >= 10 ? "err" : "warn")}">${esc(getLiqStageLabel(stNum))}${!isPaid && l.dias_na_fase != null ? ` · ${l.dias_na_fase}d` : ""}</span>
-                <span class="sh-fin-val tabular" style="margin-left:auto;">${esc(fmtBRL(l.valor))}</span>
-              </div>
-              <div class="sh-bar" style="margin:6px 0;"><span style="width:${pct}%;"></span></div>
-              <div class="sh-ctt-meta">
-                ${esc(l.fornecedor || "—")}
-                ${l.raw?.situacao_siloms ? ` · SILOMS: ${esc(l.raw.situacao_siloms)}` : ""}
-                ${l.data_entrada ? ` · Entrada: ${esc(l.data_entrada)}` : ""}
-                ${l.data_vencimento ? ` · <strong>Ref./Venc.: ${esc(l.data_vencimento)}</strong>` : ""}
-              </div>
-            </article>`;
+            <div class="mo-reveal-item">
+              <article class="glass-card sh-row-card sh-liq-card mo-morph-card ${exp ? "expanded is-expanded" : ""}" data-liq-key="${esc(liqKey)}" data-flip-id="liq-card-${esc(liqKey)}" aria-expanded="${exp ? "true" : "false"}">
+                <div class="sh-emp-head" onclick="window.SCONT_SILOMS_HUB.toggleLiq('${esc(liqKey)}')">
+                  <div class="sh-ctt-top">
+                    <strong data-flip-id="liq-id-${esc(liqKey)}">${l.tipo_registro === "cpr" ? "CPR" : "NF"} ${esc(l.nr_documento)}</strong>
+                    ${l.contrato ? `<span class="sh-pill info clickable" onclick="event.stopPropagation(); window.SCONT_SILOMS_HUB.openContrato('${esc(l.contrato.split(",")[0].trim())}')">Ctt ${esc(l.contrato)}</span>` : ""}
+                    <span class="sh-pill ${isPaid ? "ok" : (Number(l.dias_na_fase || 0) >= 10 ? "err" : "warn")}" data-flip-id="liq-st-${esc(liqKey)}">${esc(getLiqStageLabel(stNum))}${!isPaid && l.dias_na_fase != null ? ` · ${l.dias_na_fase}d` : ""}</span>
+                    <span class="sh-fin-val tabular" style="margin-left:auto;" data-flip-id="liq-val-${esc(liqKey)}">${esc(fmtBRL(l.valor))}</span>
+                    <span class="mo-chevron" data-flip-id="liq-chev-${esc(liqKey)}" aria-hidden="true">▾</span>
+                  </div>
+                  <div class="sh-bar" style="margin:6px 0;"><span style="width:${pct}%;"></span></div>
+                  <div class="sh-ctt-meta">
+                    ${esc(l.fornecedor || "—")}
+                    ${l.raw?.situacao_siloms ? ` · SILOMS: ${esc(l.raw.situacao_siloms)}` : ""}
+                    ${l.data_entrada ? ` · Entrada: ${esc(l.data_entrada)}` : ""}
+                    ${l.data_vencimento ? ` · <strong>Ref./Venc.: ${esc(l.data_vencimento)}</strong>` : ""}
+                  </div>
+                </div>
+                <div class="mo-card-detail-slot">${exp ? renderLiquidacaoDetail(l, stNum) : ""}</div>
+              </article>
+            </div>`;
         }).join("")}
       </div>
     `;
@@ -1696,7 +1738,7 @@
       </div>
 
       <div class="sh-toolbar">
-        <input type="search" class="ck-input sh-search" placeholder="Buscar IL, PI, PTRES, ND, Ação, NC, observação ou contrato..." value="${esc(hs.q)}" oninput="window.SCONT_SILOMS_HUB.setQuery(this.value)" />
+        ${renderHubSearch("hub-lotacao", hs.q, "Buscar IL, PI, PTRES, ND, Ação, NC, observação ou contrato...", "window.SCONT_SILOMS_HUB.setQuery(this.value,'hub-lotacao',this.selectionStart)")}
         <div class="sh-chips">
           <button type="button" class="filter-chip ${hs.lotMode === "contratos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setLotMode('contratos')">Contratos (Auto + PIs)</button>
           <button type="button" class="filter-chip ${hs.lotMode === "todos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setLotMode('todos')">Todos os ILs (${Math.max(0, hs.lotacao.length - omitCount)})</button>
@@ -1724,57 +1766,106 @@
           </div>
         </div>` : ""}
 
-      <div class="sh-list">
+      <div class="sh-list" data-mo-grid="lotacao">
         ${!filtered.length ? `<div class="glass-card sh-empty">${hs.lotMode === "omitidos" ? "Nenhum Indicador de Lotação omitido." : "Nenhum Indicador de Lotação neste filtro. Experimente alternar para Todos os ILs ou ajustar PIs/Ações."}</div>` : filtered.map((il) => {
           const exp = hs.expandedIl === il.indicador;
           const isOmit = (hs.config.ils_omitidos || []).map((x) => x.toUpperCase()).includes(String(il.indicador).toUpperCase());
-          const obs = il.raw?.["Observação"] || "";
           const desc = il.raw?.["Descrição"] || "";
           return `
-            <article class="glass-card sh-row-card ${exp ? "expanded" : ""}">
-              <div class="sh-ctt-head" onclick="window.SCONT_SILOMS_HUB.toggleIl('${esc(il.indicador)}')">
-                <div class="sh-ctt-main">
-                  <div class="sh-ctt-top">
-                    <strong class="tabular">${esc(il.indicador)}</strong>
-                    <span class="sh-pill info tabular">PI ${esc(il.plano_interno || "—")}</span>
-                    <span class="sh-pill tabular">ND ${esc(il.natureza)}${il.subelemento ? `.${esc(il.subelemento)}` : ""}</span>
-                    ${il.acao ? `<span class="sh-pill tabular">Ação ${esc(il.acao)}</span>` : ""}
-                    ${il.vinculado_contrato ? `<span class="sh-pill ok">Vínculo Contrato</span>` : ""}
-                    ${isOmit ? `<span class="sh-pill warn">Omitido</span>` : ""}
-                  </div>
-                  <div class="sh-ctt-meta">
-                    PTRES ${esc(il.ptres || "—")} · Creditado ${esc(fmtBRL(il.creditado))} · Utilizado ${esc(fmtBRL(il.utilizado))}
-                    ${(il.contratos_vinculados || []).length ? ` · Contratos: <strong>${esc(il.contratos_vinculados.join(", "))}</strong>` : ""}
-                  </div>
-                  ${desc ? `<div class="sh-ctt-meta" style="color:var(--text-body);">${esc(desc.slice(0, 120))}${desc.length > 120 ? "…" : ""}</div>` : ""}
-                </div>
-                <div class="sh-ctt-fin" style="min-width:130px;">
-                  <div class="sh-fin-val tabular" style="color:var(--green, #1b7a50);">${esc(fmtBRL(il.saldo))}</div>
-                  <div class="sh-fin-sub">${exp ? "Recolher ▲" : "Detalhes ▼"}</div>
-                </div>
-              </div>
-              ${exp ? `
-                <div class="sh-ctt-detail">
-                  <div class="sh-detail-box">
-                    <div class="sh-box-head">
-                      <span>Detalhamento & Observação do IL</span>
-                      <button type="button" class="ck-btn ${isOmit ? "primary" : "quiet"}" style="height:26px;font-size:11.5px;" onclick="event.stopPropagation(); window.SCONT_SILOMS_HUB.toggleOmitIl('${esc(il.indicador)}')">
-                        ${isOmit ? "Restaurar na relação" : "Não aplicável · Omitir"}
-                      </button>
+            <div class="mo-reveal-item">
+              <article class="glass-card sh-row-card sh-il-card mo-morph-card ${exp ? "expanded is-expanded" : ""}" data-il="${esc(il.indicador)}" data-flip-id="il-card-${esc(il.indicador)}" aria-expanded="${exp ? "true" : "false"}">
+                <div class="sh-ctt-head" onclick="window.SCONT_SILOMS_HUB.toggleIl('${esc(il.indicador)}')">
+                  <div class="sh-ctt-main">
+                    <div class="sh-ctt-top">
+                      <strong class="tabular" data-flip-id="il-id-${esc(il.indicador)}">${esc(il.indicador)}</strong>
+                      <span class="sh-pill info tabular">PI ${esc(il.plano_interno || "—")}</span>
+                      <span class="sh-pill tabular">ND ${esc(il.natureza)}${il.subelemento ? `.${esc(il.subelemento)}` : ""}</span>
+                      ${il.acao ? `<span class="sh-pill tabular">Ação ${esc(il.acao)}</span>` : ""}
+                      ${il.vinculado_contrato ? `<span class="sh-pill ok">Vínculo Contrato</span>` : ""}
+                      ${isOmit ? `<span class="sh-pill warn">Omitido</span>` : ""}
                     </div>
-                    ${obs ? `<div class="sh-il-obs"><strong>Observação (SILOMS):</strong><p>${esc(obs)}</p></div>` : `<div class="sh-muted-line">Sem observação registrada no SILOMS.</div>`}
-                    ${desc ? `<div class="sh-il-obs" style="margin-top:6px;"><strong>Descrição:</strong><p>${esc(desc)}</p></div>` : ""}
-                    <div class="sh-kv-grid" style="margin-top:8px;">
-                      <div><span>UG Executora / Credora</span><strong>${esc(il.ug_exec || "—")} / ${esc(il.ug_cred || "—")}</strong></div>
-                      <div><span>Fonte / Gestão / Ano</span><strong class="tabular">${esc(il.fonte || "—")} · ${esc(il.raw?.["Gestão"] || "—")} · ${esc(il.ano || "—")}</strong></div>
-                      <div><span>Projetos / Situação</span><strong>${esc(il.projetos || "—")} · ${esc(il.raw?.["Situação"] || "Ativo")}</strong></div>
-                      <div><span>Notas de Crédito</span><strong class="tabular">${esc(il.notas_credito || "—")}</strong></div>
+                    <div class="sh-ctt-meta">
+                      PTRES ${esc(il.ptres || "—")} · Creditado ${esc(fmtBRL(il.creditado))} · Utilizado ${esc(fmtBRL(il.utilizado))}
+                      ${(il.contratos_vinculados || []).length ? ` · Contratos: <strong>${esc(il.contratos_vinculados.join(", "))}</strong>` : ""}
                     </div>
+                    ${desc ? `<div class="sh-ctt-meta" style="color:var(--text-body);">${esc(desc.slice(0, 120))}${desc.length > 120 ? "…" : ""}</div>` : ""}
+                  </div>
+                  <div class="sh-ctt-fin" style="min-width:130px;" data-flip-id="il-fin-${esc(il.indicador)}">
+                    <div class="sh-fin-val tabular" style="color:var(--green, #1b7a50);">${esc(fmtBRL(il.saldo))}</div>
+                    <div class="sh-fin-sub"><span class="mo-chevron" data-flip-id="il-chev-${esc(il.indicador)}" aria-hidden="true">▾</span></div>
                   </div>
                 </div>
-              ` : ""}
-            </article>`;
+                <div class="mo-card-detail-slot">${exp ? renderIlDetail(il, isOmit) : ""}</div>
+              </article>
+            </div>`;
         }).join("")}
+      </div>
+    `;
+  }
+
+  function renderEmpenhoDetail(e, forn) {
+    return `
+      <div class="sh-ctt-detail">
+        <div class="sh-detail-box mo-detail-stagger">
+          <div class="sh-box-head">
+            <span>Detalhamento do Empenho / Fornecedor</span>
+            ${e.contrato ? `<button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" onclick="event.stopPropagation(); window.SCONT_SILOMS_HUB.openContrato('${esc(e.contrato)}')">Abrir Contrato ${esc(e.contrato)} ›</button>` : ""}
+          </div>
+          <div class="sh-kv-grid">
+            <div><span>Fornecedor</span><strong>${esc(forn.nome || "—")}</strong></div>
+            <div><span>CNPJ / CPF · Cód. SILOMS</span><strong class="tabular">${esc(forn.cnpjCpf || "—")}${forn.code ? ` · ${esc(forn.code)}` : ""}</strong></div>
+            <div><span>Valor Original / Atual</span><strong class="tabular">${esc(fmtBRL(e.valor_original))} / ${esc(fmtBRL(e.valor_atual || e.valor_original))}</strong></div>
+            <div><span>A Liquidar</span><strong class="tabular">${e.tipo_registro === "empenho" ? esc(fmtBRL(e.valor_a_liquidar)) : "—"}</strong></div>
+            <div><span>PAG / IL</span><strong class="tabular">${esc(e.pag || "—")}${e.indicador_lotacao ? ` · IL ${esc(e.indicador_lotacao)}` : ""}</strong></div>
+            <div><span>Emissão / Situação</span><strong class="tabular">${esc(e.data_emissao || "—")}${e.situacao || e.status ? ` · ${esc(e.situacao || e.status)}` : ""}</strong></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderLiquidacaoDetail(l, stNum) {
+    return `
+      <div class="sh-ctt-detail">
+        <div class="sh-detail-box mo-detail-stagger">
+          <div class="sh-box-head">
+            <span>Rastreamento da Nota Fiscal / Liquidação</span>
+            ${l.contrato ? `<button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" onclick="event.stopPropagation(); window.SCONT_SILOMS_HUB.openContrato('${esc(l.contrato.split(",")[0].trim())}')">Abrir Contrato ›</button>` : ""}
+          </div>
+          <div class="sh-kv-grid">
+            <div><span>Fornecedor</span><strong>${esc(l.fornecedor || "—")}</strong></div>
+            <div><span>Etapa / Setor</span><strong>${esc(getLiqStageLabel(stNum))}${l.setor ? ` · ${esc(l.setor)}` : ""}</strong></div>
+            <div><span>Situação SILOMS</span><strong>${esc(l.raw?.situacao_siloms || l.status || "—")}</strong></div>
+            <div><span>Nota de Empenho</span><strong class="tabular">${esc(l.ne || "—")}</strong></div>
+            <div><span>Data de Entrada</span><strong class="tabular">${esc(l.data_entrada || "—")}</strong></div>
+            <div><span>Referência / Vencimento</span><strong class="tabular">${esc(l.data_vencimento || "—")}</strong></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderIlDetail(il, isOmit) {
+    const obs = il.raw?.["Observação"] || "";
+    const desc = il.raw?.["Descrição"] || "";
+    return `
+      <div class="sh-ctt-detail">
+        <div class="sh-detail-box mo-detail-stagger">
+          <div class="sh-box-head">
+            <span>Detalhamento & Observação do IL</span>
+            <button type="button" class="ck-btn ${isOmit ? "primary" : "quiet"}" style="height:26px;font-size:11.5px;" onclick="event.stopPropagation(); window.SCONT_SILOMS_HUB.toggleOmitIl('${esc(il.indicador)}')">
+              ${isOmit ? "Restaurar na relação" : "Não aplicável · Omitir"}
+            </button>
+          </div>
+          ${obs ? `<div class="sh-il-obs mo-detail-stagger"><strong>Observação (SILOMS):</strong><p>${esc(obs)}</p></div>` : `<div class="sh-muted-line">Sem observação registrada no SILOMS.</div>`}
+          ${desc ? `<div class="sh-il-obs mo-detail-stagger" style="margin-top:6px;"><strong>Descrição:</strong><p>${esc(desc)}</p></div>` : ""}
+          <div class="sh-kv-grid mo-detail-stagger" style="margin-top:8px;">
+            <div><span>UG Executora / Credora</span><strong>${esc(il.ug_exec || "—")} / ${esc(il.ug_cred || "—")}</strong></div>
+            <div><span>Fonte / Gestão / Ano</span><strong class="tabular">${esc(il.fonte || "—")} · ${esc(il.raw?.["Gestão"] || "—")} · ${esc(il.ano || "—")}</strong></div>
+            <div><span>Projetos / Situação</span><strong>${esc(il.projetos || "—")} · ${esc(il.raw?.["Situação"] || "Ativo")}</strong></div>
+            <div><span>Notas de Crédito</span><strong class="tabular">${esc(il.notas_credito || "—")}</strong></div>
+          </div>
+        </div>
       </div>
     `;
   }
@@ -1891,10 +1982,18 @@
     reload() { loadAll(true); },
     sync(mods) { triggerSync(mods); },
     setSubtab(t) { hs.subtab = t; hs.q = ""; rerender(); },
-    setQuery(v) { hs.q = v; rerender(); },
+    setQuery(v, searchId, caretPos) {
+      hs.q = v;
+      rerender();
+      if (searchId && window.SCONT_MOTION) window.SCONT_MOTION.restoreSearchFocus(searchId, caretPos);
+    },
     setCttView(v) { hs.cttView = v; rerender(); },
     setCttFilter(f) { hs.cttFilter = f; hs.cttView = "lista"; rerender(); },
-    setPersonQuery(v) { hs.personQuery = v; rerender(); },
+    setPersonQuery(v, caretPos) {
+      hs.personQuery = v;
+      rerender();
+      if (window.SCONT_MOTION) window.SCONT_MOTION.restoreSearchFocus("hub-pessoas", caretPos);
+    },
     selectPerson(key) { hs.selectedPerson = hs.selectedPerson === key ? "" : key; rerender(); },
     lookupPersonByName(name) {
       hs.subtab = "contratos";
@@ -1926,8 +2025,157 @@
     setLiqStage(s) { hs.liqStage = s; rerender(); },
     setLotMode(m) { hs.lotMode = m; rerender(); },
     setDilFilter(f) { hs.dilFilter = f; rerender(); },
-    toggleCtt(num) { hs.expandedCtt = hs.expandedCtt === num ? "" : num; hs.editingMetaCtt = ""; rerender(); },
-    toggleIl(ind) { hs.expandedIl = hs.expandedIl === ind ? "" : ind; rerender(); },
+    toggleCtt(num) {
+      const next = hs.expandedCtt === num ? "" : num;
+      const expanding = Boolean(next);
+      hs.expandedCtt = next;
+      hs.editingMetaCtt = "";
+
+      const gridEl = document.querySelector("#siloms-hub-root .sh-ctt-grid");
+      const cardEl = gridEl
+        ? Array.from(gridEl.querySelectorAll(".sh-ctt-card")).find((el) => el.dataset.ctt === num)
+        : null;
+
+      if (!gridEl || !cardEl || !window.SCONT_MOTION) {
+        rerender();
+        return;
+      }
+
+      window.SCONT_MOTION.flipAccordion({
+        gridEl,
+        cardEl,
+        expanding,
+        mutate: () => {
+          gridEl.querySelectorAll(".sh-ctt-card.is-expanded").forEach((other) => {
+            if (other === cardEl && expanding) return;
+            other.classList.remove("expanded", "is-expanded");
+            other.setAttribute("aria-expanded", "false");
+            const slot = other.querySelector(".mo-card-detail-slot");
+            if (slot) slot.innerHTML = "";
+          });
+          if (expanding) {
+            const c = hs.contratos.find((x) => x.numero_contrato === num);
+            cardEl.classList.add("expanded", "is-expanded");
+            cardEl.setAttribute("aria-expanded", "true");
+            const slot = cardEl.querySelector(".mo-card-detail-slot");
+            if (slot && c) slot.innerHTML = renderContratoDetail(c, getLinksForContrato(c));
+          }
+        },
+      });
+    },
+    toggleIl(ind) {
+      const next = hs.expandedIl === ind ? "" : ind;
+      const expanding = Boolean(next);
+      hs.expandedIl = next;
+
+      const gridEl = document.querySelector('#siloms-hub-root [data-mo-grid="lotacao"]');
+      const cardEl = gridEl
+        ? Array.from(gridEl.querySelectorAll(".sh-il-card")).find((el) => el.dataset.il === ind)
+        : null;
+
+      if (!gridEl || !cardEl || !window.SCONT_MOTION) {
+        rerender();
+        return;
+      }
+
+      window.SCONT_MOTION.flipAccordion({
+        gridEl,
+        cardEl,
+        expanding,
+        mutate: () => {
+          gridEl.querySelectorAll(".sh-il-card.is-expanded").forEach((other) => {
+            if (other === cardEl && expanding) return;
+            other.classList.remove("expanded", "is-expanded");
+            other.setAttribute("aria-expanded", "false");
+            const slot = other.querySelector(".mo-card-detail-slot");
+            if (slot) slot.innerHTML = "";
+          });
+          if (expanding) {
+            const il = hs.lotacao.find((x) => x.indicador === ind);
+            const isOmit = (hs.config.ils_omitidos || []).map((x) => x.toUpperCase()).includes(String(ind).toUpperCase());
+            cardEl.classList.add("expanded", "is-expanded");
+            cardEl.setAttribute("aria-expanded", "true");
+            const slot = cardEl.querySelector(".mo-card-detail-slot");
+            if (slot && il) slot.innerHTML = renderIlDetail(il, isOmit);
+          }
+        },
+      });
+    },
+    toggleEmp(empKey) {
+      const next = hs.expandedEmp === empKey ? "" : empKey;
+      const expanding = Boolean(next);
+      hs.expandedEmp = next;
+
+      const gridEl = document.querySelector('#siloms-hub-root [data-mo-grid="empenhos"]');
+      const cardEl = gridEl
+        ? Array.from(gridEl.querySelectorAll(".sh-emp-card")).find((el) => el.dataset.empKey === empKey)
+        : null;
+
+      if (!gridEl || !cardEl || !window.SCONT_MOTION) {
+        rerender();
+        return;
+      }
+
+      const fornIndex = buildEmpenhoFornecedorIndex();
+      window.SCONT_MOTION.flipAccordion({
+        gridEl,
+        cardEl,
+        expanding,
+        mutate: () => {
+          gridEl.querySelectorAll(".sh-emp-card.is-expanded").forEach((other) => {
+            if (other === cardEl && expanding) return;
+            other.classList.remove("expanded", "is-expanded");
+            other.setAttribute("aria-expanded", "false");
+            const slot = other.querySelector(".mo-card-detail-slot");
+            if (slot) slot.innerHTML = "";
+          });
+          if (expanding) {
+            const emp = hs.empenhos.find((x, idx) => String(x.ne || x.identificador || `emp-${idx}`) === empKey);
+            cardEl.classList.add("expanded", "is-expanded");
+            cardEl.setAttribute("aria-expanded", "true");
+            const slot = cardEl.querySelector(".mo-card-detail-slot");
+            if (slot && emp) slot.innerHTML = renderEmpenhoDetail(emp, resolveEmpenhoFornecedor(emp, fornIndex));
+          }
+        },
+      });
+    },
+    toggleLiq(liqKey) {
+      const next = hs.expandedLiq === liqKey ? "" : liqKey;
+      const expanding = Boolean(next);
+      hs.expandedLiq = next;
+
+      const gridEl = document.querySelector('#siloms-hub-root [data-mo-grid="liquidacao"]');
+      const cardEl = gridEl
+        ? Array.from(gridEl.querySelectorAll(".sh-liq-card")).find((el) => el.dataset.liqKey === liqKey)
+        : null;
+
+      if (!gridEl || !cardEl || !window.SCONT_MOTION) {
+        rerender();
+        return;
+      }
+
+      window.SCONT_MOTION.flipAccordion({
+        gridEl,
+        cardEl,
+        expanding,
+        mutate: () => {
+          gridEl.querySelectorAll(".sh-liq-card.is-expanded").forEach((other) => {
+            if (other === cardEl && expanding) return;
+            other.classList.remove("expanded", "is-expanded");
+            other.setAttribute("aria-expanded", "false");
+            const slot = other.querySelector(".mo-card-detail-slot");
+            if (slot) slot.innerHTML = "";
+          });
+          if (expanding) {
+            const liq = hs.liquidacao.find((x, idx) => String(x.nr_documento || `liq-${idx}`) === liqKey);
+            cardEl.classList.add("expanded", "is-expanded");
+            cardEl.setAttribute("aria-expanded", "true");
+            const slot = cardEl.querySelector(".mo-card-detail-slot");
+            if (slot && liq) slot.innerHTML = renderLiquidacaoDetail(liq, getLiqStageNum(liq));
+          }
+        },
+      });
+    },
     toggleOmitIl(ind) {
       const up = String(ind || "").toUpperCase();
       const list = [...(hs.config.ils_omitidos || [])].map((x) => String(x).toUpperCase());
