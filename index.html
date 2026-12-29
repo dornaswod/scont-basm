@@ -1787,8 +1787,8 @@
       from { opacity: 0; transform: translate3d(-18px, 0, 0) scale(0.992); }
       to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
     }
-    .tab-enter-right { will-change: transform, opacity; animation: tabEnterRight 0.36s var(--motion-glide) both; }
-    .tab-enter-left { will-change: transform, opacity; animation: tabEnterLeft 0.36s var(--motion-glide) both; }
+    .tab-enter-right { animation: tabEnterRight 0.34s var(--motion-glide); }
+    .tab-enter-left { animation: tabEnterLeft 0.34s var(--motion-glide); }
     @media (prefers-reduced-motion: reduce) {
       .tab-enter-right, .tab-enter-left { animation: none !important; }
       .tabbar-morph, .tabbar-morph::before, .tabbar-morph .dock-label, .tab-btn, .tab-btn svg { transition: none !important; }

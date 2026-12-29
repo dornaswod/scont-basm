@@ -14,6 +14,9 @@
     sheet: null,
     selectedAlertKey: null,
     desktopAlertSpec: null,
+    selectedJobId: null,
+    mobileLevel: "home",
+    mobileQueueSection: null,
     verifyMenuOpen: false,
     cmdOpen: false, cmdQuery: "", cmdIndex: 0,
     channel: null, hubLiveChannel: null, realtimeStatus: "", pollTimer: null, tickTimer: null, missionTimer: null, keyBound: false, busy: false,
@@ -28,6 +31,7 @@
 
   const host = () => window.SCONT_COCKPIT_HOST || {};
   const sb = () => host().sb;
+  const ic = (name, size = 16, cls = "") => (window.SCONT_ICONS ? window.SCONT_ICONS.icon(name, { size, cls }) : "");
   const plural = (n, singular, pluralForm) => `${Number(n || 0)} ${Number(n || 0) === 1 ? singular : pluralForm}`;
   const AI_MERIT_CACHE_KEY = "scont_cockpit_ai_merit_v1";
 
@@ -1988,7 +1992,7 @@
         <div class="ck-field">
           <div class="ck-as-field-head">
             <label class="ck-label" for="ck-draft-despacho" style="margin:0;">${isReturnMode ? "Ressalva / despacho de devolução" : "Despacho no SILOMS"}</label>
-            ${isOwnerAiAllowed() ? `<button type="button" class="ck-ai-gen-btn" id="ck-ai-stream-btn">✨ Gerar com IA</button>` : ""}
+            ${isOwnerAiAllowed() ? `<button type="button" class="ck-ai-gen-btn" id="ck-ai-stream-btn">${ic("sparkles", 13)}<span>Gerar com IA</span></button>` : ""}
           </div>
           <textarea id="ck-draft-despacho" class="ck-textarea" placeholder="${isReturnMode ? "Descreva a ressalva para devolução..." : "Escreva o despacho ou gere com IA..."}">${esc(spec.draftDespacho ?? chosen.despacho ?? "")}</textarea>
         </div>
@@ -2028,36 +2032,36 @@
     const actionMenuHtml = `
       <div class="ck-action-menu-grid" role="list" aria-label="Ações do subprocesso">
         <button type="button" class="ck-action-tile" data-ck-subview="anexos">
-          <span class="ck-action-tile-ico blue">📎</span>
+          <span class="ck-action-tile-ico blue">${ic("paperclip", 17)}</span>
           <span class="ck-action-tile-copy">
             <strong>Conferir anexos e auditoria</strong>
             <span>${esc(av?.documento ? `Anexo: ${av.documento}` : "Metadados, despacho recebido e análise IA")}</span>
           </span>
-          <span class="ck-chevron" aria-hidden="true">›</span>
+          <span class="ck-chevron" aria-hidden="true">${ic("chevron-right", 16)}</span>
         </button>
         <button type="button" class="ck-action-tile" data-ck-subview="encaminhar">
-          <span class="ck-action-tile-ico green">➤</span>
+          <span class="ck-action-tile-ico green">${ic("send", 17)}</span>
           <span class="ck-action-tile-copy">
             <strong>Encaminhar no SILOMS</strong>
             <span>Destino sugerido: ${esc(destLabel)}</span>
           </span>
-          <span class="ck-chevron" aria-hidden="true">›</span>
+          <span class="ck-chevron" aria-hidden="true">${ic("chevron-right", 16)}</span>
         </button>
         <button type="button" class="ck-action-tile" data-ck-subview="devolver">
-          <span class="ck-action-tile-ico amber">↩</span>
+          <span class="ck-action-tile-ico amber">${ic("undo", 17)}</span>
           <span class="ck-action-tile-copy">
             <strong>Devolver com ressalva</strong>
             <span>Registrar pendência e retornar o processo</span>
           </span>
-          <span class="ck-chevron" aria-hidden="true">›</span>
+          <span class="ck-chevron" aria-hidden="true">${ic("chevron-right", 16)}</span>
         </button>
         <button type="button" class="ck-action-tile" data-ck-subview="fiscal">
-          <span class="ck-action-tile-ico purple">✉</span>
+          <span class="ck-action-tile-ico purple">${ic("mail", 17)}</span>
           <span class="ck-action-tile-copy">
             <strong>Enviar e-mail ao fiscal</strong>
             <span>Disparo rastreado pelo Zimbra da Subseção</span>
           </span>
-          <span class="ck-chevron" aria-hidden="true">›</span>
+          <span class="ck-chevron" aria-hidden="true">${ic("chevron-right", 16)}</span>
         </button>
       </div>
       <div class="ck-menu-foot-actions">
@@ -2522,7 +2526,7 @@
     });
     document.addEventListener("click", (e) => {
       if (!cs.verifyMenuOpen) return;
-      if (!e.target.closest("#ck-verify-split")) {
+      if (!e.target.closest("#ck-verify-split") && !e.target.closest("#ck-verify-mobile-portal")) {
         cs.verifyMenuOpen = false;
         rerender();
       }
@@ -2822,8 +2826,65 @@
     return "";
   }
 
+  function syncVerifyMobilePortal() {
+    let portal = document.getElementById("ck-verify-mobile-portal");
+    const isMob = typeof window !== "undefined" && window.innerWidth < 1024;
+    if (!cs.verifyMenuOpen || !isMob || host().ui?.tab !== "cockpit") {
+      if (portal) portal.remove();
+      return;
+    }
+    if (!portal) {
+      portal = document.createElement("div");
+      portal.id = "ck-verify-mobile-portal";
+      document.body.appendChild(portal);
+    }
+    portal.innerHTML = `
+      <div class="ck-split-backdrop open" data-ck-portal-act="close_verify_menu" aria-hidden="true"></div>
+      <div class="ck-split-menu open is-mobile-portal" role="menu" aria-label="Opções de conferência">
+        <div class="ck-split-menu-head">
+          <span>Escolher rotina</span>
+          <button type="button" class="ck-split-close-mob" data-ck-portal-act="close_verify_menu" aria-label="Fechar menu">${ic("x", 15)}</button>
+        </div>
+        <button type="button" class="ck-split-item" role="menuitem" data-ck-portal-act="verify_all">
+          <span class="ck-split-item-ico all">${ic("refresh", 14)}</span>
+          <span class="ck-split-item-copy"><strong>Conferência completa</strong><span>SIGADAER + SILOMS + Zimbra em paralelo</span></span>
+        </button>
+        <button type="button" class="ck-split-item" role="menuitem" data-ck-portal-act="verify_sigadaer">
+          <span class="ck-split-item-ico sig">${ic("tab-sigadaer", 14)}</span>
+          <span class="ck-split-item-copy"><strong>Atualizar apenas SIGADAER</strong><span>Sincronizar caixa de entrada e ofícios</span></span>
+        </button>
+        <button type="button" class="ck-split-item" role="menuitem" data-ck-portal-act="verify_siloms">
+          <span class="ck-split-item-ico sil">${ic("tab-contracts", 14)}</span>
+          <span class="ck-split-item-copy"><strong>Atualizar apenas SILOMS</strong><span>Auditar subprocessos e anexos pendentes</span></span>
+        </button>
+        <button type="button" class="ck-split-item" role="menuitem" data-ck-portal-act="verify_zimbra">
+          <span class="ck-split-item-ico zim">${ic("tab-mail", 14)}</span>
+          <span class="ck-split-item-copy"><strong>Atualizar apenas Zimbra</strong><span>Sincronizar e-mails e triagem institucional</span></span>
+        </button>
+        <div class="ck-split-divider" role="separator"></div>
+        <button type="button" class="ck-split-item highlight" role="menuitem" data-ck-portal-act="verify_routine">
+          <span class="ck-split-item-ico rot">${ic("list-checks", 14)}</span>
+          <span class="ck-split-item-copy"><strong>Despachos rotineiros</strong><span>Empenhos (fiscal e autuação SILOMS) + Portarias (SIGADAER)</span></span>
+        </button>
+      </div>`;
+    portal.onclick = (ev) => {
+      const btn = ev.target.closest("[data-ck-portal-act]");
+      if (!btn) return;
+      const k = btn.dataset.ckPortalAct;
+      cs.verifyMenuOpen = false;
+      portal.remove();
+      if (k === "close_verify_menu") { rerender(); return; }
+      const fake = document.querySelector(`#ck-root [data-ck-act="${k}"]`);
+      if (fake) fake.click();
+      else {
+        rerender();
+        if (k === "verify_all") enqueueJob("siloms", "run", "dry_run", { rotina: cs.form.rotina, all_flows: cs.form.allFlows, headless: cs.form.headless });
+      }
+    };
+  }
+
   function rerender() {
-    if (host().ui?.tab !== "cockpit") { syncMissionTimer(); return; }
+    if (host().ui?.tab !== "cockpit") { syncMissionTimer(); syncVerifyMobilePortal(); return; }
     const c = document.getElementById("app-content");
     if (!c) return;
     let root = c.querySelector("#ck-root");
@@ -2863,6 +2924,7 @@
       toolEl.innerHTML = parts.toolbar;
       bindScopeSelect(root);
     }
+    syncVerifyMobilePortal();
 
     const bgEl = root.querySelector("#ck-slot-bg");
     if (bgEl) {
@@ -3741,7 +3803,7 @@
 
     if (!blocks.length) {
       return `<div class="ck-list"><div class="ck-empty">
-        <div class="ck-empty-icon">✓</div>
+        <div class="ck-empty-icon">${ic("check-circle", 22)}</div>
         <div class="ck-empty-title">Caixa em dia</div>
         <div class="ck-empty-sub">Nenhuma ressalva ou remessa pendente. Clique em <strong>Atualizar Hub</strong> para conferir SIGADAER, SILOMS e Zimbra.</div>
       </div></div>`;
@@ -3788,9 +3850,183 @@
         ? `${activeAlerts.length ? plural(activeAlerts.length, "pendência", "pendências") : ""}${activeAlerts.length && waiting.length ? " · " : ""}${waiting.length ? `${waiting.length} aguardando confirmação` : ""}` || `${plural(inboxBadge, "item", "itens")} na caixa`
         : "Tudo em dia · Auditoria automática de anexos ativa");
 
+    const renderSplitMenuControl = (compactLabel = "Atualizar Hub") => `
+        <div class="ck-split-wrap ${cs.verifyMenuOpen ? "open" : ""}" id="ck-verify-split">
+          <div class="ck-split-btn">
+            <button type="button" class="ck-split-main" data-ck-act="verify_all" title="Executar conferência completa: SIGADAER + SILOMS + Zimbra">
+              ${ic("refresh", 14)}
+              <span>${esc(compactLabel)}</span>
+            </button>
+            <span class="ck-split-sep" aria-hidden="true"></span>
+            <button type="button" class="ck-split-caret" data-ck-act="toggle_verify_menu" aria-haspopup="menu" aria-expanded="${cs.verifyMenuOpen ? "true" : "false"}" aria-label="Opções de atualização da Cabine" title="Escolher sistema ou despachos rotineiros">
+              ${ic("chevron-down", 13)}
+            </button>
+          </div>
+          <div class="ck-split-backdrop ${cs.verifyMenuOpen ? "open" : ""}" data-ck-act="close_verify_menu" aria-hidden="true"></div>
+          <div class="ck-split-menu ${cs.verifyMenuOpen ? "open" : ""}" role="menu" aria-label="Opções de conferência">
+            <div class="ck-split-menu-head">
+              <span>Escolher rotina</span>
+              <button type="button" class="ck-split-close-mob" data-ck-act="close_verify_menu" aria-label="Fechar menu">${ic("x", 15)}</button>
+            </div>
+            <button type="button" class="ck-split-item" role="menuitem" data-ck-act="verify_all">
+              <span class="ck-split-item-ico all">${ic("refresh", 14)}</span>
+              <span class="ck-split-item-copy">
+                <strong>Conferência completa</strong>
+                <span>SIGADAER + SILOMS + Zimbra em paralelo</span>
+              </span>
+            </button>
+            <button type="button" class="ck-split-item" role="menuitem" data-ck-act="verify_sigadaer">
+              <span class="ck-split-item-ico sig">${ic("tab-sigadaer", 14)}</span>
+              <span class="ck-split-item-copy">
+                <strong>Atualizar apenas SIGADAER</strong>
+                <span>Sincronizar caixa de entrada e ofícios</span>
+              </span>
+            </button>
+            <button type="button" class="ck-split-item" role="menuitem" data-ck-act="verify_siloms">
+              <span class="ck-split-item-ico sil">${ic("tab-contracts", 14)}</span>
+              <span class="ck-split-item-copy">
+                <strong>Atualizar apenas SILOMS</strong>
+                <span>Auditar subprocessos e anexos pendentes</span>
+              </span>
+            </button>
+            <button type="button" class="ck-split-item" role="menuitem" data-ck-act="verify_zimbra">
+              <span class="ck-split-item-ico zim">${ic("tab-mail", 14)}</span>
+              <span class="ck-split-item-copy">
+                <strong>Atualizar apenas Zimbra</strong>
+                <span>Sincronizar e-mails e triagem institucional</span>
+              </span>
+            </button>
+            <div class="ck-split-divider" role="separator"></div>
+            <button type="button" class="ck-split-item highlight" role="menuitem" data-ck-act="verify_routine">
+              <span class="ck-split-item-ico rot">${ic("list-checks", 14)}</span>
+              <span class="ck-split-item-copy">
+                <strong>Despachos rotineiros</strong>
+                <span>Empenhos (fiscal e autuação SILOMS) + Portarias (SIGADAER)</span>
+              </span>
+            </button>
+          </div>
+        </div>`;
+
+    const isMobile = typeof window !== "undefined" && window.innerWidth < 1024;
+    const banner = renderBanner(st);
+    const bg = renderBgStrip(activeAlerts);
+
+    if (isMobile) {
+      if (cs.mobileLevel !== "list") {
+        const topbar = `<div class="ck-topbar ck-topbar-mob">
+          <div>
+            <h2 class="ck-title ck-title-lg">Cabine</h2>
+            <div class="ck-sub">${esc(subtitle)}</div>
+          </div>
+          <div class="ck-top-right">
+            <button type="button" class="ck-station-pill ${esc(st.code)}" data-ck-act="station" title="Situação da estação e preferências">
+              ${renderStationStateIconSvg(st.code, st.net)}
+              <span data-station-label>${esc(st.label)}</span>
+            </button>
+          </div>
+        </div>`;
+        const toolbar = `<div class="ck-toolbar ck-toolbar-mob">${renderSplitMenuControl("Atualizar Hub")}</div>`;
+        const sortedInbox = getSortedInbox();
+        const body = `
+          <div class="ck-rem-home">
+            <div class="sh-rem-grid">
+              <button type="button" class="sh-rem-tile" data-ck-mob-sec="alerts">
+                <div class="sh-rem-tile-top">
+                  <span class="sh-rem-ico red">${ic("alert-circle", 16)}</span>
+                  <strong class="sh-rem-count tabular">${activeAlerts.length}</strong>
+                </div>
+                <span class="sh-rem-label">Atenção</span>
+              </button>
+              <button type="button" class="sh-rem-tile" data-ck-mob-sec="waiting">
+                <div class="sh-rem-tile-top">
+                  <span class="sh-rem-ico blue">${ic("check-circle", 16)}</span>
+                  <strong class="sh-rem-count tabular">${waiting.length}</strong>
+                </div>
+                <span class="sh-rem-label">Confirmar</span>
+              </button>
+              <button type="button" class="sh-rem-tile" data-ck-mob-sec="sent">
+                <div class="sh-rem-tile-top">
+                  <span class="sh-rem-ico green">${ic("send", 16)}</span>
+                  <strong class="sh-rem-count tabular">${sentJobs.length}</strong>
+                </div>
+                <span class="sh-rem-label">Enviados</span>
+              </button>
+              <button type="button" class="sh-rem-tile" data-ck-mob-sec="history">
+                <div class="sh-rem-tile-top">
+                  <span class="sh-rem-ico indigo">${ic("clock", 16)}</span>
+                  <strong class="sh-rem-count tabular">${cs.jobs.length}</strong>
+                </div>
+                <span class="sh-rem-label">Atividade</span>
+              </button>
+            </div>
+
+            <div class="sh-rem-group-title">Rotinas e Estação</div>
+            <div class="sh-rem-list">
+              ${sortedInbox.length ? `
+                <button type="button" class="sh-rem-row" data-ck-mob-sec="inbox">
+                  <span class="sh-rem-row-ico blue">${ic("inbox", 15)}</span>
+                  <span class="sh-rem-row-label">Ofícios e Mensagens</span>
+                  <span class="sh-rem-row-count tabular">${sortedInbox.length}</span>
+                  <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+                </button>` : ""}
+              <button type="button" class="sh-rem-row" data-ck-act="verify_routine">
+                <span class="sh-rem-row-ico amber">${ic("list-checks", 15)}</span>
+                <span class="sh-rem-row-label">Despachos rotineiros (SILOMS + Portarias)</span>
+                <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+              </button>
+              <button type="button" class="sh-rem-row" data-ck-act="station">
+                <span class="sh-rem-row-ico purple">${ic("sliders", 15)}</span>
+                <span class="sh-rem-row-label">Estação da base e preferências</span>
+                <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+              </button>
+              <button type="button" class="sh-rem-row" data-ck-act="cmd">
+                <span class="sh-rem-row-ico blue">${ic("command", 15)}</span>
+                <span class="sh-rem-row-label">Paleta de comandos rápidos</span>
+                <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+              </button>
+            </div>
+          </div>`;
+        return { topbar, banner, toolbar, bg, body, stationLabel: st.label };
+      }
+
+      const sec = cs.mobileQueueSection || "alerts";
+      const secTitles = {
+        alerts: "Atenção necessária",
+        waiting: "Aguardando confirmação",
+        sent: "Enviados",
+        history: "Atividade recente",
+        inbox: "Ofícios e Mensagens",
+      };
+      const topbar = `<div class="sh-rem-l2-bar ck-l2-bar">
+        <button type="button" class="sh-rem-back-btn" data-ck-mob-back>
+          <span aria-hidden="true">‹</span>
+          <span>Cabine</span>
+        </button>
+        <div class="sh-rem-l2-title-wrap">
+          <h1 class="sh-rem-l2-title">${esc(secTitles[sec] || "Cabine")}</h1>
+        </div>
+        <button type="button" class="sg-secondary-btn sm" data-ck-act="toggle_verify_menu" title="Opções de atualização">${ic("refresh", 14)}</button>
+      </div>`;
+      const toolbar = cs.verifyMenuOpen ? `<div class="ck-toolbar ck-toolbar-mob">${renderSplitMenuControl("Atualizar Hub")}</div>` : "";
+      let body = "";
+      if (sec === "sent") body = renderJobsList(sentJobs, "Nenhum envio registrado ainda.");
+      else if (sec === "history") body = renderJobsList(cs.jobs.slice(0, 20), "Nenhuma atividade recente.");
+      else if (sec === "waiting") {
+        body = waiting.length
+          ? waiting.map((j) => renderWaitingSection(j)).join("")
+          : `<div class="ck-list"><div class="ck-empty"><div class="ck-empty-icon">${ic("check-circle", 22)}</div><div class="ck-empty-title">Nada aguardando confirmação</div><div class="ck-empty-sub">Quando um lote de encaminhamentos ou portarias estiver pronto, aparecerá aqui.</div></div></div>`;
+      } else if (sec === "alerts") {
+        body = activeAlerts.length
+          ? renderInboxView([], activeAlerts)
+          : `<div class="ck-list"><div class="ck-empty"><div class="ck-empty-icon">${ic("check-circle", 22)}</div><div class="ck-empty-title">Sem pendências de atenção</div><div class="ck-empty-sub">Todos os subprocessos auditados estão em conformidade.</div></div></div>`;
+      } else {
+        body = renderInboxView(waiting, activeAlerts);
+      }
+      return { topbar, banner, toolbar, bg, body, stationLabel: st.label };
+    }
+
     const topbar = `<div class="ck-topbar">
       <div>
-        <h2 class="ck-title">Cabine</h2>
         <div class="ck-sub">${esc(subtitle)}</div>
       </div>
       <div class="ck-top-right">
@@ -3798,11 +4034,9 @@
           ${renderStationStateIconSvg(st.code, st.net)}
           <span data-station-label>${esc(st.label)}</span>
         </button>
-        <button type="button" class="ck-btn icon-only" data-ck-act="cmd" title="Atalhos (⌘K)">⌘</button>
+        <button type="button" class="ck-btn icon-only" data-ck-act="cmd" title="Atalhos (⌘K)">${ic("command", 14)}</button>
       </div>
     </div>`;
-
-    const banner = renderBanner(st);
 
     const toolbar = `<div class="ck-toolbar">
       <div class="ck-seg">
@@ -3811,63 +4045,18 @@
         <button type="button" class="ck-seg-btn ${cs.view === "history" ? "active" : ""}" data-ck-view="history">Atividade</button>
       </div>
       <div class="ck-action-bar">
-        <div class="ck-split-wrap ${cs.verifyMenuOpen ? "open" : ""}" id="ck-verify-split">
-          <div class="ck-split-btn">
-            <button type="button" class="ck-split-main" data-ck-act="verify_all" title="Executar conferência completa: SIGADAER + SILOMS + Zimbra">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-              <span>Atualizar Hub</span>
-            </button>
-            <span class="ck-split-sep" aria-hidden="true"></span>
-            <button type="button" class="ck-split-caret" data-ck-act="toggle_verify_menu" aria-haspopup="menu" aria-expanded="${cs.verifyMenuOpen ? "true" : "false"}" aria-label="Opções de atualização da Cabine" title="Escolher sistema ou despachos rotineiros">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-          </div>
-          <div class="ck-split-menu ${cs.verifyMenuOpen ? "open" : ""}" role="menu" aria-label="Opções de conferência">
-            <div class="ck-split-menu-head">Escolher rotina</div>
-            <button type="button" class="ck-split-item" role="menuitem" data-ck-act="verify_sigadaer">
-              <span class="ck-split-item-ico sig">S</span>
-              <span class="ck-split-item-copy">
-                <strong>Atualizar apenas SIGADAER</strong>
-                <span>Sincronizar caixa de entrada e ofícios</span>
-              </span>
-            </button>
-            <button type="button" class="ck-split-item" role="menuitem" data-ck-act="verify_siloms">
-              <span class="ck-split-item-ico sil">L</span>
-              <span class="ck-split-item-copy">
-                <strong>Atualizar apenas SILOMS</strong>
-                <span>Auditar subprocessos e anexos pendentes</span>
-              </span>
-            </button>
-            <button type="button" class="ck-split-item" role="menuitem" data-ck-act="verify_zimbra">
-              <span class="ck-split-item-ico zim">Z</span>
-              <span class="ck-split-item-copy">
-                <strong>Atualizar apenas Zimbra</strong>
-                <span>Sincronizar e-mails e triagem institucional</span>
-              </span>
-            </button>
-            <div class="ck-split-divider" role="separator"></div>
-            <button type="button" class="ck-split-item highlight" role="menuitem" data-ck-act="verify_routine">
-              <span class="ck-split-item-ico rot">✓</span>
-              <span class="ck-split-item-copy">
-                <strong>Despachos rotineiros</strong>
-                <span>Empenhos (fiscal e autuação SILOMS) + Portarias (SIGADAER)</span>
-              </span>
-            </button>
-          </div>
-        </div>
+        ${renderSplitMenuControl("Atualizar Hub")}
       </div>
     </div>`;
 
-    const bg = renderBgStrip(activeAlerts);
-
-    const isDesktopSplit = typeof window !== "undefined" && window.innerWidth >= 1024 && cs.view === "inbox" && activeAlerts.length > 0;
-    let body = cs.view === "inbox"
+    let masterHtml = cs.view === "inbox"
       ? renderInboxView(waiting, activeAlerts)
       : cs.view === "sent"
         ? renderJobsList(sentJobs, "Nenhum envio registrado ainda.")
-        : renderJobsList(cs.jobs.slice(0, 15), "Nenhuma atividade recente.");
+        : renderJobsList(cs.jobs.slice(0, 20), "Nenhuma atividade recente.");
 
-    if (isDesktopSplit) {
+    let detailPaneHtml = "";
+    if (cs.view === "inbox" && activeAlerts.length > 0) {
       let selItem = activeAlerts.find((it) => it.key === cs.selectedAlertKey) || activeAlerts[0];
       if (selItem) {
         cs.selectedAlertKey = selItem.key;
@@ -3876,15 +4065,37 @@
         } else {
           cs.desktopAlertSpec.data = selItem;
         }
-        body = `
-          <div class="ck-desktop-split">
-            <div class="ck-master-col">${body}</div>
-            <aside class="ck-detail-pane" id="ck-desktop-detail-pane" aria-label="Detalhamento do subprocesso SILOMS">
-              ${renderAlertSheet(cs.desktopAlertSpec, { inlineDesktop: true })}
-            </aside>
+        detailPaneHtml = renderAlertSheet(cs.desktopAlertSpec, { inlineDesktop: true });
+      }
+    } else {
+      cs.desktopAlertSpec = null;
+      const pool = cs.view === "sent" ? sentJobs : (cs.view === "history" ? cs.jobs.slice(0, 20) : waiting);
+      const selJob = pool.find((j) => String(j.id) === String(cs.selectedJobId)) || pool[0] || null;
+      if (selJob) {
+        cs.selectedJobId = selJob.id;
+        detailPaneHtml = `<div class="ck-desktop-job-pane">${renderJobSheet(selJob)}</div>`;
+      } else {
+        detailPaneHtml = `
+          <div class="ck-desktop-empty-pane">
+            <div class="ck-empty-icon">${ic("tab-cockpit", 24)}</div>
+            <strong>${/^esta[çc][ãa]o/i.test(String(st.label || "")) ? esc(st.label) : `Estação ${esc(st.label)}`}</strong>
+            <p>Nenhuma pendência aguardando deliberação nesta fila. Use <strong>Atualizar Hub</strong> para auditar SIGADAER, SILOMS e Zimbra ou inicie uma rotina rápida abaixo.</p>
+            <div class="ck-desktop-quick-grid">
+              <button type="button" class="ck-btn primary" data-ck-act="verify_all">${ic("refresh", 14)}<span>Conferência completa</span></button>
+              <button type="button" class="ck-btn" data-ck-act="verify_routine">${ic("list-checks", 14)}<span>Despachos rotineiros</span></button>
+              <button type="button" class="ck-btn" data-ck-act="station">${ic("sliders", 14)}<span>Estação e preferências</span></button>
+            </div>
           </div>`;
       }
     }
+
+    const body = `
+      <div class="ck-desktop-split">
+        <div class="ck-master-col">${masterHtml}</div>
+        <aside class="ck-detail-pane" id="ck-desktop-detail-pane" aria-label="Detalhamento da Cabine">
+          ${detailPaneHtml}
+        </aside>
+      </div>`;
 
     return { topbar, banner, toolbar, bg, body, stationLabel: st.label };
   }
@@ -3915,6 +4126,7 @@
     if (!root) return;
     bindScopeSelect(root);
     syncMissionTimer();
+    syncVerifyMobilePortal();
     const bodyEl = root.querySelector("#ck-slot-body");
     if (bodyEl && window.SCONT_MOTION) {
       window.SCONT_MOTION.initScrollCards(bodyEl, {
@@ -3933,6 +4145,24 @@
           rerender();
         }
       });
+    } else if (desktopPane && cs.selectedJobId) {
+      const selJob = cs.jobs.find((x) => String(x.id) === String(cs.selectedJobId));
+      if (selJob) {
+        const stopBtn = desktopPane.querySelector("#ck-sheet-stop");
+        if (stopBtn) stopBtn.onclick = () => cancelJob(selJob.id);
+        desktopPane.querySelectorAll("[data-diag-act]").forEach((btn) => {
+          btn.onclick = () => runDiagAction(btn.dataset.diagAct, selJob);
+        });
+        desktopPane.querySelectorAll("[data-open-job-alert]").forEach((el) => {
+          el.onclick = () => {
+            const list = selJob.preview_summary?.pendencias_acao?.length
+              ? selJob.preview_summary.pendencias_acao
+              : (selJob.preview_summary?.alertas || []);
+            const al = list[Number(el.dataset.openJobAlert)];
+            if (al) openSheet({ type: "alert", data: { key: `${selJob.id}:${al.doc_id}`, job: selJob, alert: al } });
+          };
+        });
+      }
     }
 
     root.onclick = (e) => {
@@ -3947,7 +4177,22 @@
       }
 
       const vw = e.target.closest("[data-ck-view]");
-      if (vw) { cs.view = vw.dataset.ckView; return rerender(); }
+      if (vw) { cs.view = vw.dataset.ckView; cs.selectedJobId = null; return rerender(); }
+
+      const mobSec = e.target.closest("[data-ck-mob-sec]");
+      if (mobSec) {
+        cs.mobileLevel = "list";
+        cs.mobileQueueSection = mobSec.dataset.ckMobSec || "alerts";
+        cs.verifyMenuOpen = false;
+        return rerender();
+      }
+      const mobBack = e.target.closest("[data-ck-mob-back]");
+      if (mobBack) {
+        cs.mobileLevel = "home";
+        cs.mobileQueueSection = null;
+        cs.verifyMenuOpen = false;
+        return rerender();
+      }
 
       const dbg = e.target.closest("[data-dismiss-bg]");
       if (dbg) {
@@ -3988,6 +4233,11 @@
         if (k === "toggle_verify_menu") {
           e.stopPropagation();
           cs.verifyMenuOpen = !cs.verifyMenuOpen;
+          return rerender();
+        }
+        if (k === "close_verify_menu") {
+          e.stopPropagation();
+          cs.verifyMenuOpen = false;
           return rerender();
         }
         if (k === "verify_all") {
@@ -4088,7 +4338,13 @@
       const jobRow = e.target.closest("[data-open-job]");
       if (jobRow) {
         const job = cs.jobs.find((x) => x.id === jobRow.dataset.openJob);
-        if (job) openSheet({ type: "job", data: job });
+        if (job) {
+          if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+            cs.selectedJobId = job.id;
+            return rerender();
+          }
+          openSheet({ type: "job", data: job });
+        }
         return;
       }
 
@@ -7437,6 +7693,7 @@
       closeSheet();
       closeCmd();
       cs.verifyMenuOpen = false;
+      syncVerifyMobilePortal();
       cs.view = "inbox";
       cs.mobileLevel = "home";
       cs.mobileQueueSection = null;

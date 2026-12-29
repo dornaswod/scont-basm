@@ -579,7 +579,7 @@
     if (!row) {
       return `
         <div class="ev-detail-empty">
-          <div class="ev-empty-ico">📋</div>
+          <div class="ev-empty-ico">${window.SCONT_ICONS ? window.SCONT_ICONS.icon("clipboard-list", { size: 28 }) : ""}</div>
           <strong>Selecione um evento contratual</strong>
           <span>Escolha um acompanhamento na lista ou inicie um novo rito oficial de Reajuste, Repactuação, Prorrogação ou Reequilíbrio.</span>
         </div>
@@ -695,7 +695,7 @@
                       ${locked ? "disabled" : ""}
                       aria-label="${st.concluida ? "Desmarcar etapa" : "Concluir etapa"} ${idx + 1}"
                       onclick="window.SCONT_EVENTOS.toggleStep('${esc(row.id)}','${esc(st.id)}')"
-                    >${st.concluida ? "✓" : ""}</button>
+                    >${st.concluida ? (window.SCONT_ICONS ? window.SCONT_ICONS.icon("check", { size: 13 }) : "") : ""}</button>
                     <div class="ev-step-body">
                       <div class="ev-step-title-line">
                         <span class="ev-step-num tabular">${idx + 1}.</span>
