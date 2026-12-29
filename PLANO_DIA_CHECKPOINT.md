@@ -9,9 +9,9 @@
 | Etapa | Descrição | Status | Commits | Resumo |
 |---|---|---|---|---|
 | **Etapa 1** | Conexão INTRAER (MacBook), Botão da Cabine e Empenhos (PI, contagem real, movimentações) | `CONCLUIDA` | `siloms-cli`: `e0e97fd`<br>`scont-agent`: `5d96bd7`<br>`scont-basm`: `6c3ba83` | VPN condicional MacBook, botão split/dropdown Cabine, ícone estação, PI indexado/exibido, contagem real NEs e Movimentações recentes |
-| **Etapa 2** | Zimbra (Original + IA anti-alucinação + fix mobile) e Equipe / SLA | `CONCLUIDA` | `scont-agent`: `5aa6415`<br>`scont-basm`: (commit etapa-2) | Resumo IA no topo + Mensagem Original completa, prompt/guarda anti-alucinação + regressão, fix select mobile, sobrecarga relativa e SLA andamento 2d/5d |
-| **Etapa 3** | Padrão Apple Lembretes/Mail, Zero Zoom iOS e Card SILOMS | `EM_ANDAMENTO` | — | Iniciando Etapa 3 |
-| **Etapa 4** | Central de Acompanhamento de Eventos Contratuais (3 Ritos) | `PENDENTE` | — | Aguardando conclusão da Etapa 3 |
+| **Etapa 2** | Zimbra (Original + IA anti-alucinação + fix mobile) e Equipe / SLA | `CONCLUIDA` | `scont-agent`: `5aa6415`<br>`scont-basm`: `ca010ef` | Resumo IA no topo + Mensagem Original completa, prompt/guarda anti-alucinação + regressão, fix select mobile, sobrecarga relativa e SLA andamento 2d/5d |
+| **Etapa 3** | Padrão Apple Lembretes/Mail, Zero Zoom iOS e Card SILOMS | `CONCLUIDA` | `scont-basm`: (commit etapa-3) | Zero zoom 16px universal iOS, fix busca Empenhos e corte COMFIS, Apple Lembretes 2 níveis mobile, Cabine split-view desktop e card SILOMS em 4 submenus limpos |
+| **Etapa 4** | Central de Acompanhamento de Eventos Contratuais (3 Ritos) | `EM_ANDAMENTO` | — | Iniciando Etapa 4 |
 | **Etapa 5** | SIGADAER (Miniatura PDF, Fim do Flicker, Autocomplete Real + Atalhos Fixos, Prazo Condicional) | `PENDENTE` | — | Aguardando conclusão da Etapa 4 |
 | **Etapa 6** | Testes Reais no SIGADAER (Produção), Auditoria Final Mobile+Desktop e Relatório | `PENDENTE` | — | Aguardando conclusão da Etapa 5 |
 
@@ -35,12 +35,13 @@
 - **Validações executadas:** `scont-agent/_tools/check-syntax`, `unittest` Zimbra (39/39 OK incluindo `test_zimbra_grounding.py`), `scont-basm/_tools/validar` (PASS, 32/32 business rules), `node --check` em todos os JS, teste funcional Node de sobrecarga relativa + SLA de andamento, `local-ai diff`.
 
 ### Etapa 3 — Padrão Apple Lembretes/Mail, Zero Zoom iOS e Card SILOMS
-- **Status:** `EM_ANDAMENTO`
-- **Arquivos alterados:** —
-- **Validações executadas:** —
+- **Status:** `CONCLUIDA`
+- **Arquivos alterados:**
+  - `scont-basm/cockpit.css`, `hub-siloms.js`, `cockpit.js`, `index.html`, `sw.js` — Zero Zoom iOS Safari (`font-size: 16px !important` em todos inputs/selects/textareas no mobile + remoção de `font-size:12px` inline em inputs), `overflow-x: clip`, eliminação do espaço vazio de `.mo-search-morph` em `.sh-toolbar` (altura real 36px), correção do corte lateral em "Consulta por Militar / COMFIS", arquitetura Apple Lembretes 2 níveis no mobile (Nível 1 grid 2 colunas com 6 cards + listas agrupadas com `›`, Nível 2 dedicado com `< Voltar` e busca recolhível ao rolar), split-view Master-Detail na Cabine desktop e refatoração do card monolítico SILOMS em 4 submenus limpos (Conferir anexos, Encaminhar, Devolver com ressalva, Enviar e-mail ao fiscal) com alvos `>= 46px`, `CACHE_NAME=scont-basm-shell-v62`.
+- **Validações executadas:** `scont-basm/_tools/validar` (PASS, 32/32), `node --check` todos JS, auditoria Chrome headless real em `390×844` (`0` overflow, `0` inputs <16px, `searchH=36px`, `backRight=179<=390`, 6 cards Nível 1, `0` console/page errors) e `1440×900` (`0` overflow, `0` erros), `local-ai diff`.
 
 ### Etapa 4 — Central de Acompanhamento de Eventos Contratuais
-- **Status:** `PENDENTE`
+- **Status:** `EM_ANDAMENTO`
 - **Arquivos alterados:** —
 - **Validações executadas:** —
 

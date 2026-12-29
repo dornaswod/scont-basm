@@ -7398,3 +7398,398 @@ body.sg-modal-lock .scroll-view {
     font-size: 20px !important;
   }
 }
+
+
+/* ============================================================================
+ * ETAPA 3 — APPLE LEMBRETES/MAIL, ZERO ZOOM iOS, BUSCA EMPENHOS, COMFIS E CABINE
+ * ========================================================================== */
+
+/* Fix definitivo do espaço vazio gigante acima da barra de busca em Empenhos/subabas */
+.sh-toolbar .mo-search-morph,
+.sh-toolbar .mo-search-morph.is-open {
+  flex: 0 0 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  width: 100% !important;
+}
+.sh-subtab-scroll {
+  width: 100%;
+  min-width: 0;
+  overflow-x: clip !important;
+}
+.sh-subtab-scroll > * {
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Fix definitivo do corte lateral em Consulta por Militar / COMFIS */
+.sh-box-head {
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.sh-box-head > span:first-child {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sh-people-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)) !important;
+  min-width: 0;
+  max-width: 100%;
+}
+.sh-person-card,
+.sh-person-full,
+.sh-person-head,
+.sh-mini-row {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.sh-pill {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* Nível 1 Apple Lembretes no Mobile (Contratos) */
+.sh-reminders-home {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 2px 0 18px;
+}
+.sh-rem-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+.sh-rem-title {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--text-title);
+  line-height: 1.08;
+  margin: 0;
+}
+.sh-rem-sub {
+  font-size: 12.5px;
+  color: var(--text-meta);
+  margin-top: 2px;
+}
+.sh-rem-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.sh-rem-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 12px 13px;
+  border-radius: 16px;
+  border: 1px solid rgba(15, 35, 65, 0.08);
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 2px 10px rgba(10, 35, 70, 0.045);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background 0.14s ease;
+}
+.sh-rem-tile:active { transform: scale(0.97); }
+.sh-rem-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sh-rem-ico {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  flex-shrink: 0;
+}
+.sh-rem-ico.blue { background: #007AFF; }
+.sh-rem-ico.green { background: #34C759; }
+.sh-rem-ico.amber { background: #FF9500; }
+.sh-rem-ico.purple { background: #AF52DE; }
+.sh-rem-ico.teal { background: #30B0C7; }
+.sh-rem-ico.indigo { background: #5856D6; }
+.sh-rem-count {
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text-title);
+  line-height: 1;
+}
+.sh-rem-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-body);
+  line-height: 1.2;
+}
+.sh-rem-group-title {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-meta);
+  padding: 2px 4px 0;
+}
+.sh-rem-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid rgba(15, 35, 65, 0.08);
+  background: rgba(255, 255, 255, 0.9);
+  overflow: hidden;
+}
+.sh-rem-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: none;
+  border-top: 1px solid rgba(15, 35, 65, 0.07);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.sh-rem-row:first-child { border-top: none; }
+.sh-rem-row:active { background: rgba(15, 35, 65, 0.04); }
+.sh-rem-row-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.sh-rem-row-ico.blue { background: #007AFF; }
+.sh-rem-row-ico.red { background: #FF3B30; }
+.sh-rem-row-ico.amber { background: #FF9500; }
+.sh-rem-row-ico.purple { background: #5856D6; }
+.sh-rem-row-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-title);
+}
+.sh-rem-row-count {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-meta);
+}
+.sh-rem-row-chev {
+  font-size: 18px;
+  color: var(--text-subtle);
+  line-height: 1;
+}
+
+/* Nível 2 Apple Lembretes no Mobile (barra mínima + busca recolhível) */
+.sh-rem-l2-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 8px;
+  flex-shrink: 0;
+}
+.sh-rem-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 40px;
+  padding: 0 8px 0 2px;
+  border: none;
+  background: transparent;
+  color: #007AFF;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.sh-rem-l2-title-wrap {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+.sh-rem-l2-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-title);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sh-apple-wrap.is-mobile-level2.is-search-collapsed .sh-toolbar .mo-search-morph {
+  max-height: 0 !important;
+  opacity: 0 !important;
+  overflow: hidden !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  pointer-events: none;
+  transition: max-height 0.2s ease, opacity 0.18s ease;
+}
+
+/* Cabine Desktop Split-View (Apple Lembretes / Apple Mail) + Card SILOMS refatorado */
+@media (min-width: 1024px) {
+  .ck-wrap { max-width: 1220px; }
+  .ck-desktop-split {
+    display: grid;
+    grid-template-columns: minmax(340px, 0.95fr) minmax(420px, 1.15fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .ck-master-col { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+  .ck-detail-pane {
+    position: sticky;
+    top: 12px;
+    padding: 16px 18px;
+    border-radius: 18px;
+    border: 1px solid rgba(15, 35, 65, 0.09);
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 10px 28px rgba(10, 35, 70, 0.06);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+}
+.ck-detail-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(11, 42, 82, 0.055);
+  flex-wrap: wrap;
+}
+.ck-detail-tab {
+  border: none;
+  background: transparent;
+  padding: 6px 11px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-meta);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.ck-detail-tab.active {
+  background: #fff;
+  color: var(--text-title);
+  box-shadow: 0 1px 4px rgba(10, 35, 70, 0.1);
+}
+.ck-action-menu-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+.ck-action-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 14px;
+  border-radius: 15px;
+  border: 1px solid rgba(15, 35, 65, 0.09);
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 2px 8px rgba(10, 35, 70, 0.04);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.14s ease;
+}
+.ck-action-tile:active { transform: scale(0.985); }
+.ck-action-tile-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  color: #fff;
+  flex-shrink: 0;
+}
+.ck-action-tile-ico.blue { background: #007AFF; }
+.ck-action-tile-ico.green { background: #1B7A50; }
+.ck-action-tile-ico.amber { background: #D97706; }
+.ck-action-tile-ico.purple { background: #6D5CE7; }
+.ck-action-tile-copy { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.ck-action-tile-copy strong { font-size: 14px; font-weight: 600; color: var(--text-title); line-height: 1.25; }
+.ck-action-tile-copy span { font-size: 12px; color: var(--text-meta); margin-top: 2px; line-height: 1.3; }
+.ck-menu-foot-actions { margin-top: 12px; }
+.ck-subview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 2px 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+.ck-subview-back {
+  border: none;
+  background: transparent;
+  color: #007AFF;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 6px 4px;
+  cursor: pointer;
+  min-height: 40px;
+}
+.ck-subpanel { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.ck-btn-touch { min-height: 44px; padding: 0 16px; font-size: 13.5px; }
+
+/* Mobile Universal Zero Zoom iOS Safari (16px em TODOS os campos focáveis) + Espaçamento Cabine */
+@media (max-width: 899px) {
+  html, body, .app-shell, .scroll-view, .view-inner, .ck-wrap, .sg-wrap, .sh-apple-wrap, .zm-standalone-wrap {
+    overflow-x: clip !important;
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+    line-height: 1.35;
+  }
+  .ck-batch-bar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+    padding: 14px 14px !important;
+    margin-top: 8px;
+  }
+  .ck-batch-bar > div {
+    display: flex;
+    gap: 10px;
+    width: 100%;
+  }
+  .ck-batch-bar .ck-btn {
+    flex: 1;
+    min-height: 46px !important;
+    justify-content: center;
+    font-size: 14px !important;
+  }
+  .ck-as-actions {
+    gap: 10px !important;
+    margin-top: 10px !important;
+  }
+  .ck-as-actions .ck-btn {
+    min-height: 46px !important;
+    font-size: 14px !important;
+  }
+}

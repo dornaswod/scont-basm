@@ -13,6 +13,8 @@
     selectedIdsByJob: {},
     dismissed: new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) || "[]")),
     sheet: null,
+    selectedAlertKey: null,
+    desktopAlertSpec: null,
     verifyMenuOpen: false,
     cmdOpen: false, cmdQuery: "", cmdIndex: 0,
     channel: null, hubLiveChannel: null, realtimeStatus: "", pollTimer: null, tickTimer: null, missionTimer: null, keyBound: false, busy: false,
@@ -1865,7 +1867,7 @@
     }
   }
 
-  function renderAlertSheet(spec) {
+  function renderAlertSheet(spec, opts = {}) {
     const al = spec.data.alert || {};
     const av = (al.auditoria_pdf?.avaliacoes && al.auditoria_pdf.avaliacoes[0]) || null;
     const actions = buildCleanFallbackActions(al);
@@ -1880,8 +1882,9 @@
     const silomsUrl = getSilomsDirectUrl(al);
     const aiMerit = isOwnerAiAllowed() ? loadAiMeritCache(al) : null;
     const tipoLabel = al.tipo_subprocesso ? String(al.tipo_subprocesso).replace("_", " ").toUpperCase() : "";
-    const isFiscal = chosen.tipo === "smart_fiscal" || /FISCAL/i.test(chosen.destino_perfil || "");
-    const fiscalMail = isFiscal ? (spec.fiscalMail || buildFiscalEmailDraft(al)) : null;
+    const fiscalMail = spec.fiscalMail || buildFiscalEmailDraft(al);
+    const isInlineDesktop = Boolean(opts.inlineDesktop);
+    const subView = spec.subView || (isInlineDesktop ? "anexos" : "menu");
 
     const btnShortLabel = (act) => {
       if (act.short_label) return act.short_label;
@@ -1894,6 +1897,220 @@
       if (act.tipo === "smart_fiscal") return "SILOMS + E-mail";
       return act.subtitulo || act.destino_label || "";
     };
+
+    const statusCardHtml = al.auditoria_pendente ? `
+      <div class="ck-as-alert warn">
+        <div class="ck-as-alert-title">Conferindo comprovante de e-mail agora…</div>
+        <div class="ck-as-alert-desc">Este processo foi priorizado automaticamente na estação. O resultado aparecerá assim que a leitura do anexo concluir.</div>
+      </div>` : (al.elegivel ? `
+      <div class="ck-as-alert ok">
+        <div class="ck-as-alert-title">Comprovante de e-mail validado</div>
+        <div class="ck-as-alert-desc">O anexo foi conferido e o processo está liberado para encaminhamento.</div>
+      </div>` : `
+      <div class="ck-as-alert ${isNeDiv || isCtrl ? "error" : "warn"}">
+        <div class="ck-as-alert-title">${esc(chosen.titulo || "Atenção necessária")}</div>
+        <div class="ck-as-alert-desc">${esc(motivoLimpo)}</div>
+        ${isNeDiv ? `
+          <div class="ck-as-diff">
+            <div class="ck-as-diff-item"><span>No processo</span><strong class="tabular">${esc(neProc)}</strong></div>
+            <span class="ck-as-diff-sep">≠</span>
+            <div class="ck-as-diff-item bad"><span>No anexo</span><strong class="tabular">${esc(nePdf)}</strong></div>
+          </div>` : ""}
+      </div>`);
+
+    const anexosPanelHtml = `
+      <div class="ck-subpanel">
+        <div class="ck-as-card">
+          <div class="ck-as-grid">
+            <div class="ck-as-cell">
+              <span class="ck-as-k">Recebido de</span>
+              <span class="ck-as-v">${esc(al.etapa_anterior || "—")}</span>
+            </div>
+            <div class="ck-as-cell">
+              <span class="ck-as-k">Movimentado em</span>
+              <span class="ck-as-v tabular">${esc(al.data_etapa_anterior || "—")}</span>
+            </div>
+            ${av?.documento ? `
+              <div class="ck-as-cell">
+                <span class="ck-as-k">Anexo conferido</span>
+                <span class="ck-as-v">${esc(av.documento)}</span>
+              </div>` : ""}
+            ${neProc ? `
+              <div class="ck-as-cell">
+                <span class="ck-as-k">Nota de empenho</span>
+                <span class="ck-as-v tabular">${esc(neProc)}</span>
+              </div>` : ""}
+          </div>
+          ${al.etapa_anterior_despacho ? `
+            <div class="ck-as-quote">
+              <span class="ck-as-k">Despacho recebido</span>
+              <p>“${esc(al.etapa_anterior_despacho)}”</p>
+            </div>` : ""}
+        </div>
+
+        ${isOwnerAiAllowed() ? `
+          <div class="ck-ai-card">
+            <div class="ck-ai-head">
+              <div class="ck-ai-title-wrap">
+                <span class="ck-ai-dot"></span>
+                <span class="ck-ai-title">Análise de Mérito</span>
+                ${aiMerit ? `<span class="ck-ai-pill ${aiMerit.tem_pendencia_real ? "error" : "ok"}">${aiMerit.tem_pendencia_real ? "Pendência real" : "Liberável"}</span>` : ""}
+              </div>
+              <button type="button" class="ck-btn quiet" id="ck-ai-merit-btn" style="height:28px;font-size:12px;">${aiMerit ? "Reanalisar" : "Analisar com IA"}</button>
+            </div>
+            ${aiMerit ? `
+              <div class="ck-ai-body">${esc(aiMerit.resumo_merito || "")}</div>
+              ${aiMerit.acao_sugerida ? `<div class="ck-ai-sug"><strong>Ação:</strong> ${esc(aiMerit.acao_sugerida)}</div>` : ""}
+              ${aiMerit.despacho_saneador ? `<div style="margin-top:8px;"><button type="button" class="ck-btn" id="ck-ai-use-merit-desp" style="height:30px;font-size:12px;">Aplicar despacho sugerido</button></div>` : ""}
+            ` : `<div class="ck-ai-hint">Avalia o mérito do processo sob demanda (salvo por movimentação).</div>`}
+          </div>` : ""}
+      </div>`;
+
+    const isReturnMode = subView === "devolver";
+    const forwardPanelHtml = `
+      <div class="ck-subpanel">
+        <div class="ck-dest-box">
+          <div class="ck-dest-head">
+            <span class="ck-dest-title">${isReturnMode ? "Devolver com ressalva para" : "Encaminhar para"}</span>
+            <button type="button" class="ck-btn quiet" id="ck-toggle-aci-remap" style="height:26px;font-size:11.5px;">Remapear caixas</button>
+          </div>
+          <div class="ck-dest-grid">
+            ${actions.map((act, i) => `
+              <button type="button" class="ck-dest-btn ${!spec.customPerfil && i === idx ? "active" : ""}" data-pick-action="${i}">
+                <span class="ck-dest-btn-label">${esc(btnShortLabel(act))}</span>
+                <span class="ck-dest-btn-hint">${esc(btnHint(act))}</span>
+              </button>`).join("")}
+          </div>
+          ${renderProfilePickerBlock({
+            scopeId: "cabine-alert",
+            selectedPerfil: spec.customPerfil || "",
+            canSync: cs.authorized,
+          })}
+          ${spec.showAciRemap ? (() => {
+            const pm = getPerfilMap();
+            return `
+            <div class="ck-remap-box">
+              <div><strong>Nomes exatos das caixas no SILOMS</strong> (edite qualquer uma se mudar):</div>
+              <div class="ck-remap-grid">
+                <div class="ck-remap-field"><label>Subseção de Contratos</label><input type="text" id="ck-map-scont" class="ck-input" value="${esc(pm.scont)}" /></div>
+                <div class="ck-remap-field"><label>Gestor de Contratos</label><input type="text" id="ck-map-gestor" class="ck-input" value="${esc(pm.gestor)}" /></div>
+                <div class="ck-remap-field"><label>ACI-2</label><input type="text" id="ck-map-aci2" class="ck-input" value="${esc(pm.aci2)}" /></div>
+                <div class="ck-remap-field"><label>Fiscal de Contrato</label><input type="text" id="ck-map-fiscal" class="ck-input" value="${esc(pm.fiscal)}" /></div>
+              </div>
+              <div class="ck-remap-row">
+                <button type="button" class="ck-btn quiet" id="ck-map-reset" style="height:30px;font-size:12px;">Restaurar padrões</button>
+                <button type="button" class="ck-btn primary" id="ck-aci-remap-save" style="height:30px;font-size:12px;">Salvar caixas</button>
+              </div>
+            </div>`;
+          })() : ""}
+        </div>
+
+        <div class="ck-field">
+          <div class="ck-as-field-head">
+            <label class="ck-label" for="ck-draft-despacho" style="margin:0;">${isReturnMode ? "Ressalva / despacho de devolução" : "Despacho no SILOMS"}</label>
+            ${isOwnerAiAllowed() ? `<button type="button" class="ck-ai-gen-btn" id="ck-ai-stream-btn">✨ Gerar com IA</button>` : ""}
+          </div>
+          <textarea id="ck-draft-despacho" class="ck-textarea" placeholder="${isReturnMode ? "Descreva a ressalva para devolução..." : "Escreva o despacho ou gere com IA..."}">${esc(spec.draftDespacho ?? chosen.despacho ?? "")}</textarea>
+        </div>
+
+        <div class="ck-sheet-footer">
+          <div class="ck-as-route-line">
+            ${spec.customPerfil
+              ? `Insere o perfil <strong>${esc(spec.customPerfil)}</strong> no fluxo e avança no SILOMS.`
+              : (chosen.precisa_inserir_etapa
+                ? `Insere <strong>${esc(destLabel)}</strong> se necessário e avança no SILOMS.`
+                : `Avança diretamente para <strong>${esc(destLabel)}</strong>.`)}
+          </div>
+          <div class="ck-as-actions">
+            <button type="button" class="ck-btn primary ck-btn-touch" id="ck-prep-dispatch" style="flex:1;justify-content:center;">${isReturnMode ? "Preparar devolução" : "Preparar encaminhamento"}</button>
+            <button type="button" class="ck-btn ck-btn-touch" id="ck-copy-dispatch">Copiar</button>
+          </div>
+        </div>
+      </div>`;
+
+    const fiscalPanelHtml = `
+      <div class="ck-subpanel">
+        <div class="ck-fiscal-mail">
+          <div class="ck-fiscal-mail-head">
+            <span class="ck-fiscal-mail-title"><span class="ck-fiscal-mail-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span><span>E-mail para o Fiscal</span></span>
+            <span class="ck-fiscal-badge">Envio via Zimbra</span>
+          </div>
+          <input type="email" id="ck-fiscal-mail-to" class="ck-input" value="${esc(fiscalMail.para || "")}" placeholder="E-mail do fiscal (ex.: fulano@fab.mil.br)" />
+          <input type="text" id="ck-fiscal-mail-subj" class="ck-input" value="${esc(fiscalMail.assunto)}" />
+          <textarea id="ck-fiscal-mail-body" class="ck-textarea" style="min-height:170px;">${esc(fiscalMail.corpo)}</textarea>
+          <div class="ck-fiscal-mail-actions">
+            <button type="button" class="ck-btn mail-primary ck-btn-touch" id="ck-send-fiscal-mail" style="flex:1;justify-content:center;">Encaminhar e-mail</button>
+            <button type="button" class="ck-btn ck-btn-touch" id="ck-copy-fiscal-mail">Copiar</button>
+          </div>
+        </div>
+      </div>`;
+
+    const actionMenuHtml = `
+      <div class="ck-action-menu-grid" role="list" aria-label="Ações do subprocesso">
+        <button type="button" class="ck-action-tile" data-ck-subview="anexos">
+          <span class="ck-action-tile-ico blue">📎</span>
+          <span class="ck-action-tile-copy">
+            <strong>Conferir anexos e auditoria</strong>
+            <span>${esc(av?.documento ? `Anexo: ${av.documento}` : "Metadados, despacho recebido e análise IA")}</span>
+          </span>
+          <span class="ck-chevron" aria-hidden="true">›</span>
+        </button>
+        <button type="button" class="ck-action-tile" data-ck-subview="encaminhar">
+          <span class="ck-action-tile-ico green">➤</span>
+          <span class="ck-action-tile-copy">
+            <strong>Encaminhar no SILOMS</strong>
+            <span>Destino sugerido: ${esc(destLabel)}</span>
+          </span>
+          <span class="ck-chevron" aria-hidden="true">›</span>
+        </button>
+        <button type="button" class="ck-action-tile" data-ck-subview="devolver">
+          <span class="ck-action-tile-ico amber">↩</span>
+          <span class="ck-action-tile-copy">
+            <strong>Devolver com ressalva</strong>
+            <span>Registrar pendência e retornar o processo</span>
+          </span>
+          <span class="ck-chevron" aria-hidden="true">›</span>
+        </button>
+        <button type="button" class="ck-action-tile" data-ck-subview="fiscal">
+          <span class="ck-action-tile-ico purple">✉</span>
+          <span class="ck-action-tile-copy">
+            <strong>Enviar e-mail ao fiscal</strong>
+            <span>Disparo rastreado pelo Zimbra da Subseção</span>
+          </span>
+          <span class="ck-chevron" aria-hidden="true">›</span>
+        </button>
+      </div>
+      <div class="ck-menu-foot-actions">
+        <button type="button" class="ck-btn quiet ck-btn-touch" id="ck-dismiss-alert" style="width:100%;justify-content:center;">Arquivar pendência na Cabine</button>
+      </div>`;
+
+    const subViewTitles = {
+      anexos: "Anexos e Conferência",
+      encaminhar: "Encaminhar no SILOMS",
+      devolver: "Devolver com Ressalva",
+      fiscal: "E-mail ao Fiscal",
+    };
+
+    const navHtml = isInlineDesktop ? `
+      <div class="ck-detail-tabs" role="tablist" aria-label="Ações do subprocesso">
+        <button type="button" role="tab" aria-selected="${subView === "anexos" ? "true" : "false"}" class="ck-detail-tab ${subView === "anexos" ? "active" : ""}" data-ck-subview="anexos">Anexos</button>
+        <button type="button" role="tab" aria-selected="${subView === "encaminhar" ? "true" : "false"}" class="ck-detail-tab ${subView === "encaminhar" ? "active" : ""}" data-ck-subview="encaminhar">Encaminhar</button>
+        <button type="button" role="tab" aria-selected="${subView === "devolver" ? "true" : "false"}" class="ck-detail-tab ${subView === "devolver" ? "active" : ""}" data-ck-subview="devolver">Devolver</button>
+        <button type="button" role="tab" aria-selected="${subView === "fiscal" ? "true" : "false"}" class="ck-detail-tab ${subView === "fiscal" ? "active" : ""}" data-ck-subview="fiscal">E-mail Fiscal</button>
+        <button type="button" class="ck-btn quiet" id="ck-dismiss-alert" style="margin-left:auto;height:28px;font-size:11.5px;">Arquivar</button>
+      </div>` : (subView !== "menu" ? `
+      <div class="ck-subview-bar">
+        <button type="button" class="ck-subview-back" data-ck-subview="menu">‹ Voltar às ações</button>
+        <strong>${esc(subViewTitles[subView] || "")}</strong>
+      </div>` : "");
+
+    const activeBodyHtml = subView === "menu"
+      ? actionMenuHtml
+      : subView === "anexos"
+        ? anexosPanelHtml
+        : subView === "fiscal"
+          ? fiscalPanelHtml
+          : forwardPanelHtml;
 
     return `
       <div class="ck-as-head">
@@ -1908,150 +2125,9 @@
         </div>
       </div>
 
-      <div class="ck-modal-split">
-        <div class="ck-modal-col">
-          ${al.auditoria_pendente ? `
-          <div class="ck-as-alert warn">
-            <div class="ck-as-alert-title">Conferindo comprovante de e-mail agora…</div>
-            <div class="ck-as-alert-desc">Este processo foi priorizado automaticamente na estação da base. O resultado aparecerá aqui assim que a leitura do anexo concluir.</div>
-          </div>` : (al.elegivel ? `
-          <div class="ck-as-alert ok">
-            <div class="ck-as-alert-title">Comprovante de e-mail validado</div>
-            <div class="ck-as-alert-desc">O anexo foi conferido e o processo está liberado para encaminhamento na Caixa.</div>
-          </div>` : `
-          <div class="ck-as-alert ${isNeDiv || isCtrl ? "error" : "warn"}">
-            <div class="ck-as-alert-title">${esc(chosen.titulo || "Atenção necessária")}</div>
-            <div class="ck-as-alert-desc">${esc(motivoLimpo)}</div>
-            ${isNeDiv ? `
-              <div class="ck-as-diff">
-                <div class="ck-as-diff-item"><span>No processo</span><strong class="tabular">${esc(neProc)}</strong></div>
-                <span class="ck-as-diff-sep">≠</span>
-                <div class="ck-as-diff-item bad"><span>No anexo</span><strong class="tabular">${esc(nePdf)}</strong></div>
-              </div>` : ""}
-          </div>`)}
-
-          <div class="ck-as-card">
-            <div class="ck-as-grid">
-              <div class="ck-as-cell">
-                <span class="ck-as-k">Recebido de</span>
-                <span class="ck-as-v">${esc(al.etapa_anterior || "—")}</span>
-              </div>
-              <div class="ck-as-cell">
-                <span class="ck-as-k">Movimentado em</span>
-                <span class="ck-as-v tabular">${esc(al.data_etapa_anterior || "—")}</span>
-              </div>
-              ${av?.documento ? `
-                <div class="ck-as-cell">
-                  <span class="ck-as-k">Anexo conferido</span>
-                  <span class="ck-as-v">${esc(av.documento)}</span>
-                </div>` : ""}
-              ${neProc ? `
-                <div class="ck-as-cell">
-                  <span class="ck-as-k">Nota de empenho</span>
-                  <span class="ck-as-v tabular">${esc(neProc)}</span>
-                </div>` : ""}
-            </div>
-            ${al.etapa_anterior_despacho ? `
-              <div class="ck-as-quote">
-                <span class="ck-as-k">Despacho recebido</span>
-                <p>“${esc(al.etapa_anterior_despacho)}”</p>
-              </div>` : ""}
-          </div>
-
-          ${isOwnerAiAllowed() ? `
-            <div class="ck-ai-card">
-              <div class="ck-ai-head">
-                <div class="ck-ai-title-wrap">
-                  <span class="ck-ai-dot"></span>
-                  <span class="ck-ai-title">Análise de Mérito</span>
-                  ${aiMerit ? `<span class="ck-ai-pill ${aiMerit.tem_pendencia_real ? "error" : "ok"}">${aiMerit.tem_pendencia_real ? "Pendência real" : "Liberável"}</span>` : ""}
-                </div>
-                <button type="button" class="ck-btn quiet" id="ck-ai-merit-btn" style="height:26px;font-size:12px;">${aiMerit ? "Reanalisar" : "Analisar com IA"}</button>
-              </div>
-              ${aiMerit ? `
-                <div class="ck-ai-body">${esc(aiMerit.resumo_merito || "")}</div>
-                ${aiMerit.acao_sugerida ? `<div class="ck-ai-sug"><strong>Ação:</strong> ${esc(aiMerit.acao_sugerida)}</div>` : ""}
-                ${aiMerit.despacho_saneador ? `<div style="margin-top:8px;"><button type="button" class="ck-btn" id="ck-ai-use-merit-desp" style="height:28px;font-size:12px;">Aplicar despacho sugerido</button></div>` : ""}
-              ` : `<div class="ck-ai-hint">Avalia o mérito do processo sob demanda (salvo por movimentação).</div>`}
-            </div>` : ""}
-        </div>
-
-        <div class="ck-modal-col">
-          <div class="ck-dest-box">
-            <div class="ck-dest-head">
-              <span class="ck-dest-title">Encaminhar para</span>
-              <button type="button" class="ck-btn quiet" id="ck-toggle-aci-remap" style="height:24px;font-size:11px;">Remapear caixas</button>
-            </div>
-            <div class="ck-dest-grid">
-              ${actions.map((act, i) => `
-                <button type="button" class="ck-dest-btn ${!spec.customPerfil && i === idx ? "active" : ""}" data-pick-action="${i}">
-                  <span class="ck-dest-btn-label">${esc(btnShortLabel(act))}</span>
-                  <span class="ck-dest-btn-hint">${esc(btnHint(act))}</span>
-                </button>`).join("")}
-            </div>
-            ${renderProfilePickerBlock({
-              scopeId: "cabine-alert",
-              selectedPerfil: spec.customPerfil || "",
-              canSync: cs.authorized,
-            })}
-            ${spec.showAciRemap ? (() => {
-              const pm = getPerfilMap();
-              return `
-              <div class="ck-remap-box">
-                <div><strong>Nomes exatos das caixas no SILOMS</strong> (edite qualquer uma se mudar):</div>
-                <div class="ck-remap-grid">
-                  <div class="ck-remap-field"><label>Subseção de Contratos</label><input type="text" id="ck-map-scont" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.scont)}" /></div>
-                  <div class="ck-remap-field"><label>Gestor de Contratos</label><input type="text" id="ck-map-gestor" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.gestor)}" /></div>
-                  <div class="ck-remap-field"><label>ACI-2</label><input type="text" id="ck-map-aci2" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.aci2)}" /></div>
-                  <div class="ck-remap-field"><label>Fiscal de Contrato</label><input type="text" id="ck-map-fiscal" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.fiscal)}" /></div>
-                </div>
-                <div class="ck-remap-row">
-                  <button type="button" class="ck-btn quiet" id="ck-map-reset" style="height:28px;font-size:11.5px;">Restaurar padrões</button>
-                  <button type="button" class="ck-btn primary" id="ck-aci-remap-save" style="height:28px;font-size:11.5px;">Salvar caixas</button>
-                </div>
-              </div>`;
-            })() : ""}
-          </div>
-
-          <div class="ck-field">
-            <div class="ck-as-field-head">
-              <label class="ck-label" for="ck-draft-despacho" style="margin:0;">Despacho no SILOMS</label>
-              ${isOwnerAiAllowed() ? `<button type="button" class="ck-ai-gen-btn" id="ck-ai-stream-btn">✨ Gerar com IA</button>` : ""}
-            </div>
-            <textarea id="ck-draft-despacho" class="ck-textarea" placeholder="Escreva o despacho ou gere com IA...">${esc(spec.draftDespacho ?? chosen.despacho ?? "")}</textarea>
-          </div>
-
-          ${isFiscal && fiscalMail ? `
-            <div class="ck-fiscal-mail">
-              <div class="ck-fiscal-mail-head">
-                <span class="ck-fiscal-mail-title"><span class="ck-fiscal-mail-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span><span>E-mail para o Fiscal</span></span>
-                <span class="ck-fiscal-badge">Envio via Zimbra</span>
-              </div>
-              <input type="email" id="ck-fiscal-mail-to" class="ck-input" style="height:34px;font-size:12.5px;" value="${esc(fiscalMail.para || "")}" placeholder="E-mail do fiscal (ex.: fulano@fab.mil.br)" />
-              <input type="text" id="ck-fiscal-mail-subj" class="ck-input" style="height:32px;font-size:12px;" value="${esc(fiscalMail.assunto)}" />
-              <textarea id="ck-fiscal-mail-body" class="ck-textarea" style="min-height:160px;">${esc(fiscalMail.corpo)}</textarea>
-              <div class="ck-fiscal-mail-actions">
-                <button type="button" class="ck-btn mail-primary" id="ck-send-fiscal-mail" style="flex:1;justify-content:center;">Encaminhar e-mail</button>
-                <button type="button" class="ck-btn" id="ck-copy-fiscal-mail">Copiar</button>
-              </div>
-            </div>` : ""}
-        </div>
-      </div>
-
-      <div class="ck-sheet-footer">
-        <div class="ck-as-route-line">
-          ${spec.customPerfil
-            ? `Insere o perfil <strong>${esc(spec.customPerfil)}</strong> no fluxo e avança no SILOMS.`
-            : (chosen.precisa_inserir_etapa
-              ? `Insere <strong>${esc(destLabel)}</strong> se necessário e avança no SILOMS.`
-              : `Avança diretamente para <strong>${esc(destLabel)}</strong>.`)}
-        </div>
-        <div class="ck-as-actions">
-          <button type="button" class="ck-btn primary" id="ck-prep-dispatch" style="flex:1;justify-content:center;">Preparar encaminhamento</button>
-          <button type="button" class="ck-btn" id="ck-copy-dispatch">Copiar</button>
-          <button type="button" class="ck-btn quiet" id="ck-dismiss-alert">Arquivar</button>
-        </div>
-      </div>
+      ${statusCardHtml}
+      ${navHtml}
+      ${activeBodyHtml}
     `;
   }
 
@@ -2225,6 +2301,169 @@
     `;
   }
 
+  function bindAlertInteractivePanel(containerEl, spec, onRerender) {
+    if (!containerEl || !spec) return;
+    const al = spec.data.alert || {};
+    const actions = buildCleanFallbackActions(al);
+
+    containerEl.querySelectorAll("[data-ck-subview]").forEach((btn) => {
+      btn.onclick = () => {
+        const nextView = btn.dataset.ckSubview;
+        spec.subView = nextView;
+        if (nextView === "devolver") {
+          const retIdx = actions.findIndex((a) => /CONTRATOS|DEVOLV|RESSALVA/i.test(`${a.destino_perfil || ""} ${a.titulo || ""}`));
+          if (retIdx >= 0) {
+            spec.actionIdx = retIdx;
+            if (!spec.draftDespacho) spec.draftDespacho = actions[retIdx]?.despacho || "";
+          }
+        } else if (nextView === "fiscal" && !spec.fiscalMail) {
+          spec.fiscalMail = buildFiscalEmailDraft(al);
+        }
+        onRerender();
+      };
+    });
+
+    const ta = containerEl.querySelector("#ck-draft-despacho");
+    if (ta) ta.oninput = () => { spec.draftDespacho = ta.value; };
+
+    containerEl.querySelectorAll("[data-pick-action]").forEach((btn) => {
+      btn.onclick = () => {
+        const idx = Number(btn.dataset.pickAction);
+        spec.actionIdx = idx;
+        spec.customPerfil = "";
+        spec.draftDespacho = actions[idx]?.despacho || "";
+        if (actions[idx]?.tipo === "smart_fiscal" && !spec.fiscalMail) {
+          spec.fiscalMail = buildFiscalEmailDraft(al);
+        }
+        onRerender();
+      };
+    });
+
+    bindProfilePickerEvents(containerEl, "cabine-alert", (perfilEscolhido) => {
+      spec.customPerfil = perfilEscolhido;
+      if (!spec.draftDespacho || !spec.draftDespacho.trim()) {
+        spec.draftDespacho = `Encaminho a ${perfilEscolhido} para providências.`;
+      }
+      onRerender();
+    }, () => {
+      spec.customPerfil = "";
+      onRerender();
+    });
+
+    const prepBtn = containerEl.querySelector("#ck-prep-dispatch");
+    if (prepBtn) {
+      prepBtn.onclick = () => {
+        const chosen = actions[spec.actionIdx || 0] || actions[0];
+        const despacho = (spec.draftDespacho || chosen?.despacho || "").trim();
+        if (!despacho) { toast("Escreva o despacho antes de preparar o envio."); return; }
+        const docId = String(al.doc_id || "");
+        const perfilFinal = (spec.customPerfil || chosen.destino_perfil || "").trim();
+        if (cs.sheet && cs.sheet === spec) closeSheet();
+        enqueueJob("siloms", "dispatch", "dry_run", {
+          doc_id: docId,
+          despacho,
+          add_perfil: perfilFinal,
+          headless: cs.form.headless,
+        });
+      };
+    }
+
+    const copyBtn = containerEl.querySelector("#ck-copy-dispatch");
+    if (copyBtn) copyBtn.onclick = () => copyText((spec.draftDespacho || "").trim(), "Despacho copiado");
+
+    const disBtn = containerEl.querySelector("#ck-dismiss-alert");
+    if (disBtn) disBtn.onclick = () => dismissAlert(spec.data.key);
+
+    const aiMeritBtn = containerEl.querySelector("#ck-ai-merit-btn");
+    if (aiMeritBtn) {
+      aiMeritBtn.onclick = () => {
+        const chosen = actions[spec.actionIdx || 0] || actions[0];
+        runAiMeritAnalysis(al, chosen, aiMeritBtn);
+      };
+    }
+
+    const aiUseDesp = containerEl.querySelector("#ck-ai-use-merit-desp");
+    if (aiUseDesp) {
+      aiUseDesp.onclick = () => {
+        const cached = loadAiMeritCache(al);
+        if (cached?.despacho_saneador) {
+          spec.draftDespacho = cached.despacho_saneador;
+          spec.subView = "encaminhar";
+          toast("Despacho sugerido aplicado.");
+          onRerender();
+        }
+      };
+    }
+
+    const remapToggle = containerEl.querySelector("#ck-toggle-aci-remap");
+    if (remapToggle) {
+      remapToggle.onclick = () => {
+        spec.showAciRemap = !spec.showAciRemap;
+        onRerender();
+      };
+    }
+    const remapSave = containerEl.querySelector("#ck-aci-remap-save");
+    if (remapSave) {
+      remapSave.onclick = () => {
+        savePerfilMap({
+          scont: containerEl.querySelector("#ck-map-scont")?.value,
+          gestor: containerEl.querySelector("#ck-map-gestor")?.value,
+          aci2: containerEl.querySelector("#ck-map-aci2")?.value,
+          fiscal: containerEl.querySelector("#ck-map-fiscal")?.value,
+        });
+        spec.showAciRemap = false;
+        toast("Mapeamento de caixas do SILOMS atualizado.");
+        onRerender();
+      };
+    }
+    const mapReset = containerEl.querySelector("#ck-map-reset");
+    if (mapReset) {
+      mapReset.onclick = () => {
+        resetPerfilMap();
+        toast("Caixas restauradas para o padrão.");
+        onRerender();
+      };
+    }
+    const fTo = containerEl.querySelector("#ck-fiscal-mail-to");
+    const fSubj = containerEl.querySelector("#ck-fiscal-mail-subj");
+    const fBody = containerEl.querySelector("#ck-fiscal-mail-body");
+    const syncFiscalMail = () => {
+      if (!spec.fiscalMail) spec.fiscalMail = buildFiscalEmailDraft(al);
+      if (fTo) {
+        spec.fiscalMail.para = fTo.value.trim();
+        saveFiscalEmail(al.doc_id, spec.fiscalMail.para);
+      }
+      if (fSubj) spec.fiscalMail.assunto = fSubj.value;
+      if (fBody) spec.fiscalMail.corpo = fBody.value;
+    };
+    if (fTo) fTo.oninput = syncFiscalMail;
+    if (fSubj) fSubj.oninput = syncFiscalMail;
+    if (fBody) fBody.oninput = syncFiscalMail;
+    const sendFiscalBtn = containerEl.querySelector("#ck-send-fiscal-mail");
+    if (sendFiscalBtn) {
+      sendFiscalBtn.onclick = () => {
+        syncFiscalMail();
+        dispatchFiscalEmail(spec.fiscalMail || buildFiscalEmailDraft(al));
+      };
+    }
+    const copyFiscalBtn = containerEl.querySelector("#ck-copy-fiscal-mail");
+    if (copyFiscalBtn) {
+      copyFiscalBtn.onclick = () => {
+        syncFiscalMail();
+        const m = spec.fiscalMail || buildFiscalEmailDraft(al);
+        copyText(`${m.para ? `Para: ${m.para}\n` : ""}Assunto: ${m.assunto}\n\n${m.corpo}`, "E-mail para o Fiscal copiado");
+      };
+    }
+
+    const aiStreamBtn = containerEl.querySelector("#ck-ai-stream-btn");
+    if (aiStreamBtn && ta) {
+      aiStreamBtn.onclick = () => {
+        const chosen = actions[spec.actionIdx || 0] || actions[0];
+        streamAiDespacho(al, chosen, ta, aiStreamBtn);
+      };
+    }
+  }
+
   function renderSheet() {
     if (!cs.sheet) return;
     const titleEl = document.getElementById("ck-sheet-title");
@@ -2238,156 +2477,9 @@
 
     if (cs.sheet.type === "alert") {
       const al = cs.sheet.data.alert || {};
-      const actions = buildCleanFallbackActions(al);
       titleEl.textContent = al.remetente_categoria === "controle_interno" ? "Retorno do Controle Interno" : "Conferência e Encaminhamento";
-      bodyEl.innerHTML = renderAlertSheet(cs.sheet);
-
-      const ta = bodyEl.querySelector("#ck-draft-despacho");
-      if (ta) ta.oninput = () => { cs.sheet.draftDespacho = ta.value; };
-
-      bodyEl.querySelectorAll("[data-pick-action]").forEach((btn) => {
-        btn.onclick = () => {
-          const idx = Number(btn.dataset.pickAction);
-          cs.sheet.actionIdx = idx;
-          cs.sheet.customPerfil = "";
-          cs.sheet.draftDespacho = actions[idx]?.despacho || "";
-          if (actions[idx]?.tipo === "smart_fiscal" && !cs.sheet.fiscalMail) {
-            cs.sheet.fiscalMail = buildFiscalEmailDraft(al);
-          }
-          renderSheet();
-        };
-      });
-
-      bindProfilePickerEvents(bodyEl, "cabine-alert", (perfilEscolhido) => {
-        cs.sheet.customPerfil = perfilEscolhido;
-        if (!cs.sheet.draftDespacho || !cs.sheet.draftDespacho.trim()) {
-          cs.sheet.draftDespacho = `Encaminho a ${perfilEscolhido} para providências.`;
-        }
-        renderSheet();
-      }, () => {
-        cs.sheet.customPerfil = "";
-        renderSheet();
-      });
-
-      const prepBtn = bodyEl.querySelector("#ck-prep-dispatch");
-      if (prepBtn) {
-        prepBtn.onclick = () => {
-          const chosen = actions[cs.sheet.actionIdx || 0] || actions[0];
-          const despacho = (cs.sheet.draftDespacho || "").trim();
-          if (!despacho) { toast("Escreva o despacho antes de preparar o envio."); return; }
-          const docId = String(al.doc_id || "");
-          const perfilFinal = (cs.sheet.customPerfil || chosen.destino_perfil || "").trim();
-          closeSheet();
-          enqueueJob("siloms", "dispatch", "dry_run", {
-            doc_id: docId,
-            despacho,
-            add_perfil: perfilFinal,
-            headless: cs.form.headless,
-          });
-        };
-      }
-
-      const copyBtn = bodyEl.querySelector("#ck-copy-dispatch");
-      if (copyBtn) copyBtn.onclick = () => copyText((cs.sheet.draftDespacho || "").trim(), "Despacho copiado");
-
-      const disBtn = bodyEl.querySelector("#ck-dismiss-alert");
-      if (disBtn) disBtn.onclick = () => dismissAlert(cs.sheet.data.key);
-
-      const aiMeritBtn = bodyEl.querySelector("#ck-ai-merit-btn");
-      if (aiMeritBtn) {
-        aiMeritBtn.onclick = () => {
-          const chosen = actions[cs.sheet.actionIdx || 0] || actions[0];
-          runAiMeritAnalysis(al, chosen, aiMeritBtn);
-        };
-      }
-
-      const aiUseDesp = bodyEl.querySelector("#ck-ai-use-merit-desp");
-      if (aiUseDesp && ta) {
-        aiUseDesp.onclick = () => {
-          const cached = loadAiMeritCache(al);
-          if (cached?.despacho_saneador) {
-            ta.value = cached.despacho_saneador;
-            cs.sheet.draftDespacho = cached.despacho_saneador;
-            toast("Despacho sugerido aplicado.");
-          }
-        };
-      }
-
-      const remapToggle = bodyEl.querySelector("#ck-toggle-aci-remap");
-      if (remapToggle) {
-        remapToggle.onclick = () => {
-          const mutate = () => {
-            cs.sheet.showAciRemap = !cs.sheet.showAciRemap;
-            renderSheet();
-          };
-          if (window.ScontMotion && bodyEl.querySelector(".ck-dest-box")) {
-            window.ScontMotion.resize(() => bodyEl.querySelector(".ck-dest-box"), mutate, { fade: ".ck-remap-box" });
-          } else {
-            mutate();
-          }
-        };
-      }
-      const remapSave = bodyEl.querySelector("#ck-aci-remap-save");
-      if (remapSave) {
-        remapSave.onclick = () => {
-          savePerfilMap({
-            scont: bodyEl.querySelector("#ck-map-scont")?.value,
-            gestor: bodyEl.querySelector("#ck-map-gestor")?.value,
-            aci2: bodyEl.querySelector("#ck-map-aci2")?.value,
-            fiscal: bodyEl.querySelector("#ck-map-fiscal")?.value,
-          });
-          cs.sheet.showAciRemap = false;
-          toast("Mapeamento de caixas do SILOMS atualizado.");
-          renderSheet();
-        };
-      }
-      const mapReset = bodyEl.querySelector("#ck-map-reset");
-      if (mapReset) {
-        mapReset.onclick = () => {
-          resetPerfilMap();
-          toast("Caixas restauradas para o padrão.");
-          renderSheet();
-        };
-      }
-      const fTo = bodyEl.querySelector("#ck-fiscal-mail-to");
-      const fSubj = bodyEl.querySelector("#ck-fiscal-mail-subj");
-      const fBody = bodyEl.querySelector("#ck-fiscal-mail-body");
-      const syncFiscalMail = () => {
-        if (!cs.sheet.fiscalMail) cs.sheet.fiscalMail = buildFiscalEmailDraft(al);
-        if (fTo) {
-          cs.sheet.fiscalMail.para = fTo.value.trim();
-          saveFiscalEmail(al.doc_id, cs.sheet.fiscalMail.para);
-        }
-        if (fSubj) cs.sheet.fiscalMail.assunto = fSubj.value;
-        if (fBody) cs.sheet.fiscalMail.corpo = fBody.value;
-      };
-      if (fTo) fTo.oninput = syncFiscalMail;
-      if (fSubj) fSubj.oninput = syncFiscalMail;
-      if (fBody) fBody.oninput = syncFiscalMail;
-      const sendFiscalBtn = bodyEl.querySelector("#ck-send-fiscal-mail");
-      if (sendFiscalBtn) {
-        sendFiscalBtn.onclick = () => {
-          syncFiscalMail();
-          dispatchFiscalEmail(cs.sheet.fiscalMail || buildFiscalEmailDraft(al));
-        };
-      }
-      const copyFiscalBtn = bodyEl.querySelector("#ck-copy-fiscal-mail");
-      if (copyFiscalBtn) {
-        copyFiscalBtn.onclick = () => {
-          syncFiscalMail();
-          const m = cs.sheet.fiscalMail || buildFiscalEmailDraft(al);
-          copyText(`${m.para ? `Para: ${m.para}\n` : ""}Assunto: ${m.assunto}\n\n${m.corpo}`, "E-mail para o Fiscal copiado");
-        };
-      }
-
-      const aiStreamBtn = bodyEl.querySelector("#ck-ai-stream-btn");
-      if (aiStreamBtn && ta) {
-        aiStreamBtn.onclick = () => {
-          const chosen = actions[cs.sheet.actionIdx || 0] || actions[0];
-          streamAiDespacho(al, chosen, ta, aiStreamBtn);
-        };
-      }
-
+      bodyEl.innerHTML = renderAlertSheet(cs.sheet, { inlineDesktop: false });
+      bindAlertInteractivePanel(bodyEl, cs.sheet, () => renderSheet());
     } else if (cs.sheet.type === "job") {
       titleEl.textContent = "Resumo da Operação";
       bodyEl.innerHTML = renderJobSheet(cs.sheet.data);
@@ -3524,11 +3616,31 @@
 
     const bg = renderBgStrip(activeAlerts);
 
-    const body = cs.view === "inbox"
+    const isDesktopSplit = typeof window !== "undefined" && window.innerWidth >= 1024 && cs.view === "inbox" && activeAlerts.length > 0;
+    let body = cs.view === "inbox"
       ? renderInboxView(waiting, activeAlerts)
       : cs.view === "sent"
         ? renderJobsList(sentJobs, "Nenhum envio registrado ainda.")
         : renderJobsList(cs.jobs.slice(0, 15), "Nenhuma atividade recente.");
+
+    if (isDesktopSplit) {
+      let selItem = activeAlerts.find((it) => it.key === cs.selectedAlertKey) || activeAlerts[0];
+      if (selItem) {
+        cs.selectedAlertKey = selItem.key;
+        if (!cs.desktopAlertSpec || cs.desktopAlertSpec.data?.key !== selItem.key) {
+          cs.desktopAlertSpec = { type: "alert", data: selItem, subView: "anexos" };
+        } else {
+          cs.desktopAlertSpec.data = selItem;
+        }
+        body = `
+          <div class="ck-desktop-split">
+            <div class="ck-master-col">${body}</div>
+            <aside class="ck-detail-pane" id="ck-desktop-detail-pane" aria-label="Detalhamento do subprocesso SILOMS">
+              ${renderAlertSheet(cs.desktopAlertSpec, { inlineDesktop: true })}
+            </aside>
+          </div>`;
+      }
+    }
 
     return { topbar, banner, toolbar, bg, body, stationLabel: st.label };
   }
@@ -3564,6 +3676,18 @@
       window.SCONT_MOTION.initScrollCards(bodyEl, {
         scope: "cockpit-body",
         selector: ".ck-mail-row, .ck-wait",
+      });
+    }
+    const desktopPane = root.querySelector("#ck-desktop-detail-pane");
+    if (desktopPane && cs.desktopAlertSpec) {
+      bindAlertInteractivePanel(desktopPane, cs.desktopAlertSpec, () => {
+        const curPane = document.getElementById("ck-desktop-detail-pane");
+        if (curPane && cs.desktopAlertSpec) {
+          curPane.innerHTML = renderAlertSheet(cs.desktopAlertSpec, { inlineDesktop: true });
+          bindAlertInteractivePanel(curPane, cs.desktopAlertSpec, () => rerender());
+        } else {
+          rerender();
+        }
       });
     }
 
@@ -3706,7 +3830,14 @@
       if (alRow) {
         const activeAlerts = getActiveAlerts();
         const item = activeAlerts[Number(alRow.dataset.openAlert)];
-        if (item) openSheet({ type: "alert", data: item });
+        if (item) {
+          if (typeof window !== "undefined" && window.innerWidth >= 1024 && cs.view === "inbox") {
+            cs.selectedAlertKey = item.key;
+            cs.desktopAlertSpec = { type: "alert", data: item, subView: "anexos" };
+            return rerender();
+          }
+          openSheet({ type: "alert", data: item, subView: "menu" });
+        }
         return;
       }
 
@@ -3950,11 +4081,11 @@
             <div class="ck-remap-box">
               <div><strong>Nomes exatos das caixas no SILOMS</strong></div>
               <div class="ck-remap-grid">
-                <div class="ck-remap-field"><label>Subseção de Contratos</label><input type="text" id="hub-map-scont-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.scont)}" /></div>
-                <div class="ck-remap-field"><label>Gestor de Contratos</label><input type="text" id="hub-map-gestor-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.gestor)}" /></div>
-                <div class="ck-remap-field"><label>ACI-2 (Conferência)</label><input type="text" id="hub-map-aci2-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.aci2)}" /></div>
-                <div class="ck-remap-field"><label>Autuação no ePAG</label><input type="text" id="hub-map-autuacao-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.autuacao)}" /></div>
-                <div class="ck-remap-field"><label>Fiscal de Contrato</label><input type="text" id="hub-map-fiscal-${esc(doc)}" class="ck-input" style="height:30px;font-size:12px;" value="${esc(pm.fiscal)}" /></div>
+                <div class="ck-remap-field"><label>Subseção de Contratos</label><input type="text" id="hub-map-scont-${esc(doc)}" class="ck-input" value="${esc(pm.scont)}" /></div>
+                <div class="ck-remap-field"><label>Gestor de Contratos</label><input type="text" id="hub-map-gestor-${esc(doc)}" class="ck-input" value="${esc(pm.gestor)}" /></div>
+                <div class="ck-remap-field"><label>ACI-2 (Conferência)</label><input type="text" id="hub-map-aci2-${esc(doc)}" class="ck-input" value="${esc(pm.aci2)}" /></div>
+                <div class="ck-remap-field"><label>Autuação no ePAG</label><input type="text" id="hub-map-autuacao-${esc(doc)}" class="ck-input" value="${esc(pm.autuacao)}" /></div>
+                <div class="ck-remap-field"><label>Fiscal de Contrato</label><input type="text" id="hub-map-fiscal-${esc(doc)}" class="ck-input" value="${esc(pm.fiscal)}" /></div>
               </div>
               <div class="ck-remap-row">
                 <button type="button" class="ck-btn quiet" style="height:28px;font-size:11.5px;" onclick="window.SCONT_FWD.resetMap('${esc(doc)}')">Restaurar padrões</button>
@@ -3984,8 +4115,8 @@
               </span>
               <span class="ck-fiscal-badge">Envio via Zimbra</span>
             </div>
-            <input type="email" class="ck-input" style="height:34px;font-size:12.5px;" value="${esc(st.fiscalMail.para || "")}" placeholder="E-mail do fiscal (ex.: fulano@fab.mil.br)" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','para',this.value)" />
-            <input type="text" class="ck-input" style="height:32px;font-size:12px;" value="${esc(st.fiscalMail.assunto || "")}" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','assunto',this.value)" />
+            <input type="email" class="ck-input" value="${esc(st.fiscalMail.para || "")}" placeholder="E-mail do fiscal (ex.: fulano@fab.mil.br)" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','para',this.value)" />
+            <input type="text" class="ck-input" value="${esc(st.fiscalMail.assunto || "")}" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','assunto',this.value)" />
             <textarea class="hub-fwd-textarea fiscal-body" oninput="window.SCONT_FWD.setFiscalField('${esc(doc)}','corpo',this.value)">${esc(st.fiscalMail.corpo || "")}</textarea>
             <div class="ck-fiscal-mail-actions">
               <button type="button" class="ck-btn mail-primary" style="flex:1;justify-content:center;" onclick="window.SCONT_FWD.sendFiscalMail('${esc(doc)}')">Encaminhar e-mail</button>
@@ -4251,7 +4382,7 @@
         ${pst.open ? `
           <div class="ck-prof-picker">
             <div class="ck-prof-search-row">
-              <input type="text" class="ck-input" style="height:32px;font-size:12px;flex:1;" placeholder="Pesquisar perfil real do SILOMS ou digitar nome livre..." value="${esc(pst.query || "")}" data-prof-search="${esc(scopeId)}" ${isHub ? `oninput="window.SCONT_PROFILES.searchHub('${esc(inlineDoc)}', this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();window.SCONT_PROFILES.searchHub('${esc(inlineDoc)}', this.value, true);}"` : ""} />
+              <input type="text" class="ck-input" style="flex:1;" placeholder="Pesquisar perfil real do SILOMS ou digitar nome livre..." value="${esc(pst.query || "")}" data-prof-search="${esc(scopeId)}" ${isHub ? `oninput="window.SCONT_PROFILES.searchHub('${esc(inlineDoc)}', this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();window.SCONT_PROFILES.searchHub('${esc(inlineDoc)}', this.value, true);}"` : ""} />
               ${canSync ? `<button type="button" class="ck-btn quiet" style="height:32px;font-size:11px;white-space:nowrap;" data-prof-sync="${esc(scopeId)}" ${isHub ? `onclick="window.SCONT_PROFILES.syncCatalog()"` : ""}>Sincronizar</button>` : ""}
             </div>
             <div class="ck-prof-list" data-prof-list="${esc(scopeId)}">
@@ -6001,7 +6132,7 @@
                     </button>
                     <div class="mo-dd-menu ${newSubState.responsavelEpagOpen ? "open" : ""}" id="ns-resp-epag-menu" role="listbox" aria-label="Selecionar responsável da Unidade do ePAG">
                       <div class="ck-ns-resp-search-wrap">
-                        <input id="ns-resp-epag-search" type="search" class="ck-input" style="height:32px;font-size:12.5px;" placeholder="Pesquisar por nome ou nome de guerra no SILOMS…" value="${esc(epagPeopleState.query || "")}" autocomplete="off" />
+                        <input id="ns-resp-epag-search" type="search" class="ck-input" placeholder="Pesquisar por nome ou nome de guerra no SILOMS…" value="${esc(epagPeopleState.query || "")}" autocomplete="off" />
                       </div>
                       <div class="ck-ns-resp-list" id="ns-resp-epag-list">
                         ${renderEpagPeopleOptionsHtml(epagPeopleState.query)}
@@ -6060,7 +6191,7 @@
               ${flowsState.pickerOpen ? `
                 <div class="ck-prof-picker">
                   <div class="ck-prof-search-row">
-                    <input type="text" class="ck-input" id="ns-flow-search" style="height:32px;font-size:12px;flex:1;" placeholder="Pesquisar fluxo (CCO aparece no topo)..." value="${esc(flowsState.query || "")}" />
+                    <input type="text" class="ck-input" id="ns-flow-search" style="flex:1;" placeholder="Pesquisar fluxo (CCO aparece no topo)..." value="${esc(flowsState.query || "")}" />
                     ${cs.authorized ? `<button type="button" class="ck-btn quiet" id="ns-flow-sync" style="height:32px;font-size:11px;white-space:nowrap;">Sincronizar</button>` : ""}
                   </div>
                   <div class="ck-prof-list" id="ns-flow-list">

@@ -15,7 +15,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=61"></script>
+  <script defer src="motion.js?v=62"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -570,6 +570,18 @@
       display: flex;
       flex-direction: column;
       gap: 10px;
+    }
+
+    @media (max-width: 899px) {
+      input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+      textarea,
+      select {
+        font-size: 16px !important;
+        line-height: 1.35;
+      }
+      .scroll-view, .view-inner {
+        overflow-x: clip !important;
+      }
     }
 
     @media (min-width: 680px) {
@@ -3196,7 +3208,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="motion.css?v=61" />
+  <link rel="stylesheet" href="motion.css?v=62" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -5594,7 +5606,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=61';
+          s.src = 'pag-pdf.js?v=62';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -8193,13 +8205,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=61';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=62';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=61';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=62';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -8207,7 +8219,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=61';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=62';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -8215,7 +8227,7 @@
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
-            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=61';
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=62';
             s4.onload = resolve; s4.onerror = reject;
             document.body.appendChild(s4);
           });
@@ -8223,7 +8235,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=61';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=62';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });

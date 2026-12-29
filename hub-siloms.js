@@ -56,6 +56,8 @@
     dilFilter: "radar", // radar | pendentes | historico
     expandedCtt: "",
     mobileDetailOpen: false,
+    mobileLevel: "home",
+    mobileSearchCollapsed: false,
     mobileListScroll: 0,
     expandedIl: "",
     expandedEmp: "",
@@ -2794,12 +2796,154 @@
     `;
   }
 
+  function isMobileSilomsViewport() {
+    return typeof window !== "undefined" && window.innerWidth < 900;
+  }
+
+  function getMobileSectionMeta() {
+    if (hs.subtab === "contratos" && hs.cttView === "pessoas") {
+      return { title: "Militar / COMFIS", sub: "Consulta por fiscal ou comissão" };
+    }
+    if (hs.subtab === "contratos") {
+      const fMap = {
+        all: "Contratos Ativos",
+        v90: "Vigência ≤ 90 dias",
+        rsc: "Pendências RSC",
+        pend: "Com pendências",
+        sem_meta: "Cadastro pendente",
+      };
+      return { title: fMap[hs.cttFilter] || "Contratos", sub: `${hs.contratos.length} contratos no SILOMS` };
+    }
+    if (hs.subtab === "empenhos") {
+      if (hs.empFilter === "movimentacoes") return { title: "Movimentações", sub: "Últimos andamentos em empenhos" };
+      return { title: "Empenhos", sub: "NEs emitidas, solicitações e reforços" };
+    }
+    if (hs.subtab === "diligencias") return { title: "Diligências", sub: "Alertas de prorrogação e reajuste" };
+    if (hs.subtab === "liquidacao") return { title: "Liquidação", sub: "Pipeline de 7 etapas até pagamento" };
+    return { title: "Crédito / IL", sub: "Indicadores de Lotação disponíveis" };
+  }
+
+  function renderMobileRemindersHomeHTML(emittedNeCount, radarCount, emAndamLiq, positiveIlsCount) {
+    const peopleCount = buildPeopleIndex().length;
+    const v90Count = hs.contratos.filter((c) => {
+      const d = c.data_final ? computeDaysFromDate(c.data_final) : (c.prazo_vigencia_dias != null ? Number(c.prazo_vigencia_dias) : null);
+      return d != null && d <= 90 && d >= -180;
+    }).length;
+    const rscCount = hs.contratos.filter((c) => Number(c.rsc_total_pendentes || 0) > 0).length;
+    const openDilCount = hs.diligencias.filter((d) => d.status !== "Resolvido").length;
+    const subprocsCount = getSubprocessosEmpenhoFluxo().length;
+
+    return `
+      <div class="sh-reminders-home">
+        <div class="sh-rem-header">
+          <div>
+            <h1 class="sh-rem-title">Contratos</h1>
+            <div class="sh-rem-sub">Subseção de Contratos · BASM</div>
+          </div>
+          <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SILOMS_HUB.sync('all')">Sincronizar</button>
+        </div>
+
+        <div class="sh-rem-grid" role="list" aria-label="Resumo de Contratos">
+          <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('contratos', { cttView: 'lista', cttFilter: 'all' })">
+            <div class="sh-rem-tile-top">
+              <span class="sh-rem-ico blue"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
+              <strong class="sh-rem-count tabular">${hs.contratos.length.toLocaleString("pt-BR")}</strong>
+            </div>
+            <span class="sh-rem-label">Contratos Ativos</span>
+          </button>
+
+          <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('empenhos', { empFilter: 'empenho' })">
+            <div class="sh-rem-tile-top">
+              <span class="sh-rem-ico green"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
+              <strong class="sh-rem-count tabular">${emittedNeCount.toLocaleString("pt-BR")}</strong>
+            </div>
+            <span class="sh-rem-label">Empenhos (NEs)</span>
+          </button>
+
+          <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('diligencias', { dilFilter: 'radar' })">
+            <div class="sh-rem-tile-top">
+              <span class="sh-rem-ico amber"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+              <strong class="sh-rem-count tabular">${radarCount}</strong>
+            </div>
+            <span class="sh-rem-label">Alertas / Diligências</span>
+          </button>
+
+          <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('liquidacao', { liqStage: 'andamento' })">
+            <div class="sh-rem-tile-top">
+              <span class="sh-rem-ico purple"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span>
+              <strong class="sh-rem-count tabular">${emAndamLiq}</strong>
+            </div>
+            <span class="sh-rem-label">Liquidação</span>
+          </button>
+
+          <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('lotacao', { lotMode: 'contratos' })">
+            <div class="sh-rem-tile-top">
+              <span class="sh-rem-ico teal"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v10"/><path d="M9 10h6"/></svg></span>
+              <strong class="sh-rem-count tabular">${positiveIlsCount}</strong>
+            </div>
+            <span class="sh-rem-label">Créditos / ILs</span>
+          </button>
+
+          <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('empenhos', { empFilter: 'movimentacoes' })">
+            <div class="sh-rem-tile-top">
+              <span class="sh-rem-ico indigo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
+              <strong class="sh-rem-count tabular">${subprocsCount || "→"}</strong>
+            </div>
+            <span class="sh-rem-label">Movimentações</span>
+          </button>
+        </div>
+
+        <div class="sh-rem-group-title">Consultas e Pendências</div>
+        <div class="sh-rem-list">
+          <button type="button" class="sh-rem-row" onclick="window.SCONT_SILOMS_HUB.openMobileSection('contratos', { cttView: 'pessoas' })">
+            <span class="sh-rem-row-ico blue">👤</span>
+            <span class="sh-rem-row-label">Consulta por Militar / COMFIS</span>
+            <span class="sh-rem-row-count tabular">${peopleCount}</span>
+            <span class="sh-rem-row-chev" aria-hidden="true">›</span>
+          </button>
+          <button type="button" class="sh-rem-row" onclick="window.SCONT_SILOMS_HUB.openMobileSection('contratos', { cttView: 'lista', cttFilter: 'v90' })">
+            <span class="sh-rem-row-ico red">⏱</span>
+            <span class="sh-rem-row-label">Vigência próxima (≤ 90 dias)</span>
+            <span class="sh-rem-row-count tabular">${v90Count}</span>
+            <span class="sh-rem-row-chev" aria-hidden="true">›</span>
+          </button>
+          <button type="button" class="sh-rem-row" onclick="window.SCONT_SILOMS_HUB.openMobileSection('contratos', { cttView: 'lista', cttFilter: 'rsc' })">
+            <span class="sh-rem-row-ico amber">!</span>
+            <span class="sh-rem-row-label">Contratos com pendências RSC</span>
+            <span class="sh-rem-row-count tabular">${rscCount}</span>
+            <span class="sh-rem-row-chev" aria-hidden="true">›</span>
+          </button>
+          <button type="button" class="sh-rem-row" onclick="window.SCONT_SILOMS_HUB.openMobileSection('diligencias', { dilFilter: 'pendentes' })">
+            <span class="sh-rem-row-ico purple">✉</span>
+            <span class="sh-rem-row-label">Diligências em acompanhamento</span>
+            <span class="sh-rem-row-count tabular">${openDilCount}</span>
+            <span class="sh-rem-row-chev" aria-hidden="true">›</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderBody() {
     const syncStamp = hs.updatedAt && host().fmtDateTimeBR ? `Atualizado ${host().fmtDateTimeBR(hs.updatedAt)}` : "Pronto";
     const radarCount = computeRadarDiligencias().length;
+    const emittedNeCount = hs.empenhos.filter((e) => e.tipo_registro === "empenho").length;
     const emAndamLiq = hs.liquidacao.filter((l) => l.tipo_registro === "nf" && getLiqStageNum(l) < 8).length;
     const filteredLotacao = filterLotacao(hs.lotacao);
+    const positiveIlsCount = hs.lotacao.filter((x) => Number(x.saldo || 0) > 0).length;
     const hasPositiveCredit = filteredLotacao.some((x) => Number(x.saldo || 0) > 0);
+    const isMobile = isMobileSilomsViewport();
+
+    if (isMobile && hs.mobileLevel !== "section") {
+      return `
+        <div class="sg-wrap sh-apple-wrap is-mobile-reminders-home">
+          <div class="sh-subtab-scroll" id="sh-subtab-scroll">
+            ${renderMobileRemindersHomeHTML(emittedNeCount, radarCount, emAndamLiq, positiveIlsCount)}
+          </div>
+        </div>
+      `;
+    }
+
     const isContratosMaster = hs.subtab === "contratos";
     const mobileCttOpen = Boolean(isContratosMaster && hs.cttView !== "pessoas" && hs.mobileDetailOpen && hs.expandedCtt);
     const rawContent = hs.subtab === "contratos" ? renderContratosTab()
@@ -2807,31 +2951,45 @@
         : hs.subtab === "empenhos" ? renderEmpenhosTab()
           : hs.subtab === "liquidacao" ? renderLiquidacaoTab()
             : renderLotacaoTab();
-    const content = isContratosMaster ? rawContent : `<div class="sh-subtab-scroll" id="sh-subtab-scroll">${rawContent}</div>`;
+    const content = isContratosMaster ? rawContent : `<div class="sh-subtab-scroll" id="sh-subtab-scroll" onscroll="window.SCONT_SILOMS_HUB.onMobileSectionScroll(this)">${rawContent}</div>`;
+    const secMeta = getMobileSectionMeta();
 
     return `
-      <div class="sg-wrap sh-apple-wrap ${mobileCttOpen ? "is-mobile-detail-open" : ""}">
-        <div class="sg-topbar">
-          <div class="sg-topbar-left">
-            <h1 class="sg-title">Contratos</h1>
-            <span class="sg-sess-dot-pill ok">
-              <span class="sg-dot" aria-hidden="true"></span>
-              <span>${esc(syncStamp)}</span>
-            </span>
+      <div class="sg-wrap sh-apple-wrap ${mobileCttOpen ? "is-mobile-detail-open" : ""} ${isMobile ? "is-mobile-level2" : ""} ${hs.mobileSearchCollapsed ? "is-search-collapsed" : ""}">
+        ${isMobile ? `
+          <div class="sh-rem-l2-bar">
+            <button type="button" class="sh-rem-back-btn" onclick="window.SCONT_SILOMS_HUB.backToMobileHome()">
+              <span aria-hidden="true">‹</span>
+              <span>Contratos</span>
+            </button>
+            <div class="sh-rem-l2-title-wrap">
+              <h1 class="sh-rem-l2-title">${esc(secMeta.title)}</h1>
+            </div>
+            <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SILOMS_HUB.reload()" title="Atualizar lista">↻</button>
           </div>
-          <div class="sg-topbar-right">
-            <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SILOMS_HUB.reload()">Recarregar</button>
-            <button type="button" class="sg-primary-btn sm" onclick="window.SCONT_SILOMS_HUB.sync('all')">Sincronizar SILOMS</button>
+        ` : `
+          <div class="sg-topbar">
+            <div class="sg-topbar-left">
+              <h1 class="sg-title">Contratos</h1>
+              <span class="sg-sess-dot-pill ok">
+                <span class="sg-dot" aria-hidden="true"></span>
+                <span>${esc(syncStamp)}</span>
+              </span>
+            </div>
+            <div class="sg-topbar-right">
+              <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SILOMS_HUB.reload()">Recarregar</button>
+              <button type="button" class="sg-primary-btn sm" onclick="window.SCONT_SILOMS_HUB.sync('all')">Sincronizar SILOMS</button>
+            </div>
           </div>
-        </div>
 
-        <div class="zm-origin-pills sh-subtabs-apple" role="tablist" aria-label="Módulos de Contratos e Execução">
-          <button type="button" role="tab" aria-selected="${hs.subtab === "contratos" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "contratos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('contratos')"><span>Contratos</span><span class="zm-origin-count tabular">${hs.contratos.length}</span></button>
-          <button type="button" role="tab" aria-selected="${hs.subtab === "diligencias" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "diligencias" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('diligencias')"><span>Diligências</span>${radarCount ? `<span class="zm-origin-count tabular">${radarCount}</span>` : ""}</button>
-          <button type="button" role="tab" aria-selected="${hs.subtab === "empenhos" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "empenhos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('empenhos')"><span>Empenhos</span><span class="zm-origin-count tabular">${hs.empenhos.length}</span></button>
-          <button type="button" role="tab" aria-selected="${hs.subtab === "liquidacao" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "liquidacao" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('liquidacao')"><span>Liquidação</span><span class="zm-origin-count tabular">${emAndamLiq}</span></button>
-          <button type="button" role="tab" aria-selected="${hs.subtab === "lotacao" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "lotacao" ? "active" : ""} ${hasPositiveCredit ? "has-credit" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('lotacao')">${hasPositiveCredit ? `<span class="sh-credit-dot" aria-hidden="true"></span>` : ""}<span>Crédito Disponível</span><span class="zm-origin-count tabular">${filteredLotacao.length}</span></button>
-        </div>
+          <div class="zm-origin-pills sh-subtabs-apple" role="tablist" aria-label="Módulos de Contratos e Execução">
+            <button type="button" role="tab" aria-selected="${hs.subtab === "contratos" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "contratos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('contratos')"><span>Contratos</span><span class="zm-origin-count tabular">${hs.contratos.length}</span></button>
+            <button type="button" role="tab" aria-selected="${hs.subtab === "diligencias" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "diligencias" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('diligencias')"><span>Diligências</span>${radarCount ? `<span class="zm-origin-count tabular">${radarCount}</span>` : ""}</button>
+            <button type="button" role="tab" aria-selected="${hs.subtab === "empenhos" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "empenhos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('empenhos')"><span>Empenhos</span><span class="zm-origin-count tabular">${emittedNeCount.toLocaleString("pt-BR")}</span></button>
+            <button type="button" role="tab" aria-selected="${hs.subtab === "liquidacao" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "liquidacao" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('liquidacao')"><span>Liquidação</span><span class="zm-origin-count tabular">${emAndamLiq}</span></button>
+            <button type="button" role="tab" aria-selected="${hs.subtab === "lotacao" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "lotacao" ? "active" : ""} ${hasPositiveCredit ? "has-credit" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('lotacao')">${hasPositiveCredit ? `<span class="sh-credit-dot" aria-hidden="true"></span>` : ""}<span>Crédito Disponível</span><span class="zm-origin-count tabular">${filteredLotacao.length}</span></button>
+          </div>
+        `}
 
         ${content}
       </div>
@@ -2888,7 +3046,38 @@
     reload() { loadAll(true); },
     rerender,
     sync(mods) { triggerSync(mods); },
-    setSubtab(t) { hs.subtab = t; hs.q = ""; rerender(); },
+    setSubtab(t) { hs.subtab = t; hs.q = ""; hs.mobileLevel = "section"; hs.mobileSearchCollapsed = false; rerender(); },
+    openMobileSection(subtab, opts = {}) {
+      hs.subtab = subtab || "contratos";
+      hs.mobileLevel = "section";
+      hs.mobileDetailOpen = false;
+      hs.mobileSearchCollapsed = false;
+      hs.q = "";
+      if (opts.cttView !== undefined) hs.cttView = opts.cttView;
+      if (opts.cttFilter !== undefined) hs.cttFilter = opts.cttFilter;
+      if (opts.empFilter !== undefined) hs.empFilter = opts.empFilter;
+      if (opts.dilFilter !== undefined) hs.dilFilter = opts.dilFilter;
+      if (opts.liqStage !== undefined) hs.liqStage = opts.liqStage;
+      if (opts.lotMode !== undefined) hs.lotMode = opts.lotMode;
+      rerender();
+    },
+    backToMobileHome() {
+      hs.mobileLevel = "home";
+      hs.mobileDetailOpen = false;
+      hs.mobileSearchCollapsed = false;
+      hs.q = "";
+      rerender();
+    },
+    onMobileSectionScroll(el) {
+      if (!isMobileSilomsViewport() || !el) return;
+      const top = el.scrollTop || 0;
+      const next = hs.mobileSearchCollapsed ? top > 28 : top > 64;
+      if (next !== hs.mobileSearchCollapsed) {
+        hs.mobileSearchCollapsed = next;
+        const wrap = document.querySelector("#siloms-hub-root .sh-apple-wrap");
+        if (wrap) wrap.classList.toggle("is-search-collapsed", next);
+      }
+    },
     setQuery(v, searchId, immediate = false) {
       hs.q = v;
       const isImm = immediate === true || !String(v || "").trim();
