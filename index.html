@@ -73,9 +73,8 @@
       padding: 0;
       width: 100%;
       max-width: 100%;
-      height: 100%;
-      overflow-y: hidden;
-      overflow-x: clip;
+      height: 100dvh;
+      overflow: hidden;
       overscroll-behavior: none;
       background-color: var(--bg-base);
       font-family: var(--font-sans);
@@ -5456,7 +5455,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=55';
+          s.src = 'pag-pdf.js?v=56';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -5531,8 +5530,7 @@
         restoreCurrentTabScroll();
         if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(container.querySelector('#siloms-hub-root'), { scope: 'siloms-hub' });
       } else if (ui.tab === 'sigadaer_hub' && window.SCONT_SIGADAER_HUB) {
-        container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${window.SCONT_SIGADAER_HUB.render()}</div></div>`;
-        restoreCurrentTabScroll();
+        container.innerHTML = `<div class="sg-viewport-shell ${animCls}">${window.SCONT_SIGADAER_HUB.render()}</div>`;
       } else if (ui.tab === 'cockpit' && window.SCONT_COCKPIT && window.SCONT_COCKPIT.isAuthorized()) {
         container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${window.SCONT_COCKPIT.render()}</div></div>`;
         requestAnimationFrame(() => { window.SCONT_COCKPIT.afterRender(); restoreCurrentTabScroll(); });
@@ -7503,13 +7501,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=55';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=56';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=55';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=56';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -7517,7 +7515,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=55';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=56';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -7525,7 +7523,7 @@
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
-            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=55';
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=56';
             s4.onload = resolve; s4.onerror = reject;
             document.body.appendChild(s4);
           });
@@ -7533,7 +7531,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=55';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=56';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });

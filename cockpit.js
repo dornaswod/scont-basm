@@ -743,6 +743,35 @@
       if (j.action === "auth") return "Renovação de login SILOMS";
       if (j.action === "session_check") return "Checagem de sessão SILOMS";
     }
+    if (j.plugin === "sigadaer") {
+      const docTag = j.params?.doc_id ? ` · SIGAD #${j.params.doc_id}` : "";
+      if (j.action === "sync") return `Sincronização SIGADAER (${j.params?.scope === "full" ? "completa" : "rápida"})`;
+      if (j.action === "session_check") return "Checagem de sessão SIGADAER";
+      if (j.action === "doc_detail") return `Detalhes do expediente${docTag}`;
+      if (j.action === "fetch_doc_pdf") return `Carregando PDF/Mini SIGADAER${docTag}`;
+      if (j.action === "fetch_reference") return `Buscando referência SIGADAER (${j.params?.query || ""})`;
+      if (j.action === "read_draft") return `Abrindo minuta no Mini SIGADAER${docTag}`;
+      if (j.action === "analyze_doc") return `Análise IA SIGADAER${docTag}`;
+      if (j.action === "triage_inbox") return "Triagem IA da Caixa de Entrada SIGADAER";
+      if (j.action === "suggest_reply") return `Sugestão de despacho SIGADAER${docTag}`;
+      if (j.action === "mine_patterns") return "Mineração de padrões SIGADAER";
+      if (j.action === "search") return `Busca no acervo SIGADAER (${j.params?.query || ""})`;
+      if (j.action === "export_csv") return `Exportação CSV SIGADAER${docTag}`;
+      if (j.action === "forward") return j.mode === "execute" ? `Encaminhamento no SIGADAER${docTag}` : `Prévia de encaminhamento SIGADAER${docTag}`;
+      if (j.action === "create_draft") return j.mode === "execute" ? "Rascunho salvo no SIGADAER" : "Prévia de novo rascunho SIGADAER";
+      if (j.action === "update_draft") return j.mode === "execute" ? `Minuta atualizada no SIGADAER${docTag}` : `Prévia de edição de minuta${docTag}`;
+      if (j.action === "approve") return j.mode === "execute" ? `Aprovação no SIGADAER${docTag}` : `Prévia de aprovação SIGADAER${docTag}`;
+      if (j.action === "resolve") return j.mode === "execute" ? `Resolução no SIGADAER${docTag}` : `Prévia de resolução SIGADAER${docTag}`;
+      if (j.action === "finalizar_analise") return j.mode === "execute" ? `Finalização de análise SIGADAER${docTag}` : `Prévia de finalização SIGADAER${docTag}`;
+      if (j.action === "batch_action") return j.mode === "execute" ? "Ação em lote no SIGADAER" : "Prévia em lote no SIGADAER";
+      return `Operação SIGADAER${docTag}`;
+    }
+    if (j.plugin === "zimbra") {
+      if (j.action === "sync" || j.action === "sync_zimbra_now") return "Sincronização de e-mails Zimbra";
+      if (j.action === "create_draft" || j.action === "create_zimbra_draft" || j.action === "draft_send") return "Rascunho/envio no Zimbra";
+      if (j.action === "triage_inbox" || j.action === "analyze_message") return "Triagem IA de e-mails Zimbra";
+      return "Operação no Zimbra";
+    }
     if (j.plugin === "collector") return "Atualização do Painel SCONT";
     if (j.plugin === "system" && j.action === "ping") return "Teste de conexão da estação";
     if (j.plugin === "system" && j.action === "self_update") return "Atualização do agente";
@@ -752,6 +781,67 @@
   function diagnoseError(raw, job = null) {
     const t = String(raw || "").trim(), low = t.toLowerCase();
     if (!t) return null;
+    const plugin = String(job?.plugin || "").trim().toLowerCase();
+
+    // Separação rigorosa por origem: SIGADAER nunca exibe mensagens do SILOMS
+    if (plugin === "sigadaer") {
+      const cleanMsg = t.replace(/\(código\s*\d+\)\.?/gi, "").trim();
+      if (low.includes("fase 2") || low.includes("plugin sigadaer")) {
+        return {
+          level: "warn",
+          title: "Estação local rodando versão antiga do agente SIGADAER",
+          text: `${cleanMsg} Reinicie o agente local (scont-agent) na estação conectada à INTRAER para ativar o plugin SIGADAER atual.`,
+          primary: { id: "station", label: "Ver estação" },
+          secondary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+        };
+      }
+      if (low.includes("session_expired") || low.includes("jsessionid") || low.includes("cdp") || (low.includes("sess") && (low.includes("expir") || low.includes("indispon") || low.includes("login")))) {
+        return {
+          level: "warn",
+          title: "Sessão do SIGADAER expirada ou Chrome CDP desconectado",
+          text: cleanMsg,
+          primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+          secondary: { id: "station", label: "Ver estação" },
+        };
+      }
+      if (low.includes("hard-block") || low.includes("bloqueada permanentemente")) {
+        return {
+          level: "warn",
+          title: "Ação protegida no SIGADAER",
+          text: cleanMsg,
+          primary: null,
+          secondary: { id: "copy_error", label: "Copiar detalhes" },
+        };
+      }
+      if (low.includes("local_ai") || low.includes("ollama") || low.includes("ia local")) {
+        return {
+          level: "warn",
+          title: "IA local indisponível para o SIGADAER",
+          text: cleanMsg,
+          primary: null,
+          secondary: { id: "station", label: "Ver estação" },
+        };
+      }
+      return {
+        level: "error",
+        title: "Não foi possível concluir a ação no SIGADAER",
+        text: cleanMsg || "O SIGADAER não respondeu como esperado.",
+        primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+        secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : { id: "copy_error", label: "Copiar detalhes" },
+      };
+    }
+
+    // Separação rigorosa por origem: Zimbra
+    if (plugin === "zimbra") {
+      const cleanMsg = t.replace(/\(código\s*\d+\)\.?/gi, "").trim();
+      return {
+        level: "error",
+        title: "Não foi possível concluir a ação no Zimbra",
+        text: cleanMsg || "O servidor Zimbra não respondeu como esperado.",
+        primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+        secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : { id: "copy_error", label: "Copiar detalhes" },
+      };
+    }
     if (low.includes("siloms_cli.py auth") || (low.includes("sess") && (low.includes("expir") || low.includes("ausente") || low.includes("login")))) {
       return {
         level: "warn",

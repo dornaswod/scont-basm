@@ -94,64 +94,74 @@
     DOCUMENTOS_PESSOAIS: "Pessoais",
   };
 
-  const QUICK_CHIPS = [
-    {
-      id: "padrao",
-      label: "Padrão sugerido",
-      modo: "auto",
-      tipoDoc: "",
-      comando: "Aplicar o padrão sugerido pela Subseção de Contratos para este expediente.",
-    },
-    {
-      id: "pompeo",
-      label: "Sgt Pompeo (Jurídico/Aditivo)",
-      modo: "encaminhar",
-      tipoDoc: "",
-      comando: "Encaminhar ao Sgt Pompeo para análise jurídica ou termo aditivo conforme rotina da Subseção de Contratos.",
-    },
-    {
-      id: "aguiar",
-      label: "Sgt Aguiar (Rotina)",
-      modo: "encaminhar",
-      tipoDoc: "",
-      comando: "Encaminhar ao Sgt Aguiar para providências de rotina da Subseção de Contratos.",
-    },
-    {
-      id: "fiscal",
-      label: "Cobrar Fiscal",
-      modo: "encaminhar",
-      tipoDoc: "",
-      comando: "Encaminhar cobrança objetiva ao fiscal do contrato vinculado com solicitação de providências e prazo.",
-    },
-    {
-      id: "despacho",
-      label: "Minutar Despacho",
-      modo: "rascunho",
-      tipoDoc: "Despacho",
-      comando: "Minutar Despacho formal da Subseção de Contratos respondendo ou encaminhando este expediente.",
-    },
-    {
-      id: "oficio_interno",
-      label: "Ofício Interno",
-      modo: "rascunho",
-      tipoDoc: "Ofício (âmbito interno à OM)",
-      comando: "Minutar Ofício (âmbito interno à OM) da Subseção de Contratos tratando deste expediente.",
-    },
-    {
-      id: "resolver",
-      label: "Resolver Pendência",
-      modo: "resolver",
-      tipoDoc: "",
-      comando: "Redigir texto objetivo de providência para resolver a pendência deste documento.",
-    },
-    {
-      id: "ciencia",
-      label: "Apenas Ciência",
-      modo: "auto",
-      tipoDoc: "",
-      comando: "Avaliar se cabe apenas registrar ciência neste documento sem necessidade de despacho adicional.",
-    },
-  ];
+  // Atalhos rápidos contextualizados estritamente por aba ativa (evita duplicar Resolver/Ciência)
+  const QUICK_CHIPS_BY_ACTION = {
+    encaminhar: [
+      {
+        id: "padrao",
+        label: "Padrão sugerido",
+        modo: "encaminhar",
+        tipoDoc: "",
+        comando: "Aplicar o padrão sugerido pela Subseção de Contratos para encaminhamento deste expediente.",
+      },
+      {
+        id: "pompeo",
+        label: "Sgt Pompeo (Jurídico)",
+        modo: "encaminhar",
+        tipoDoc: "",
+        comando: "Encaminhar ao Sgt Pompeo para análise jurídica, apuração ou termo aditivo conforme rotina da Subseção de Contratos.",
+      },
+      {
+        id: "aguiar",
+        label: "Sgt Aguiar (Rotina)",
+        modo: "encaminhar",
+        tipoDoc: "",
+        comando: "Encaminhar ao Sgt Aguiar para providências de rotina da Subseção de Contratos.",
+      },
+      {
+        id: "fiscal",
+        label: "Cobrar Fiscal",
+        modo: "encaminhar",
+        tipoDoc: "",
+        comando: "Encaminhar cobrança objetiva ao fiscal do contrato vinculado com solicitação de providências e prazo.",
+      },
+    ],
+    rascunho: [
+      {
+        id: "despacho",
+        label: "Minutar Despacho",
+        modo: "rascunho",
+        tipoDoc: "Despacho",
+        comando: "Minutar Despacho formal da Subseção de Contratos respondendo ou encaminhando este expediente.",
+      },
+      {
+        id: "oficio_interno",
+        label: "Ofício Interno",
+        modo: "rascunho",
+        tipoDoc: "Ofício (âmbito interno à OM)",
+        comando: "Minutar Ofício (âmbito interno à OM) da Subseção de Contratos tratando deste expediente.",
+      },
+    ],
+    resolver: [
+      {
+        id: "resolver_padrao",
+        label: "Sugerir resolução",
+        modo: "resolver",
+        tipoDoc: "",
+        comando: "Redigir texto objetivo de providência alinhado exatamente ao que este documento solicita.",
+      },
+    ],
+    finalizar_analise: [
+      {
+        id: "analise_padrao",
+        label: "Sugerir conclusão",
+        modo: "auto",
+        tipoDoc: "",
+        comando: "Redigir conclusão técnica objetiva para finalizar a análise desta minuta/expediente.",
+      },
+    ],
+    ciencia: [],
+  };
 
   const DRAFT_TYPES = [
     "Despacho",
@@ -199,6 +209,40 @@
       tab: "patterns", // patterns | frases
       q: "",
     },
+    approveModal: {
+      open: false,
+      docId: "",
+      stage: "confirm", // confirm | dry_run_loading | awaiting_execute | executing | done | error
+      dryRunJobId: "",
+      summary: null,
+      error: "",
+    },
+    miniSigadaer: {
+      open: false,
+      mode: "view", // view | edit | new
+      docId: "",
+      loading: false,
+      saving: false,
+      dryRunJobId: "",
+      awaitingConfirm: false,
+      previewSummary: null,
+      error: "",
+      doneMsg: "",
+      doneLink: "",
+      pdfUrl: "",
+      conteudoTexto: "",
+      anexos: [],
+      form: {
+        tipo: "Ofício (âmbito interno à OM)",
+        prioridade: "ROTINA",
+        nup: "",
+        orgaoDestino: "",
+        destinatario: "",
+        assunto: "",
+        corpo: "",
+      },
+    },
+    refFetchState: {}, // "docId::refKey" -> { loading, error, data }
     remoteSearch: {
       active: false,
       loading: false,
@@ -746,7 +790,7 @@
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 1100);
-      const res = await fetch("http://127.0.0.1:8787/health", { signal: ctrl.signal });
+      const res = await fetch("http://127.0.0.1:8765/health", { signal: ctrl.signal });
       clearTimeout(timer);
       if (res.ok) {
         const data = await res.json();
@@ -910,6 +954,12 @@
       if (sg.overflowOpen) {
         sg.overflowOpen = false;
         rerender();
+      } else if (sg.approveModal.open) {
+        sg.approveModal.open = false;
+        rerender();
+      } else if (sg.miniSigadaer.open) {
+        sg.miniSigadaer.open = false;
+        rerender();
       } else if (sg.patternsModal.open) {
         sg.patternsModal.open = false;
         rerender();
@@ -1025,34 +1075,33 @@
     };
   }
 
-  async function analyzeDocViaHubGemini(doc) {
+  async function analyzeDocViaHubGemini(doc, extraContext = "") {
     const did = String(doc.doc_id);
-    const ctx = buildSigadaerHubAiContext(doc);
-    const [merito, respSug] = await Promise.all([
-      callHubGeminiJson("analisar_merito", ctx),
-      callHubGeminiJson("sugerir_responsavel", ctx).catch(() => ({})),
-    ]);
-    const days = daysUntilIsoDate(doc.prazo_date);
-    let prio = "P2";
-    let score = 55;
-    if (days !== null && days <= 0) { prio = "P0"; score = 92; }
-    else if ((days !== null && days <= 7) || merito.tem_pendencia_real) { prio = "P1"; score = 76; }
-    else if (!merito.tem_pendencia_real) { prio = "P3"; score = 30; }
-
+    const cache = sg.detailCache[did] || {};
+    const textoIntegral = String(cache.conteudo_texto || "").trim();
+    const ctx = buildSigadaerHubAiContext(doc, {
+      texto_integral: textoIntegral,
+      contexto_adicional_operador: extraContext || "",
+    });
+    const res = await callHubGeminiJson("analisar_sigadaer", ctx);
+    const hasFull = res.texto_integral_disponivel === true;
     const synthTriage = {
       doc_id: did,
-      prioridade: prio,
-      score_prioridade: score,
-      prazo_efetivo: doc.prazo_date || null,
-      resumo_curto: merito.resumo_merito || merito.acao_sugerida || "Análise concluída via Gemini.",
-      merito_motivo: respSug.justificativa || merito.acao_sugerida || "",
-      acao_recomendada: "encaminhar",
-      destinatario_sugerido: respSug.responsavel || "",
-      tipo_enc_sugerido: respSug.perfil === "juridico" ? "Análise" : "Providência",
-      tipo_doc_sugerido: "Despacho",
-      texto_sugerido: merito.despacho_saneador || "",
+      prioridade: ["P0", "P1", "P2", "P3"].includes(res.prioridade) ? res.prioridade : "P1",
+      score_prioridade: Number(res.score_prioridade || 68),
+      prazo_efetivo: res.prazo_efetivo || doc.prazo_date || null,
+      resumo_curto: res.resumo_curto || "Texto integral indisponível — análise limitada aos metadados.",
+      merito_motivo: res.merito_motivo || "",
+      pontos_atencao: Array.isArray(res.pontos_atencao) ? res.pontos_atencao : [],
+      referencias_detectadas: Array.isArray(res.referencias_detectadas) ? res.referencias_detectadas : [],
+      texto_integral_disponivel: hasFull,
+      acao_recomendada: normalizeAcaoKey(res.acao_recomendada || "encaminhar"),
+      destinatario_sugerido: res.destinatario_sugerido || "",
+      tipo_enc_sugerido: res.tipo_enc_sugerido || "Análise",
+      tipo_doc_sugerido: res.tipo_doc_sugerido || "",
+      texto_sugerido: res.texto_sugerido || "",
       analisado_ia: true,
-      modelo_usado: "Gemini (Hub)",
+      modelo_usado: hasFull ? "Gemini (Hub)" : "guardrail:metadata_only",
       updated_at: new Date().toISOString(),
     };
     sg.triageByDoc[did] = synthTriage;
@@ -1061,17 +1110,23 @@
   }
 
   async function suggestReplyViaHubGemini(doc, { comando, modo, tipoDoc }) {
+    const did = String(doc.doc_id);
+    const cache = sg.detailCache[did] || {};
     const ctx = buildSigadaerHubAiContext(doc, {
       comando_chefe: comando,
       modo_desejado: modo,
       tipo_documento: tipoDoc || "",
+      texto_integral: String(cache.conteudo_texto || "").trim(),
     });
-    const texto = await callHubGeminiTextStream(ctx);
+    const res = await callHubGeminiJson("sugerir_sigadaer", ctx);
     return {
-      acao: modo && modo !== "auto" ? normalizeAcaoKey(modo) : "encaminhar",
-      tipo_documento: tipoDoc || "Despacho",
-      texto_sugerido: texto || "Encaminho para análise e providências pertinentes no âmbito da Subseção de Contratos.",
-      justificativa: "Sugestão gerada pela API Gemini do Hub.",
+      acao: res.acao ? normalizeAcaoKey(res.acao) : (modo && modo !== "auto" ? normalizeAcaoKey(modo) : "encaminhar"),
+      destinatario: res.destinatario || "",
+      tipo_encaminhamento: res.tipo_encaminhamento || "",
+      tipo_documento: res.tipo_documento || tipoDoc || "Despacho",
+      assunto_sugerido: res.assunto_sugerido || doc.assunto || "",
+      texto_sugerido: res.texto_sugerido || "Encaminho para análise e providências pertinentes no âmbito da Subseção de Contratos.",
+      justificativa: res.justificativa || "",
       modelo_usado: "Gemini (Hub)",
     };
   }
@@ -1419,23 +1474,165 @@
     if (meta.type === "doc_detail") {
       const did = meta.docId;
       if (ok) {
+        const acoes = Array.isArray(summary.acoes_disponiveis) ? summary.acoes_disponiveis : [];
+        const fin = String(summary.finalidade_tramite || "");
         sg.detailCache[did] = {
+          ...(sg.detailCache[did] || {}),
           loading: false,
           error: "",
           encaminhamentos: items,
           anexos: Array.isArray(summary.anexos) ? summary.anexos : [],
           expedicoes: Array.isArray(summary.expedicoes) ? summary.expedicoes : [],
+          acoes_disponiveis: acoes,
+          finalidade_tramite: fin,
           loadedAt: new Date().toISOString(),
         };
         const idx = sg.docs.findIndex((d) => String(d.doc_id) === String(did));
-        if (idx >= 0) sg.docs[idx] = { ...sg.docs[idx], encaminhamentos: items };
-        toast(`Detalhes carregados (${items.length} encaminhamento(s)).`);
+        if (idx >= 0) {
+          sg.docs[idx] = {
+            ...sg.docs[idx],
+            encaminhamentos: items,
+            acoes_disponiveis: acoes.length ? acoes : sg.docs[idx].acoes_disponiveis,
+            finalidade_tramite: fin || sg.docs[idx].finalidade_tramite,
+          };
+        }
+        toast(`Item re-sincronizado (${items.length} encaminhamento(s)${fin ? ` · ${fin}` : ""}).`);
       } else {
         sg.detailCache[did] = {
           ...(sg.detailCache[did] || {}),
           loading: false,
           error: errMsg || "Falha ao carregar detalhes do documento.",
         };
+      }
+      rerender();
+      return;
+    }
+
+    if (meta.type === "approve_dry_run") {
+      if (awaiting || ok) {
+        sg.approveModal = {
+          ...sg.approveModal,
+          stage: "awaiting_execute",
+          dryRunJobId: job.id,
+          summary,
+          error: "",
+        };
+      } else {
+        sg.approveModal = {
+          ...sg.approveModal,
+          stage: "error",
+          error: errMsg || "Não foi possível validar a aprovação no SIGADAER.",
+        };
+      }
+      rerender();
+      return;
+    }
+
+    if (meta.type === "approve_execute") {
+      if (ok) {
+        sg.approveModal = {
+          ...sg.approveModal,
+          stage: "done",
+          summary,
+          error: "",
+        };
+        toast("Documento aprovado no SIGADAER com sucesso.");
+        scheduleReload(600);
+      } else {
+        sg.approveModal = {
+          ...sg.approveModal,
+          stage: "error",
+          error: errMsg || "Falha ao aprovar documento no SIGADAER.",
+        };
+      }
+      rerender();
+      return;
+    }
+
+    if (meta.type === "mini_fetch_pdf") {
+      const did = meta.docId;
+      sg.miniSigadaer.loading = false;
+      if (ok) {
+        sg.miniSigadaer.pdfUrl = summary.pdf_url || "";
+        sg.miniSigadaer.conteudoTexto = summary.conteudo_texto || "";
+        sg.miniSigadaer.anexos = Array.isArray(summary.anexos) ? summary.anexos : [];
+        sg.miniSigadaer.error = "";
+        sg.detailCache[did] = {
+          ...(sg.detailCache[did] || {}),
+          loading: false,
+          encaminhamentos: items,
+          anexos: Array.isArray(summary.anexos) ? summary.anexos : [],
+          conteudo_texto: summary.conteudo_texto || "",
+          acoes_disponiveis: Array.isArray(summary.acoes_disponiveis) ? summary.acoes_disponiveis : [],
+          finalidade_tramite: summary.finalidade_tramite || "",
+          loadedAt: new Date().toISOString(),
+        };
+      } else {
+        sg.miniSigadaer.error = errMsg || "Falha ao carregar documento no Mini SIGADAER.";
+      }
+      rerender();
+      return;
+    }
+
+    if (meta.type === "mini_read_draft") {
+      sg.miniSigadaer.loading = false;
+      if (ok) {
+        sg.miniSigadaer.form = {
+          ...sg.miniSigadaer.form,
+          assunto: summary.assunto || sg.miniSigadaer.form.assunto,
+          nup: summary.nup || sg.miniSigadaer.form.nup,
+          orgaoDestino: summary.orgao_destino || sg.miniSigadaer.form.orgaoDestino,
+          prioridade: /URGENTE/i.test(summary.prioridade || "") ? "URGENTE" : "ROTINA",
+          corpo: summary.corpo_texto || sg.miniSigadaer.form.corpo,
+        };
+        sg.miniSigadaer.error = "";
+      } else {
+        sg.miniSigadaer.error = errMsg || "Não foi possível ler a minuta editável no SIGADAER.";
+      }
+      rerender();
+      return;
+    }
+
+    if (meta.type === "mini_save_dry_run") {
+      sg.miniSigadaer.saving = false;
+      if (awaiting || ok) {
+        sg.miniSigadaer.awaitingConfirm = true;
+        sg.miniSigadaer.dryRunJobId = job.id;
+        sg.miniSigadaer.previewSummary = summary;
+        sg.miniSigadaer.error = "";
+      } else {
+        sg.miniSigadaer.error = errMsg || "Falha ao validar salvamento no SIGADAER.";
+      }
+      rerender();
+      return;
+    }
+
+    if (meta.type === "mini_save_execute") {
+      sg.miniSigadaer.saving = false;
+      sg.miniSigadaer.awaitingConfirm = false;
+      if (ok) {
+        sg.miniSigadaer.doneMsg = meta.action === "update_draft"
+          ? "Minuta atualizada no SIGADAER com sucesso."
+          : "Novo rascunho salvo em Rascunhos do SIGADAER.";
+        sg.miniSigadaer.doneLink = summary.deep_link || `${SIGADAER_BASE_URL}/caixa/RASCUNHOS/`;
+        sg.miniSigadaer.error = "";
+        toast(sg.miniSigadaer.doneMsg);
+        scheduleReload(600);
+      } else {
+        sg.miniSigadaer.error = errMsg || "Falha ao salvar no SIGADAER.";
+      }
+      rerender();
+      return;
+    }
+
+    if (meta.type === "fetch_reference") {
+      const k = meta.refStateKey;
+      if (ok) {
+        sg.refFetchState[k] = { loading: false, error: "", data: summary };
+        toast(`Contexto de "${summary.numero || meta.query}" anexado. Clique em Reanalisar.`);
+      } else {
+        sg.refFetchState[k] = { loading: false, error: errMsg || "Referência não localizada.", data: null };
+        toast(errMsg || "Não foi possível puxar a referência no SIGADAER.");
       }
       rerender();
       return;
@@ -1505,6 +1702,9 @@
           </span>
         </div>
         <div class="sg-topbar-right">
+          <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SIGADAER_HUB.openMiniSigadaer('new')">
+            + Novo Ofício
+          </button>
           <button type="button" class="sg-primary-btn ${sg.triageBusy ? "is-busy" : ""}" ${sg.triageBusy ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.triggerTriageInbox()">
             ${sg.triageBusy ? "Analisando…" : `Analisar Pendentes${pendingAi > 0 ? ` (${pendingAi})` : ""}`}
           </button>
@@ -1747,88 +1947,216 @@
     return "";
   }
 
+  // ---- HELPERS DE AÇÕES CONTEXTUAIS, DEDUPLICAÇÃO E JANELA ACOPLADA ----
+
+  function getDocAcoesDisponiveis(doc) {
+    const did = String(doc?.doc_id || "");
+    const cached = sg.detailCache[did]?.acoes_disponiveis;
+    if (Array.isArray(cached) && cached.length) return cached;
+    if (Array.isArray(doc?.acoes_disponiveis) && doc.acoes_disponiveis.length) return doc.acoes_disponiveis;
+    return [];
+  }
+
+  function getDocFinalidadeTramite(doc) {
+    const did = String(doc?.doc_id || "");
+    const cached = sg.detailCache[did]?.finalidade_tramite;
+    if (cached) return String(cached).toLowerCase();
+    return String(doc?.finalidade_tramite || "").toLowerCase();
+  }
+
+  function canApproveDoc(doc) {
+    const acoes = getDocAcoesDisponiveis(doc);
+    if (acoes.includes("aprovar")) return true;
+    if (docBelongsToCaixa(doc, "RASCUNHOS")) return true;
+    if (/estado:\s*minuta/i.test(String(doc?.estado || ""))) return true;
+    return false;
+  }
+
+  function canEditDraftDoc(doc) {
+    const acoes = getDocAcoesDisponiveis(doc);
+    if (acoes.includes("editar")) return true;
+    if (docBelongsToCaixa(doc, "RASCUNHOS")) return true;
+    if (/estado:\s*minuta/i.test(String(doc?.estado || ""))) return true;
+    return false;
+  }
+
+  function getContextualActionTabs(doc) {
+    const acoes = getDocAcoesDisponiveis(doc);
+    const fin = getDocFinalidadeTramite(doc);
+    const hasResolver = fin === "providencia" || acoes.includes("resolver");
+    const hasFinalizar = fin === "analise" || acoes.includes("finalizar_analise");
+    const detected = Boolean(fin || acoes.length > 0);
+
+    const tabs = [
+      ["encaminhar", "Encaminhar"],
+      ["rascunho", "Minuta / Ofício"],
+    ];
+    if (hasResolver) tabs.push(["resolver", "Resolver"]);
+    else if (hasFinalizar) tabs.push(["finalizar_analise", "Finalizar Análise"]);
+    tabs.push(["ciencia", "Ciência"]);
+
+    return { tabs, detected, fin, hasResolver, hasFinalizar };
+  }
+
+  function getCleanEstadoParts(doc, triage) {
+    const raw = String(doc?.estado || "").trim();
+    if (!raw) return [];
+    const parts = raw.split("|").map((s) => s.trim()).filter(Boolean);
+    const hasTriagePrio = Boolean(triage && triage.prioridade);
+    return parts.filter((part) => {
+      const low = norm(part);
+      if (doc.nao_lido && low.includes("nao lido")) return false;
+      if (hasTriagePrio && low.startsWith("prioridade:")) return false;
+      return true;
+    });
+  }
+
+  function isTextRedundant(a, b) {
+    const na = norm(a);
+    const nb = norm(b);
+    if (!na || !nb) return true;
+    if (na === nb) return true;
+    if (na.includes(nb) || nb.includes(na)) return true;
+    return false;
+  }
+
+  function openDockedSigadaerWindow(url) {
+    const targetUrl = url || `${SIGADAER_BASE_URL}/caixa/CAIXA_ENTRADA/`;
+    try {
+      const sw = window.screen?.availWidth || 1440;
+      const sh = window.screen?.availHeight || 900;
+      const w = Math.min(820, Math.max(540, Math.round(sw * 0.48)));
+      const h = Math.max(640, sh - 60);
+      const left = Math.max(0, (window.screen?.availLeft || 0) + sw - w);
+      const top = Math.max(0, (window.screen?.availTop || 0) + 30);
+      const win = window.open(
+        targetUrl,
+        "scont_mini_sigadaer_native",
+        `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`
+      );
+      if (win) win.focus();
+      else window.open(targetUrl, "_blank", "noopener,noreferrer");
+    } catch (_) {
+      window.open(targetUrl, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  function getAttachedRefsContextForDoc(docId) {
+    const prefix = `${docId}::`;
+    const chunks = [];
+    for (const [k, st] of Object.entries(sg.refFetchState)) {
+      if (!k.startsWith(prefix) || !st?.data) continue;
+      const d = st.data;
+      chunks.push(
+        `[Referência puxada: ${d.numero || d.query} | Assunto: ${d.assunto || ""}]\n${String(d.conteudo_texto || "").slice(0, 1800)}`
+      );
+    }
+    return chunks.join("\n\n");
+  }
+
   function renderIntelligenceBlockHTML(doc, triage, ctt, ui) {
     const did = String(doc.doc_id);
     const sensitive = isDocSensitive(doc);
     const localReady = isLocalAiAvailable();
-    const engine = classifyEngineFromModel(triage?.modelo_usado);
-    const ctxSiloms = triage?.contexto_siloms && typeof triage.contexto_siloms === "object" ? triage.contexto_siloms : {};
-    const silomsEmpresa = ctxSiloms.empresa || ctt?.empresa || "";
-    const silomsVigencia = ctxSiloms.vigencia_fim || ctt?.vigencia_fim || "";
-    const silomsObjeto = ctxSiloms.objeto || ctt?.objeto || "";
     const prazoEf = effectivePrazoIso(doc, triage);
+    const pontos = Array.isArray(triage?.pontos_atencao) ? triage.pontos_atencao.filter(Boolean) : [];
+    const refs = Array.isArray(triage?.referencias_detectadas) ? triage.referencias_detectadas : [];
+    const textMissing = triage && triage.analisado_ia && (
+      triage.texto_integral_disponivel === false || String(triage.modelo_usado || "").includes("metadata_only")
+    );
+    const isCriticalP0 = triage?.prioridade === "P0";
+    const showMotivo = triage?.merito_motivo && !isTextRedundant(triage.resumo_curto, triage.merito_motivo);
+    const hasAttachedContext = Boolean(getAttachedRefsContextForDoc(did));
+
+    const engineTooltip = ui.useLocalAi
+      ? (localReady
+        ? `IA Local ativa no Mac (${sg.localAi?.model || "Ollama"}). Nenhum dado sai da estação. Clique para alternar para Gemini.`
+        : "IA Local selecionada (Mac local offline ou Ollama parado). Nenhum dado é enviado para a nuvem. Clique para alternar.")
+      : "Gemini (padrão do Hub). Clique para alternar para IA Local em documentos sensíveis.";
 
     return `
       <section class="sg-detail-card">
         <div class="sg-detail-card-head">
           <div class="sg-detail-card-title-row">
             <span class="sg-sec-label">Análise Inteligente</span>
-            ${triage?.modelo_usado ? `<span class="sg-engine-tag ${engine.kind}">${esc(engine.label)}</span>` : `<span class="sg-engine-tag cloud">Gemini</span>`}
+            <button
+              type="button"
+              class="sg-engine-pill ${ui.useLocalAi ? "is-local" : "is-cloud"}"
+              title="${esc(engineTooltip)}"
+              onclick="window.SCONT_SIGADAER_HUB.setDocLocalAi('${esc(did)}', ${ui.useLocalAi ? "false" : "true"})"
+            >
+              <span>${ui.useLocalAi ? "IA Local" : "Gemini"}</span>
+              <span aria-hidden="true">▾</span>
+            </button>
+            ${sensitive ? `<span class="sg-subtle-tag is-sens">Sensível</span>` : ""}
           </div>
           <button type="button" class="sg-secondary-btn sm ${ui.analyzing ? "is-busy" : ""}" ${ui.analyzing ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.analyzeDoc('${esc(did)}')">
-            ${ui.analyzing ? "Analisando…" : (triage?.analisado_ia ? "Reanalisar" : "Analisar")}
+            ${ui.analyzing ? "Analisando…" : (hasAttachedContext ? "Reanalisar com contexto" : (triage?.analisado_ia ? "Reanalisar" : "Analisar"))}
           </button>
         </div>
 
-        <label class="sg-local-switch-row">
-          <span class="sg-local-switch-copy">
-            <span class="sg-local-switch-label">Usar IA local (documentos sensíveis)</span>
-            <span class="sg-local-switch-sub">
-              ${localReady
-                ? `Disponível no Mac (${esc(sg.localAi.model || "Ollama")})`
-                : (ui.useLocalAi ? "Mac local indisponível — opção de fila ativa" : "Padrão: API Gemini do Hub disponível em qualquer dispositivo")}
-            </span>
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked="${ui.useLocalAi ? "true" : "false"}"
-            class="sg-ios-switch ${ui.useLocalAi ? "is-on" : ""}"
-            onclick="window.SCONT_SIGADAER_HUB.setDocLocalAi('${esc(did)}', ${ui.useLocalAi ? "false" : "true"})"
-          ><span class="sg-ios-thumb"></span></button>
-        </label>
+        ${renderLocalAiFeedbackHTML(doc, ui)}
 
-        ${sensitive ? `
-          <div class="sg-sens-note">
-            Documento identificado como restrito ou pessoal. A opção <strong>IA local</strong> foi pré-selecionada para manter o conteúdo fora da nuvem.
+        ${textMissing ? `
+          <div class="sg-intel-warn-banner" role="status">
+            <strong>Texto integral indisponível — análise limitada aos metadados.</strong>
+            Conecte a estação à INTRAER e clique em <strong>Reanalisar</strong> para extrair o PDF completo antes de decidir.
           </div>` : ""}
 
-        ${renderLocalAiFeedbackHTML(doc, ui)}
+        ${isCriticalP0 && !textMissing ? `
+          <div class="sg-intel-crit-banner">
+            P0 · Crítico (Risco ao Erário / Apuração / Prazo Crítico) — requer revisão prioritária da Chefia.
+          </div>` : ""}
 
         ${triage ? `
           <div class="sg-intel-body">
-            ${triage.resumo_curto ? `<div class="sg-intel-summary">${esc(triage.resumo_curto)}</div>` : ""}
-            <div class="sg-intel-facts">
-              ${triage.merito_motivo ? `
-                <div class="sg-intel-fact">
-                  <span>Justificativa</span>
-                  <strong>${esc(triage.merito_motivo)}</strong>
-                </div>` : ""}
-              ${prazoEf ? `
-                <div class="sg-intel-fact">
-                  <span>Prazo efetivo</span>
-                  <strong class="tabular">${esc(fmtIsoDateBr(prazoEf))}</strong>
-                </div>` : ""}
-            </div>
+            ${triage.resumo_curto ? `
+              <div class="sg-intel-section">
+                <span class="sg-intel-sublabel">Resumo factual</span>
+                <div class="sg-intel-summary">${esc(triage.resumo_curto)}</div>
+              </div>` : ""}
+
+            ${(pontos.length || prazoEf || showMotivo) ? `
+              <div class="sg-intel-section">
+                <span class="sg-intel-sublabel">Pontos de atenção / Valores / Prazos</span>
+                <ul class="sg-intel-bullets">
+                  ${pontos.map((pt) => `<li>${esc(pt)}</li>`).join("")}
+                  ${prazoEf ? `<li><strong>Prazo efetivo:</strong> <span class="tabular">${esc(fmtIsoDateBr(prazoEf))}</span></li>` : ""}
+                  ${showMotivo && !pontos.length ? `<li>${esc(triage.merito_motivo)}</li>` : ""}
+                </ul>
+              </div>` : ""}
+
+            ${refs.length ? `
+              <div class="sg-intel-section">
+                <span class="sg-intel-sublabel">Documentos referenciados</span>
+                <div class="sg-refs-list">
+                  ${refs.map((r) => {
+                    const refKey = `${did}::${r.chave || r.ref}`;
+                    const fst = sg.refFetchState[refKey];
+                    if (r.encontrado_na_base && r.doc_id) {
+                      return `
+                        <button type="button" class="sg-ref-chip" title="${esc(r.assunto || r.ref)}" onclick="window.SCONT_SIGADAER_HUB.selectItem('doc:${esc(r.doc_id)}')">
+                          <span>${esc(r.ref)}</span>
+                          <span aria-hidden="true">›</span>
+                        </button>`;
+                    }
+                    if (fst?.data) {
+                      return `
+                        <span class="sg-ref-chip is-attached" title="${esc(fst.data.assunto || r.ref)}">
+                          ✓ ${esc(r.ref)} (contexto anexado)
+                        </span>`;
+                    }
+                    return `
+                      <button type="button" class="sg-ref-chip is-missing" ${fst?.loading ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.fetchReferenceContext('${esc(did)}','${esc(r.chave || r.ref)}','${esc(r.ref)}')">
+                        <span>${fst?.loading ? `Puxando ${esc(r.ref)}…` : `+ Puxar ${esc(r.ref)}`}</span>
+                      </button>`;
+                  }).join("")}
+                </div>
+              </div>` : ""}
           </div>` : `
           <div class="sg-muted-copy">
-            Toque em <strong>Analisar</strong> para gerar resumo, prioridade e sugestão de encaminhamento.
+            Clique em <strong>Analisar</strong> para ler o texto integral do PDF, detectar documentos referenciados e gerar resumo factual.
           </div>`}
-
-        ${ctt ? `
-          <div class="sg-siloms-ctx">
-            <div class="sg-siloms-ctx-head">
-              <span>Contrato vinculado</span>
-              <button type="button" class="sg-contract-chip" onclick="window.SCONT_SIGADAER_HUB.openContrato('${esc(ctt.numero_contrato)}')">
-                Abrir Contrato ${esc(ctt.numero_contrato)} ›
-              </button>
-            </div>
-            <div class="sg-siloms-ctx-body">
-              ${silomsEmpresa ? `<span><strong>Empresa:</strong> ${esc(silomsEmpresa)}</span>` : ""}
-              ${silomsVigencia ? `<span class="tabular"><strong>Vigência:</strong> ${esc(silomsVigencia)}</span>` : ""}
-              ${silomsObjeto ? `<div class="sg-siloms-ctx-obj">${esc(silomsObjeto)}</div>` : ""}
-            </div>
-          </div>` : ""}
       </section>
     `;
   }
@@ -1952,6 +2280,15 @@
     const did = String(doc.doc_id);
     const execBusy = ui.exec.stage === "dry_run_loading" || ui.exec.stage === "executing";
     const frasesCount = getFrasesCadastradas().length;
+    const ctxActions = getContextualActionTabs(doc);
+    const validTabKeys = ctxActions.tabs.map(([k]) => k);
+    if (!validTabKeys.includes(c.acao)) {
+      c.acao = validTabKeys[0] || "encaminhar";
+    }
+    const activeChips = QUICK_CHIPS_BY_ACTION[c.acao] || [];
+    const showApprove = canApproveDoc(doc);
+    const canEdit = canEditDraftDoc(doc);
+    const cache = sg.detailCache[did] || {};
 
     const previewBtnLabel =
       c.acao === "rascunho" ? "Prévia de Rascunho"
@@ -1960,125 +2297,152 @@
       : c.acao === "ciencia" ? "Registrar Ciência"
       : "Prévia de Encaminhamento";
 
+    const tramiteLabel =
+      ctxActions.fin === "providencia" ? "Trâmite: Para Providências"
+      : ctxActions.fin === "analise" ? "Trâmite: Para Análise"
+      : ctxActions.fin === "minuta" ? "Minuta / Rascunho"
+      : ctxActions.fin === "conhecimento" ? "Trâmite: Conhecimento"
+      : "";
+
     return `
       <section class="sg-detail-card">
         <div class="sg-detail-card-head">
           <span class="sg-sec-label">Ação e Resposta Rápida</span>
-          <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SIGADAER_HUB.toggleFrasesPicker('${esc(did)}')">
-            Frases (${frasesCount})
-          </button>
+          ${tramiteLabel ? `<span class="sg-subtle-tag">${esc(tramiteLabel)}</span>` : ""}
         </div>
 
-        <div class="sg-chips-row" role="group" aria-label="Atalhos de resposta">
-          ${QUICK_CHIPS.map((ch) => `
-            <button
-              type="button"
-              class="sg-quick-chip"
-              ${ui.suggesting ? "disabled" : ""}
-              onclick="window.SCONT_SIGADAER_HUB.runQuickChip('${esc(did)}','${esc(ch.id)}')"
-            >${esc(ch.label)}</button>`).join("")}
-        </div>
-
-        <div class="sg-cmd-row">
-          <input
-            id="sg-cmd-input-${esc(did)}"
-            type="text"
-            class="sg-input sg-cmd-input"
-            placeholder="Comando para IA (ex.: cobrar fiscal com prazo de 5 dias)…"
-            value="${esc(c.comandoInput || "")}"
-            oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','comandoInput',this.value)"
-            onkeydown="if(event.key==='Enter'){event.preventDefault();window.SCONT_SIGADAER_HUB.runFreeCommand('${esc(did)}');}"
-          />
-          <button type="button" class="sg-primary-btn sm ${ui.suggesting ? "is-busy" : ""}" ${ui.suggesting ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.runFreeCommand('${esc(did)}')">
-            ${ui.suggesting ? "Gerando…" : "Gerar"}
-          </button>
-        </div>
-
-        ${ui.suggesting ? `
-          <div class="sg-ai-loading-bar">
-            <div class="sg-spinner"></div>
-            <span>Gerando sugestão com ${ui.useLocalAi ? "IA local" : "Gemini"}…</span>
+        ${!ctxActions.detected ? `
+          <div class="sg-tramite-notice">
+            <span>Finalidade do trâmite (Resolver vs Finalizar Análise) ainda não detectada neste registro.</span>
+            <button type="button" class="sg-secondary-btn sm" ${cache.loading ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.loadDocDetail('${esc(did)}')">
+              ${cache.loading ? "Sincronizando…" : "Re-sincronizar item"}
+            </button>
           </div>` : ""}
 
-        ${renderFrasesPickerHTML(doc, ui)}
-
-        <div class="sg-action-tabs" role="tablist" aria-label="Tipo de ação">
-          ${[
-            ["encaminhar", "Encaminhar"],
-            ["rascunho", "Rascunho"],
-            ["resolver", "Resolver"],
-            ["finalizar_analise", "Finalizar"],
-            ["ciencia", "Ciência"],
-          ].map(([k, lbl]) => `
-            <button type="button" role="tab" aria-selected="${c.acao === k ? "true" : "false"}" class="sg-action-tab ${c.acao === k ? "active" : ""}" onclick="window.SCONT_SIGADAER_HUB.setComposerAction('${esc(did)}','${k}')">
-              ${esc(lbl)}
-            </button>`).join("")}
+        <!-- PASSO 1: Tipo de ação -->
+        <div class="sg-step-block">
+          <div class="sg-step-head">
+            <span class="sg-step-title"><span class="sg-step-num">1</span> Tipo de ação</span>
+          </div>
+          <div class="sg-action-tabs" role="tablist" aria-label="Tipo de ação">
+            ${ctxActions.tabs.map(([k, lbl]) => `
+              <button type="button" role="tab" aria-selected="${c.acao === k ? "true" : "false"}" class="sg-action-tab ${c.acao === k ? "active" : ""}" onclick="window.SCONT_SIGADAER_HUB.setComposerAction('${esc(did)}','${k}')">
+                ${esc(lbl)}
+              </button>`).join("")}
+          </div>
         </div>
 
-        ${c.justificativa ? `<div class="sg-composer-hint">${esc(c.justificativa)}</div>` : ""}
+        <!-- PASSO 2: Texto / Minuta -->
+        <div class="sg-step-block">
+          <div class="sg-step-head">
+            <span class="sg-step-title"><span class="sg-step-num">2</span> ${c.acao === "ciencia" ? "Confirmação" : "Texto / Minuta"}</span>
+          </div>
 
-        <div class="sg-composer-fields">
-          ${c.acao === "encaminhar" ? `
-            <div class="sg-field-row">
+          <div class="sg-composer-fields">
+            ${c.acao === "encaminhar" ? `
+              <div class="sg-field-row">
+                <label class="sg-field">
+                  <span>Destinatário</span>
+                  <input type="text" class="sg-input" value="${esc(c.destinatario)}" placeholder="Setor ou militar no SIGADAER" oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','destinatario',this.value)" />
+                </label>
+                <label class="sg-field sg-field-sm">
+                  <span>Tipo</span>
+                  <select class="sg-input" onchange="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','tipoEnc',this.value)">
+                    ${ENC_TYPES.map((t) => `<option value="${esc(t)}" ${c.tipoEnc === t ? "selected" : ""}>${esc(t)}</option>`).join("")}
+                  </select>
+                </label>
+                <label class="sg-field sg-field-sm">
+                  <span>Prazo (opcional)</span>
+                  <input type="date" class="sg-input" value="${esc(c.prazo)}" oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','prazo',this.value)" />
+                </label>
+              </div>` : ""}
+
+            ${c.acao === "rascunho" ? `
+              <div class="sg-field-row">
+                <label class="sg-field">
+                  <span>Tipo de documento</span>
+                  <select class="sg-input" onchange="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','tipoDoc',this.value)">
+                    ${DRAFT_TYPES.map((t) => `<option value="${esc(t)}" ${c.tipoDoc === t ? "selected" : ""}>${esc(t)}</option>`).join("")}
+                  </select>
+                </label>
+                <label class="sg-field sg-field-sm">
+                  <span>NUP (opcional)</span>
+                  <input type="text" class="sg-input tabular" value="${esc(c.nup)}" placeholder="67222.000000/2026-00" oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','nup',this.value)" />
+                </label>
+              </div>
               <label class="sg-field">
-                <span>Destinatário</span>
-                <input type="text" class="sg-input" value="${esc(c.destinatario)}" placeholder="Setor ou militar no SIGADAER" oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','destinatario',this.value)" />
-              </label>
-              <label class="sg-field sg-field-sm">
-                <span>Tipo</span>
-                <select class="sg-input" onchange="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','tipoEnc',this.value)">
-                  ${ENC_TYPES.map((t) => `<option value="${esc(t)}" ${c.tipoEnc === t ? "selected" : ""}>${esc(t)}</option>`).join("")}
-                </select>
-              </label>
-              <label class="sg-field sg-field-sm">
-                <span>Prazo (opcional)</span>
-                <input type="date" class="sg-input" value="${esc(c.prazo)}" oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','prazo',this.value)" />
-              </label>
-            </div>
-            <label class="sg-field">
-              <span>Texto do despacho</span>
-              <textarea id="sg-composer-textarea-${esc(did)}" class="sg-input sg-textarea" rows="4" placeholder="Escreva ou gere o despacho de encaminhamento…" oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','texto',this.value)">${esc(c.texto)}</textarea>
-            </label>` : ""}
+                <span>Assunto do rascunho</span>
+                <input type="text" class="sg-input" value="${esc(c.assunto)}" placeholder="Assunto objetivo do documento" oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','assunto',this.value)" />
+              </label>` : ""}
 
-          ${c.acao === "rascunho" ? `
-            <div class="sg-field-row">
-              <label class="sg-field">
-                <span>Tipo de documento</span>
-                <select class="sg-input" onchange="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','tipoDoc',this.value)">
-                  ${DRAFT_TYPES.map((t) => `<option value="${esc(t)}" ${c.tipoDoc === t ? "selected" : ""}>${esc(t)}</option>`).join("")}
-                </select>
-              </label>
-              <label class="sg-field sg-field-sm">
-                <span>NUP (opcional)</span>
-                <input type="text" class="sg-input tabular" value="${esc(c.nup)}" placeholder="67222.000000/2026-00" oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','nup',this.value)" />
-              </label>
-            </div>
-            <label class="sg-field">
-              <span>Assunto do rascunho</span>
-              <input type="text" class="sg-input" value="${esc(c.assunto)}" placeholder="Assunto objetivo do documento" oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','assunto',this.value)" />
-            </label>
-            <label class="sg-field">
-              <span>Corpo do documento</span>
-              <textarea id="sg-composer-textarea-${esc(did)}" class="sg-input sg-textarea" rows="5" placeholder="Texto do despacho ou ofício…" oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','texto',this.value)">${esc(c.texto)}</textarea>
-            </label>` : ""}
+            ${c.acao === "ciencia" ? `
+              <div class="sg-ciencia-note">
+                Será preparada uma prévia para registrar ciência explícita deste documento. Nenhuma alteração ocorre antes da sua confirmação.
+              </div>` : `
+              <div class="sg-editor-box">
+                <div class="sg-editor-toolbar">
+                  <div class="sg-chips-row">
+                    ${activeChips.map((ch) => `
+                      <button type="button" class="sg-quick-chip" ${ui.suggesting ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.runQuickChip('${esc(did)}','${esc(ch.id)}')">
+                        ${esc(ch.label)}
+                      </button>`).join("")}
+                  </div>
+                  <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SIGADAER_HUB.toggleFrasesPicker('${esc(did)}')">
+                    Frases (${frasesCount}) ▾
+                  </button>
+                </div>
+                <textarea
+                  id="sg-composer-textarea-${esc(did)}"
+                  class="sg-input sg-textarea"
+                  rows="${c.acao === "rascunho" ? "5" : "4"}"
+                  placeholder="${c.acao === "resolver" ? "Informe a providência de resolução…" : (c.acao === "finalizar_analise" ? "Informe a conclusão da análise…" : (c.acao === "rascunho" ? "Texto do despacho ou ofício…" : "Escreva ou peça à IA o texto do despacho…"))}"
+                  oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','texto',this.value)"
+                >${esc(c.texto)}</textarea>
+                <div class="sg-editor-ai-bar">
+                  <input
+                    id="sg-cmd-input-${esc(did)}"
+                    type="text"
+                    placeholder="Pedir ajuste à IA (ex.: cobrar fiscal em 5 dias, tornar mais formal)…"
+                    value="${esc(c.comandoInput || "")}"
+                    oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','comandoInput',this.value)"
+                    onkeydown="if(event.key==='Enter'){event.preventDefault();window.SCONT_SIGADAER_HUB.runFreeCommand('${esc(did)}');}"
+                  />
+                  <button type="button" class="sg-secondary-btn sm ${ui.suggesting ? "is-busy" : ""}" ${ui.suggesting ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.runFreeCommand('${esc(did)}')">
+                    ${ui.suggesting ? "Gerando…" : "Ajustar com IA"}
+                  </button>
+                </div>
+              </div>`}
 
-          ${c.acao === "resolver" || c.acao === "finalizar_analise" ? `
-            <label class="sg-field">
-              <span>${c.acao === "resolver" ? "Providência de resolução" : "Conclusão da análise"}</span>
-              <textarea id="sg-composer-textarea-${esc(did)}" class="sg-input sg-textarea" rows="4" placeholder="Informe a providência ou conclusão objetiva…" oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','texto',this.value)">${esc(c.texto)}</textarea>
-            </label>` : ""}
+            ${ui.suggesting ? `
+              <div class="sg-ai-loading-bar">
+                <div class="sg-spinner"></div>
+                <span>Gerando texto com ${ui.useLocalAi ? "IA local" : "Gemini"}…</span>
+              </div>` : ""}
 
-          ${c.acao === "ciencia" ? `
-            <div class="sg-ciencia-note">
-              Será preparada uma prévia para registrar ciência explícita deste documento. Nenhuma alteração ocorre antes da sua confirmação.
-            </div>` : ""}
+            ${renderFrasesPickerHTML(doc, ui)}
+          </div>
         </div>
 
-        <div class="sg-composer-footer">
-          <button type="button" class="sg-primary-btn" ${execBusy ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.runPreview('${esc(did)}')">
-            ${esc(previewBtnLabel)}
-          </button>
-          <a class="sg-secondary-btn" href="${esc(buildDocDeepLink(doc))}" target="_blank" rel="noopener noreferrer">Abrir no SIGADAER ↗</a>
+        <!-- PASSO 3: Barra de ação final -->
+        <div class="sg-step-block">
+          <div class="sg-step-head">
+            <span class="sg-step-title"><span class="sg-step-num">3</span> Executar / Revisar</span>
+          </div>
+          <div class="sg-composer-footer">
+            <button type="button" class="sg-primary-btn" ${execBusy ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.runPreview('${esc(did)}')">
+              ${esc(previewBtnLabel)}
+            </button>
+            ${showApprove ? `
+              <button type="button" class="sg-approve-btn" ${execBusy ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.openApproveModal('${esc(did)}')">
+                ✓ Aprovar
+              </button>` : ""}
+            <button type="button" class="sg-secondary-btn" onclick="window.SCONT_SIGADAER_HUB.openMiniSigadaer('${canEdit ? "edit" : "view"}','${esc(did)}')">
+              ${canEdit ? "Mini SIGADAER (Editar)" : "Mini SIGADAER"}
+            </button>
+            <button type="button" class="sg-ghost-link" title="Abre a página nativa deste expediente em janela lateral acoplada (para Assinar, Expedir, Arquivar ou Excluir)" onclick="window.SCONT_SIGADAER_HUB.openDockedSigadaer('${esc(did)}')">
+              Janela acoplada ↗
+            </button>
+          </div>
         </div>
 
         ${renderExecPreviewBoxHTML(doc, ui)}
@@ -2140,6 +2504,11 @@
     const inCaixaEntrada = docBelongsToCaixa(d, "CAIXA_ENTRADA");
     const cienciaGuardBlocked = inCaixaEntrada && sg.sessionHealth?.registrar_ciencia_auto === true;
 
+    const cleanEstadoParts = getCleanEstadoParts(d, triage);
+    const cttMeta = ctt
+      ? [ctt.empresa || ctt.fornecedor || "", ctt.vigencia_fim || ctt.data_final ? `Vig. ${ctt.vigencia_fim || ctt.data_final}` : ""].filter(Boolean).join(" · ")
+      : "";
+
     return `
       <div class="sg-detail-head">
         <div class="sg-detail-kicker">
@@ -2150,8 +2519,9 @@
           ${renderPriorityPillHTML(triage)}
           ${d.nao_lido ? `<span class="sg-prazo-pill info">Não lido</span>` : ""}
           ${prazo ? `<span class="sg-prazo-pill ${prazo.cls}">${esc(prazo.text)}</span>` : ""}
-          ${d.estado ? `<span class="sg-subtle-tag">${esc(d.estado)}</span>` : ""}
-          ${ctt ? `<button type="button" class="sg-contract-chip" onclick="window.SCONT_SIGADAER_HUB.openContrato('${esc(ctt.numero_contrato)}')">Contrato ${esc(ctt.numero_contrato)} ›</button>` : ""}
+          ${cleanEstadoParts.map((ep) => `<span class="sg-subtle-tag">${esc(ep)}</span>`).join("")}
+          ${ctt ? `<button type="button" class="sg-contract-chip" title="${esc(cttMeta || `Abrir ficha do Contrato ${ctt.numero_contrato}`)}" onclick="window.SCONT_SIGADAER_HUB.openContrato('${esc(ctt.numero_contrato)}')">Contrato ${esc(ctt.numero_contrato)} ›</button>` : ""}
+          ${cttMeta ? `<span class="sg-contract-inline-meta">${esc(cttMeta)}</span>` : ""}
         </div>
       </div>
 
@@ -2252,8 +2622,8 @@
         </div>` : ""}
 
       <div class="sg-readonly-foot">
-        Aprovar, Assinar, Expedir, Arquivar e Excluir são feitos diretamente no SIGADAER.
-        <a href="${esc(deepLink)}" target="_blank" rel="noopener noreferrer">Abrir no SIGADAER ↗</a>
+        Assinar (com senha/token), Expedir, Arquivar e Excluir exigem a tela nativa do SIGADAER.
+        <button type="button" class="sg-ghost-link" onclick="window.SCONT_SIGADAER_HUB.openDockedSigadaer('${esc(d.doc_id)}')">Abrir janela acoplada do SIGADAER ↗</button>
       </div>
     `;
   }
@@ -2403,11 +2773,231 @@
     document.body.classList.toggle("sg-modal-lock", !!locked);
   }
 
+  function renderApproveModalHTML() {
+    const am = sg.approveModal;
+    if (!am.open) return "";
+    const doc = sg.docs.find((d) => String(d.doc_id) === String(am.docId))
+      || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === String(am.docId))
+      || { doc_id: am.docId };
+    const triage = getTriage(am.docId);
+
+    return `
+      <div class="sg-modal-backdrop" onclick="if(event.target===this)window.SCONT_SIGADAER_HUB.closeApproveModal()">
+        <div class="sg-modal-sheet sg-approve-sheet" role="dialog" aria-modal="true" aria-label="Confirmar aprovação no SIGADAER">
+          <div class="sg-sheet-grabber" aria-hidden="true"><span></span></div>
+          <div class="sg-modal-topbar">
+            <div class="sg-modal-title-group">
+              <h3 class="sg-modal-title">Aprovar documento no SIGADAER</h3>
+              <span class="sg-modal-sub">Confirmação explícita antes de gravar</span>
+            </div>
+            <button type="button" class="sg-close-btn" aria-label="Fechar" onclick="window.SCONT_SIGADAER_HUB.closeApproveModal()">×</button>
+          </div>
+          <div class="sg-modal-body">
+            <div class="sg-approve-kv">
+              <div class="sg-approve-kv-row"><span>SIGAD / ID</span><strong class="tabular">${esc(doc.numero_sigad || doc.doc_id)}</strong></div>
+              <div class="sg-approve-kv-row"><span>NUP</span><strong class="tabular">${esc(doc.nup || "Não informado")}</strong></div>
+              <div class="sg-approve-kv-row"><span>Tipo / Nº</span><strong>${esc([doc.tipo, doc.numero].filter(Boolean).join(" · ") || "Documento")}</strong></div>
+              <div class="sg-approve-kv-row"><span>Assunto</span><strong>${esc(doc.assunto || "Sem assunto")}</strong></div>
+            </div>
+            ${triage?.resumo_curto ? `
+              <div class="sg-detail-card">
+                <span class="sg-intel-sublabel">Resumo</span>
+                <div class="sg-intel-summary">${esc(triage.resumo_curto)}</div>
+              </div>` : ""}
+
+            ${am.stage === "dry_run_loading" ? `
+              <div class="sg-exec-box loading"><div class="sg-spinner"></div><span>Validando disponibilidade do botão Aprovar no SIGADAER…</span></div>` : ""}
+            ${am.stage === "executing" ? `
+              <div class="sg-exec-box loading"><div class="sg-spinner"></div><span>Executando aprovação confirmada no SIGADAER…</span></div>` : ""}
+            ${am.stage === "error" ? `
+              <div class="sg-exec-box err"><strong>Falha na aprovação:</strong> ${esc(am.error)}</div>` : ""}
+            ${am.stage === "done" ? `
+              <div class="sg-exec-box ok">
+                <div class="sg-exec-title">Documento aprovado no SIGADAER com sucesso.</div>
+                <div class="sg-exec-sub">Se precisar Assinar com senha/token ou Expedir, use a janela acoplada do SIGADAER.</div>
+                <div class="sg-exec-actions">
+                  <button type="button" class="sg-primary-btn sm" onclick="window.SCONT_SIGADAER_HUB.openDockedSigadaer('${esc(doc.doc_id)}')">Abrir janela acoplada para Assinar ↗</button>
+                  <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SIGADAER_HUB.closeApproveModal()">Fechar</button>
+                </div>
+              </div>` : ""}
+
+            ${am.stage === "confirm" ? `
+              <div class="sg-exec-actions">
+                <button type="button" class="sg-primary-btn" onclick="window.SCONT_SIGADAER_HUB.runApproveDryRun()">Validar aprovação (Etapa 1/2)</button>
+                <button type="button" class="sg-secondary-btn" onclick="window.SCONT_SIGADAER_HUB.closeApproveModal()">Cancelar</button>
+              </div>` : ""}
+            ${am.stage === "awaiting_execute" ? `
+              <div class="sg-exec-box preview">
+                <div class="sg-exec-title">Prévia validada no SIGADAER</div>
+                <div class="sg-exec-sub">Função ativa: <strong>${esc(am.summary?.funcao_ativa || "confirmada")}</strong>. Clique abaixo para concluir a aprovação.</div>
+                <div class="sg-exec-actions">
+                  <button type="button" class="sg-primary-btn" onclick="window.SCONT_SIGADAER_HUB.confirmApproveExecute()">Confirmar Aprovação</button>
+                  <button type="button" class="sg-secondary-btn" onclick="window.SCONT_SIGADAER_HUB.closeApproveModal()">Cancelar</button>
+                </div>
+              </div>` : ""}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderMiniSigadaerModalHTML() {
+    const ms = sg.miniSigadaer;
+    if (!ms.open) return "";
+    const doc = ms.docId
+      ? (sg.docs.find((d) => String(d.doc_id) === String(ms.docId))
+        || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === String(ms.docId))
+        || { doc_id: ms.docId })
+      : null;
+    const f = ms.form;
+    const canEdit = doc ? canEditDraftDoc(doc) : false;
+
+    return `
+      <div class="sg-modal-backdrop" onclick="if(event.target===this)window.SCONT_SIGADAER_HUB.closeMiniSigadaer()">
+        <div class="sg-modal-sheet sg-mini-drawer" role="dialog" aria-modal="true" aria-label="Mini SIGADAER integrado">
+          <div class="sg-sheet-grabber" aria-hidden="true"><span></span></div>
+          <div class="sg-modal-topbar">
+            <div class="sg-modal-title-group">
+              <h3 class="sg-modal-title">Mini SIGADAER${doc ? ` · SIGAD ${esc(doc.numero_sigad || doc.doc_id)}` : ""}</h3>
+              <span class="sg-modal-sub">${ms.mode === "new" ? "Redigir novo expediente sincronizado em Rascunhos" : (ms.mode === "edit" ? "Editar minuta sincronizada com o SIGADAER" : "Visualização integrada (PDF, texto, metadados e anexos)")}</span>
+            </div>
+            <button type="button" class="sg-close-btn" aria-label="Fechar" onclick="window.SCONT_SIGADAER_HUB.closeMiniSigadaer()">×</button>
+          </div>
+
+          <div class="sg-modal-toolbar">
+            <div class="sg-segmented" role="tablist">
+              ${doc ? `
+                <button type="button" role="tab" aria-selected="${ms.mode === "view" ? "true" : "false"}" class="sg-seg-btn ${ms.mode === "view" ? "active" : ""}" onclick="window.SCONT_SIGADAER_HUB.switchMiniSigadaerMode('view')">
+                  Visualizar Recebido
+                </button>` : ""}
+              ${doc && canEdit ? `
+                <button type="button" role="tab" aria-selected="${ms.mode === "edit" ? "true" : "false"}" class="sg-seg-btn ${ms.mode === "edit" ? "active" : ""}" onclick="window.SCONT_SIGADAER_HUB.switchMiniSigadaerMode('edit')">
+                  Editar Minuta
+                </button>` : ""}
+              <button type="button" role="tab" aria-selected="${ms.mode === "new" ? "true" : "false"}" class="sg-seg-btn ${ms.mode === "new" ? "active" : ""}" onclick="window.SCONT_SIGADAER_HUB.switchMiniSigadaerMode('new')">
+                Novo Ofício / Despacho
+              </button>
+            </div>
+          </div>
+
+          <div class="sg-modal-body" id="sg-mini-sigadaer-body">
+            ${ms.loading ? `<div class="sg-exec-box loading"><div class="sg-spinner"></div><span>Sincronizando expediente com o SIGADAER…</span></div>` : ""}
+            ${ms.error ? `<div class="sg-exec-box err"><strong>SIGADAER:</strong> ${esc(ms.error)}</div>` : ""}
+            ${ms.doneMsg ? `
+              <div class="sg-exec-box ok">
+                <div class="sg-exec-title">${esc(ms.doneMsg)}</div>
+                <div class="sg-exec-actions">
+                  <button type="button" class="sg-primary-btn sm" onclick="window.SCONT_SIGADAER_HUB.openDockedSigadaerUrl('${esc(ms.doneLink)}')">Abrir na janela acoplada ↗</button>
+                </div>
+              </div>` : ""}
+
+            ${ms.mode === "view" && doc ? `
+              <div class="sg-meta-grid">
+                <div class="sg-meta-cell"><span>Tipo / Nº</span><strong>${esc([doc.tipo, doc.numero].filter(Boolean).join(" · ") || "—")}</strong></div>
+                <div class="sg-meta-cell"><span>NUP</span><strong class="tabular">${esc(doc.nup || "Não informado")}</strong></div>
+                <div class="sg-meta-cell"><span>OM Origem</span><strong>${esc(doc.om_origem || "—")}</strong></div>
+                <div class="sg-meta-cell"><span>Autor / Data</span><strong>${esc([doc.autor, doc.data_documento].filter(Boolean).join(" · ") || "—")}</strong></div>
+              </div>
+              ${ms.pdfUrl ? `<iframe class="sg-mini-pdf-frame" src="${esc(ms.pdfUrl)}" title="Pré-visualização do PDF do expediente"></iframe>` : ""}
+              ${ms.conteudoTexto ? `
+                <div class="sg-detail-section">
+                  <span class="sg-intel-sublabel">Texto extraído do documento</span>
+                  <div class="sg-mini-text-viewer">${esc(ms.conteudoTexto)}</div>
+                </div>` : (!ms.loading ? `<div class="sg-muted-copy">Nenhum PDF/texto extraído. Clique abaixo para recarregar ou abra a janela acoplada.</div>` : "")}
+              ${ms.anexos.length ? `
+                <div class="sg-detail-section">
+                  <span class="sg-intel-sublabel">Anexos (${ms.anexos.length})</span>
+                  <div class="sg-mini-rows">
+                    ${ms.anexos.map((a) => `<div class="sg-mini-row"><strong>${esc(a.nome || "Anexo")}</strong><span>${[a.tipo, a.extensao, a.data_anexacao].filter(Boolean).map(esc).join(" · ")}</span></div>`).join("")}
+                  </div>
+                </div>` : ""}
+            ` : `
+              <div class="sg-composer-fields">
+                <div class="sg-field-row">
+                  ${ms.mode === "new" ? `
+                    <label class="sg-field">
+                      <span>Tipo de documento (NSCA 10-2)</span>
+                      <select class="sg-input" onchange="window.SCONT_SIGADAER_HUB.updateMiniField('tipo',this.value)">
+                        ${DRAFT_TYPES.map((t) => `<option value="${esc(t)}" ${f.tipo === t ? "selected" : ""}>${esc(t)}</option>`).join("")}
+                      </select>
+                    </label>` : ""}
+                  <label class="sg-field sg-field-sm">
+                    <span>Prioridade</span>
+                    <select class="sg-input" onchange="window.SCONT_SIGADAER_HUB.updateMiniField('prioridade',this.value)">
+                      <option value="ROTINA" ${f.prioridade === "ROTINA" ? "selected" : ""}>ROTINA</option>
+                      <option value="URGENTE" ${f.prioridade === "URGENTE" ? "selected" : ""}>URGENTE</option>
+                    </select>
+                  </label>
+                  <label class="sg-field sg-field-sm">
+                    <span>NUP (opcional)</span>
+                    <input type="text" class="sg-input tabular" value="${esc(f.nup)}" placeholder="67222.000000/2026-00" oninput="window.SCONT_SIGADAER_HUB.updateMiniField('nup',this.value)" />
+                  </label>
+                </div>
+
+                <div class="sg-field-row">
+                  <label class="sg-field">
+                    <span>Assunto</span>
+                    <input type="text" class="sg-input" value="${esc(f.assunto)}" placeholder="Assunto oficial do expediente" oninput="window.SCONT_SIGADAER_HUB.updateMiniField('assunto',this.value)" />
+                  </label>
+                  <label class="sg-field sg-field-sm">
+                    <span>Órgão / Destinatário</span>
+                    <input type="text" class="sg-input" value="${esc(f.orgaoDestino)}" placeholder="Ex.: Agente de Controle Interno" oninput="window.SCONT_SIGADAER_HUB.updateMiniField('orgaoDestino',this.value)" />
+                  </label>
+                </div>
+
+                <div class="sg-field">
+                  <div class="sg-sec-head">
+                    <span>Corpo numerado do documento</span>
+                    <div class="sg-mini-num-toolbar">
+                      <button type="button" class="sg-quick-chip" onclick="window.SCONT_SIGADAER_HUB.insertMiniParagraph()">+ Parágrafo numerado</button>
+                      <button type="button" class="sg-quick-chip" onclick="window.SCONT_SIGADAER_HUB.insertMiniSubitem()">+ Subitem (1.1)</button>
+                    </div>
+                  </div>
+                  <textarea id="sg-mini-corpo-textarea" class="sg-input sg-textarea" rows="8" placeholder="1. Informo a V. Sa. que…&#10;&#10;2. Diante do exposto, solicito…" oninput="window.SCONT_SIGADAER_HUB.updateMiniField('corpo',this.value)">${esc(f.corpo)}</textarea>
+                </div>
+
+                ${ms.awaitingConfirm ? `
+                  <div class="sg-exec-box preview">
+                    <div class="sg-exec-title">Prévia validada no SIGADAER</div>
+                    <div class="sg-preview-text">${esc(ms.previewSummary?.preview_text || "Pronto para salvar em Rascunhos no SIGADAER.")}</div>
+                    <div class="sg-exec-actions">
+                      <button type="button" class="sg-primary-btn sm" ${ms.saving ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.confirmMiniSave()">
+                        ${ms.saving ? "Salvando…" : "Confirmar e Salvar no SIGADAER"}
+                      </button>
+                      <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SIGADAER_HUB.cancelMiniConfirm()">Editar</button>
+                    </div>
+                  </div>` : `
+                  <div class="sg-exec-actions">
+                    <button type="button" class="sg-primary-btn" ${ms.saving ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.runMiniSaveDryRun()">
+                      ${ms.saving ? "Validando…" : (ms.mode === "edit" ? "Validar e Salvar Edição" : "Validar e Salvar Rascunho")}
+                    </button>
+                    ${doc && canApproveDoc(doc) ? `
+                      <button type="button" class="sg-approve-btn" onclick="window.SCONT_SIGADAER_HUB.closeMiniSigadaer();window.SCONT_SIGADAER_HUB.openApproveModal('${esc(doc.doc_id)}')">
+                        ✓ Aprovar
+                      </button>` : ""}
+                  </div>`}
+              </div>
+            `}
+
+            <div class="sg-mini-sec-bar">
+              <span>O SIGADAER bloqueia iframe (<code>X-Frame-Options: DENY</code>). Para <strong>Assinar, Expedir, Arquivar ou Excluir</strong>, use a janela lateral acoplada:</span>
+              <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SIGADAER_HUB.openDockedSigadaerUrl('${esc(doc ? buildDocDeepLink(doc) : `${SIGADAER_BASE_URL}/pages/redacao/novo.jsf`)}')">
+                Abrir janela acoplada do SIGADAER ↗
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function syncModalPortal() {
     if (typeof document === "undefined" || !document.body) return;
     const html = [
       renderMobileDetailSheetHTML(),
       renderPatternsModalHTML(),
+      renderApproveModalHTML(),
+      renderMiniSigadaerModalHTML(),
       renderMobileActionSheetHTML(),
     ].filter(Boolean).join("").trim();
 
@@ -2440,15 +3030,20 @@
       <div class="sg-wrap">
         ${renderCompactHeaderHTML()}
         ${zmHub ? zmHub.renderOriginFilterBarHTML(getCaixaCount("CAIXA_ENTRADA")) : ""}
-        ${showZimbra ? zmHub.renderSyncStatusStripHTML() : ""}
-        ${showZimbra ? zmHub.renderZimbraSectionHTML({ unified: zmOrigin === "all", query: zmOrigin === "all" ? sg.q : undefined }) : ""}
+        ${showZimbra && !showSigadaer ? `
+          <div class="sg-zimbra-scroll-pane">
+            ${zmHub.renderSyncStatusStripHTML()}
+            ${zmHub.renderZimbraSectionHTML({ unified: false, query: undefined })}
+          </div>` : ""}
         ${showSigadaer ? `
+          ${showZimbra ? zmHub.renderSyncStatusStripHTML() : ""}
           ${renderRemindersGridHTML()}
           ${renderSegmentedControlHTML()}
           <div class="sg-workspace">
             <div class="sg-master-col">
               ${renderUnifiedSearchHTML()}
               <div class="sg-mail-list" id="sg-list-slot">
+                ${showZimbra ? zmHub.renderZimbraSectionHTML({ unified: true, query: sg.q }) : ""}
                 ${renderListHTML()}
               </div>
             </div>
@@ -2618,6 +3213,7 @@
     rerender();
 
     // Modo Gemini (padrao): funciona em qualquer dispositivo
+    const extraCtx = getAttachedRefsContextForDoc(did);
     if (!useLocal) {
       if (sg.agentOnline && sg.sessionHealth?.ok) {
         const job = await enqueueSigadaer("analyze_doc", {
@@ -2625,18 +3221,19 @@
           caixa: doc.caixa || "",
           deep_link: doc.deep_link || "",
           ai_mode: "cloud",
+          ...(extraCtx ? { extra_context: extraCtx } : {}),
         }, {
           toastTitle: "Analisando documento",
-          toastDetail: "Consultando Gemini…",
+          toastDetail: "Lendo PDF integral e consultando Gemini…",
         });
         if (job && job.id) {
           watchJob(job.id, { type: "analyze_doc", docId: did, aiMode: "cloud" });
           return;
         }
       }
-      // Fallback imediato / execucao direta pela API Gemini do Hub (iPhone, iPad ou Mac sem agente)
+      // Fallback direto pela API Gemini do Hub (respeitando bloqueio de texto integral indisponível)
       try {
-        await analyzeDocViaHubGemini(doc);
+        await analyzeDocViaHubGemini(doc, extraCtx);
         ui.analyzing = false;
         ui.aiError = null;
         toast("Análise concluída via Gemini.");
@@ -2658,6 +3255,7 @@
       caixa: doc.caixa || "",
       deep_link: doc.deep_link || "",
       ai_mode: "local",
+      ...(extraCtx ? { extra_context: extraCtx } : {}),
     }, {
       toastTitle: "Analisando com IA local",
       toastDetail: "Processamento restrito ao Mac local…",
@@ -2853,6 +3451,7 @@
         operation: "register_science",
         caixa: targetCaixa,
         doc_ids: [did],
+        explicit_request: true,
       };
     }
 
@@ -3041,13 +3640,253 @@
       return runAnalyzeDoc(docId);
     },
     runQuickChip(docId, chipId) {
-      const chip = QUICK_CHIPS.find((c) => c.id === chipId);
+      const allChips = Object.values(QUICK_CHIPS_BY_ACTION).flat();
+      const chip = allChips.find((c) => c.id === chipId);
       if (!chip) return;
       return runSuggestReply(docId, {
         comando: chip.comando,
         modo: chip.modo,
         tipoDoc: chip.tipoDoc,
       });
+    },
+    openDockedSigadaer(docId) {
+      const doc = sg.docs.find((d) => String(d.doc_id) === String(docId))
+        || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === String(docId));
+      openDockedSigadaerWindow(doc ? buildDocDeepLink(doc) : `${SIGADAER_BASE_URL}/caixa/CAIXA_ENTRADA/`);
+    },
+    openDockedSigadaerUrl(url) {
+      openDockedSigadaerWindow(url);
+    },
+    openApproveModal(docId) {
+      sg.approveModal = {
+        open: true,
+        docId: String(docId),
+        stage: "confirm",
+        dryRunJobId: "",
+        summary: null,
+        error: "",
+      };
+      rerender();
+    },
+    closeApproveModal() {
+      sg.approveModal.open = false;
+      rerender();
+    },
+    async runApproveDryRun() {
+      const did = sg.approveModal.docId;
+      const doc = sg.docs.find((d) => String(d.doc_id) === String(did)) || { doc_id: did };
+      sg.approveModal = { ...sg.approveModal, stage: "dry_run_loading", error: "" };
+      rerender();
+      const params = {
+        doc_id: String(did),
+        assunto: doc.assunto || "",
+        nup: doc.nup || "",
+      };
+      if (sg.sessionHealth?.funcao_ativa) params.expected_funcao = sg.sessionHealth.funcao_ativa;
+      const job = await enqueueSigadaer("approve", params, {
+        mode: "dry_run",
+        toastTitle: "Validando aprovação no SIGADAER",
+        toastDetail: `SIGAD #${did}…`,
+      });
+      if (job && job.id) {
+        watchJob(job.id, { type: "approve_dry_run", docId: String(did), action: "approve" });
+      } else {
+        sg.approveModal.stage = "confirm";
+        rerender();
+      }
+    },
+    async confirmApproveExecute() {
+      const dryRunJobId = sg.approveModal.dryRunJobId;
+      const did = sg.approveModal.docId;
+      if (!dryRunJobId || !sb()) return;
+      sg.approveModal = { ...sg.approveModal, stage: "executing", error: "" };
+      rerender();
+      try {
+        const { data, error } = await sb().rpc("cockpit_approve_and_enqueue_execute", {
+          p_dry_run_job_id: dryRunJobId,
+        });
+        if (error) throw error;
+        if (data?.id) {
+          watchJob(data.id, { type: "approve_execute", docId: String(did), action: "approve" });
+        } else {
+          throw new Error("Não foi possível enfileirar a execução da aprovação.");
+        }
+      } catch (err) {
+        sg.approveModal = {
+          ...sg.approveModal,
+          stage: "error",
+          error: String(err?.message || err || "Falha ao autorizar aprovação."),
+        };
+        rerender();
+      }
+    },
+    async openMiniSigadaer(mode = "view", docId = "") {
+      const did = String(docId || "");
+      const doc = did
+        ? (sg.docs.find((d) => String(d.doc_id) === did) || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === did))
+        : null;
+      const effMode = !doc ? "new" : mode;
+      sg.miniSigadaer = {
+        open: true,
+        mode: effMode,
+        docId: did,
+        loading: effMode === "view" || effMode === "edit",
+        saving: false,
+        dryRunJobId: "",
+        awaitingConfirm: false,
+        previewSummary: null,
+        error: "",
+        doneMsg: "",
+        doneLink: "",
+        pdfUrl: "",
+        conteudoTexto: sg.detailCache[did]?.conteudo_texto || "",
+        anexos: sg.detailCache[did]?.anexos || [],
+        form: {
+          tipo: "Ofício (âmbito interno à OM)",
+          prioridade: "ROTINA",
+          nup: doc?.nup || "",
+          orgaoDestino: "",
+          destinatario: "",
+          assunto: effMode === "edit" ? (doc?.assunto || "") : (doc ? `Ref.: ${doc.assunto || ""}`.slice(0, 180) : ""),
+          corpo: effMode === "new" ? "1. \n\n2. " : "",
+        },
+      };
+      rerender();
+
+      if (effMode === "view" && did) {
+        const job = await enqueueSigadaer("fetch_doc_pdf", {
+          doc_id: did,
+          caixa: doc?.caixa || "",
+          deep_link: doc?.deep_link || "",
+        }, {
+          toastTitle: "Abrindo Mini SIGADAER",
+          toastDetail: `Carregando PDF e metadados do SIGAD #${did}…`,
+        });
+        if (job && job.id) watchJob(job.id, { type: "mini_fetch_pdf", docId: did });
+        else { sg.miniSigadaer.loading = false; rerender(); }
+      } else if (effMode === "edit" && did) {
+        const params = { doc_id: did };
+        if (sg.sessionHealth?.funcao_ativa) params.expected_funcao = sg.sessionHealth.funcao_ativa;
+        const job = await enqueueSigadaer("read_draft", params, {
+          toastTitle: "Carregando minuta editável",
+          toastDetail: `Lendo campos do SIGAD #${did}…`,
+        });
+        if (job && job.id) watchJob(job.id, { type: "mini_read_draft", docId: did });
+        else { sg.miniSigadaer.loading = false; rerender(); }
+      }
+    },
+    closeMiniSigadaer() {
+      sg.miniSigadaer.open = false;
+      rerender();
+    },
+    switchMiniSigadaerMode(nextMode) {
+      const did = sg.miniSigadaer.docId;
+      return window.SCONT_SIGADAER_HUB.openMiniSigadaer(nextMode, did);
+    },
+    updateMiniField(field, value) {
+      sg.miniSigadaer.form[field] = value;
+      sg.miniSigadaer.awaitingConfirm = false;
+    },
+    insertMiniParagraph() {
+      const cur = String(sg.miniSigadaer.form.corpo || "");
+      const nums = Array.from(cur.matchAll(/^(\d+)\.\s/gm)).map((m) => Number(m[1]));
+      const next = nums.length ? Math.max(...nums) + 1 : 1;
+      sg.miniSigadaer.form.corpo = cur.trim() ? `${cur.trimEnd()}\n\n${next}. ` : `${next}. `;
+      rerender();
+    },
+    insertMiniSubitem() {
+      const cur = String(sg.miniSigadaer.form.corpo || "");
+      const nums = Array.from(cur.matchAll(/^(\d+)\.\s/gm)).map((m) => Number(m[1]));
+      const last = nums.length ? nums[nums.length - 1] : 1;
+      sg.miniSigadaer.form.corpo = cur.trim() ? `${cur.trimEnd()}\n${last}.1. ` : `${last}.1. `;
+      rerender();
+    },
+    cancelMiniConfirm() {
+      sg.miniSigadaer.awaitingConfirm = false;
+      sg.miniSigadaer.dryRunJobId = "";
+      rerender();
+    },
+    async runMiniSaveDryRun() {
+      const ms = sg.miniSigadaer;
+      const f = ms.form;
+      if (!String(f.assunto || "").trim()) { toast("Informe o assunto do documento."); return; }
+      if (!String(f.corpo || "").trim()) { toast("Informe o corpo do documento."); return; }
+      ms.saving = true;
+      ms.error = "";
+      ms.doneMsg = "";
+      rerender();
+
+      const isEdit = ms.mode === "edit" && ms.docId;
+      const action = isEdit ? "update_draft" : "create_draft";
+      const params = isEdit
+        ? {
+          doc_id: ms.docId,
+          assunto: f.assunto.trim(),
+          nup: f.nup.trim(),
+          prioridade: f.prioridade,
+          orgao_destino: f.orgaoDestino.trim(),
+          corpo: f.corpo.trim(),
+        }
+        : {
+          tipo: f.tipo,
+          assunto: f.assunto.trim(),
+          nup: f.nup.trim(),
+          prioridade: f.prioridade,
+          orgao_destino: f.orgaoDestino.trim(),
+          corpo: f.corpo.trim(),
+          ...(ms.docId ? { reply_to_doc_id: ms.docId } : {}),
+        };
+      if (sg.sessionHealth?.funcao_ativa) params.expected_funcao = sg.sessionHealth.funcao_ativa;
+
+      const job = await enqueueSigadaer(action, params, {
+        mode: "dry_run",
+        toastTitle: isEdit ? "Validando edição da minuta" : "Validando novo rascunho",
+        toastDetail: "Preparando prévia segura no SIGADAER…",
+      });
+      if (job && job.id) {
+        watchJob(job.id, { type: "mini_save_dry_run", docId: ms.docId, action });
+      } else {
+        ms.saving = false;
+        rerender();
+      }
+    },
+    async confirmMiniSave() {
+      const ms = sg.miniSigadaer;
+      if (!ms.dryRunJobId || !sb()) return;
+      ms.saving = true;
+      ms.error = "";
+      rerender();
+      try {
+        const { data, error } = await sb().rpc("cockpit_approve_and_enqueue_execute", {
+          p_dry_run_job_id: ms.dryRunJobId,
+        });
+        if (error) throw error;
+        if (data?.id) {
+          const action = ms.mode === "edit" && ms.docId ? "update_draft" : "create_draft";
+          watchJob(data.id, { type: "mini_save_execute", docId: ms.docId, action });
+        } else {
+          throw new Error("Não foi possível confirmar o salvamento.");
+        }
+      } catch (err) {
+        ms.saving = false;
+        ms.error = String(err?.message || err || "Falha ao salvar no SIGADAER.");
+        rerender();
+      }
+    },
+    async fetchReferenceContext(docId, queryKey, refLabel) {
+      const k = `${docId}::${queryKey}`;
+      sg.refFetchState[k] = { loading: true, error: "", data: null };
+      rerender();
+      const job = await enqueueSigadaer("fetch_reference", { query: queryKey, ref: refLabel }, {
+        toastTitle: `Buscando ${refLabel}`,
+        toastDetail: "Consultando documento referenciado no SIGADAER…",
+      });
+      if (job && job.id) {
+        watchJob(job.id, { type: "fetch_reference", docId: String(docId), query: queryKey, refStateKey: k });
+      } else {
+        sg.refFetchState[k] = { loading: false, error: "Não foi possível enfileirar a busca.", data: null };
+        rerender();
+      }
     },
     runFreeCommand(docId) {
       const doc = sg.docs.find((d) => String(d.doc_id) === String(docId)) || { doc_id: docId };
