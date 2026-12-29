@@ -230,8 +230,8 @@
     if (ev.channel || !sb()) return;
     ev.channel = sb()
       .channel("contract-event-workflows-live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "contract_event_workflows" }, () => loadAll(true))
-      .subscribe();
+      .on("postgres_changes", { event: "*", schema: "public", table: "contract_event_workflows" }, () => loadAll(true));
+    window.scontWatch(ev,"channel",subscribe,{},() => loadAll(true));
   }
 
   function getRadarAlertsRaw() {
@@ -889,6 +889,12 @@
     RITO_META,
     buildRitoSteps,
     reconcileRitoSteps,
+    teardown() {
+      ev.channel?.stopWatch?.();
+      if (ev.channel && sb()) sb().removeChannel(ev.channel);
+      ev.channel = null;
+      ev.loaded = false;
+    },
     init() {
       subscribe();
       return loadAll(false);

@@ -51,3 +51,6 @@ A antiga aba exclusiva **Movimentações** foi suprimida. Chamadas legadas `swit
 - **Cabeçalho compacto (`<= 600px`):** usa rótulo compacto `SCONT` (mantendo `aria-label="Subseção de Contratos"`), brasão de `34px`, botões compactos e avatar circular sem texto de nome no botão de perfil para evitar quebra ou colisão.
 - **Central de Notificações (`#hub-notif-popover` + `#hub-notif-backdrop`):** montada fora de `.top-header` para escapar do contexto de empilhamento do `backdrop-filter`; no mobile (`<= 640px`), abre como sheet centralizado com margens laterais fixas de `12px`, fundo opaco `#FFFFFF` e backdrop escuro translúcido.
 - **Barra inferior (5 abas, `<= 480px`):** espaçamento ajustado com `safe-area-inset-bottom`, fonte `9.5px`, ícones `19px` e `text-overflow: ellipsis` para impedir toque ou sobreposição de rótulos.
+
+## Fila e busca
+O Quadro alterna entre colunas e [fila de acompanhamento](critica-ux-e-kanban.md). Cmd+K inclui resultados dos módulos carregados e mantém os atalhos da Cabine.

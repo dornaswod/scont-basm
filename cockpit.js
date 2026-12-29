@@ -1676,7 +1676,6 @@
         if (item) { closeCmd(); item.run(); }
       };
     }
-    ensureToastStack();
   }
 
   function cmdItems() {
@@ -1694,7 +1693,29 @@
     ];
   }
 
-  function filteredCmds() { const q = cs.cmdQuery.trim().toLowerCase(); return q ? cmdItems().filter((i) => `${i.label} ${i.cat}`.toLowerCase().includes(q)) : cmdItems(); }
+  function filteredCmds() {
+    const normalize = text => String(text).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+    const q = normalize(cs.cmdQuery.trim());
+    if (!q) return cmdItems();
+    const found = [];
+    function search(rows, cat, label, open) {
+      let count = 0;
+      for (const row of rows || []) {
+        const text = label(row);
+        if (!normalize(text).includes(q)) continue;
+        found.push({cat, label:text, run:() => open(row)});
+        if (++count >= 8) break;
+      }
+    }
+    search(host().state?.processes, "Quadro", r => [r.doc,r.nome,r.pag].filter(Boolean).join(" · "), r => window.openProcessByNrDoc(r.doc));
+    const contracts = window.SCONT_SILOMS_HUB;
+    search(contracts?.getContratos(), "Contrato", r => [r.numero_contrato,r.pag,r.razao_social,r.objeto].filter(Boolean).join(" · "), r => contracts.openContrato(r.numero_contrato));
+    const mail = window.SCONT_ZIMBRA_HUB;
+    search(mail?.getUnifiedMessages(), "Zimbra", r => [r.subject,r.from_name,r.from_email].filter(Boolean).join(" · "), r => mail.openUnread(r.id));
+    const docs = window.SCONT_SIGADAER_HUB;
+    search(docs?.getOverviewItems(), "SIGADAER", r => [r.numero,r.assunto].filter(Boolean).join(" · "), r => docs.openDoc(r.doc_id));
+    return found.concat(cmdItems().filter(i => normalize(i.label+" "+i.cat).includes(q)));
+  }
 
   function renderCmdList() {
     const list = document.getElementById("ck-cmd-list");
@@ -2954,10 +2975,81 @@
     syncMissionTimer();
   }
 
+  // Uma assinatura por módulo. Descarte explícito antes de recriar o canal.
+  window.scontWatch = function (state, key, connect, changes, after = () => {}) {
+    const client = sb();
+    let timer, failures = state[key + "Failures"] || 0, stopped = false, pending = false, again = false;
+    let since = new Date(Date.now() - 5000).toISOString();
+    const events = new AbortController();
+    const active = () => !stopped && state[key] === channel;
+    async function recover() {
+      if (!active() || !navigator.onLine) return;
+      if (pending) { again = true; return; }
+      pending = true;
+      const next = new Date(Date.now() - 5000).toISOString();
+      try {
+        await Promise.all(Object.entries(changes).map(async ([table, apply]) => {
+          const time = table === "movements" ? "detectado_em" : "updated_at";
+          const id = ({sigadaer_docs:"doc_id", siloms_empenhos:"id_chave"})[table] || "id";
+          for (let offset = 0; active(); offset += 100) {
+            const {data, error} = await client.from(table).select("*").gt(time, since)
+              .order(time).order(id).range(offset, offset + 99);
+            if (error) throw error;
+            if (!active()) return;
+            for (const row of data || []) apply(row);
+            if (!data || data.length < 100) break;
+          }
+        }));
+        if (active()) { since = next; after(); }
+      } catch (_) {
+        if (active()) retry();
+      } finally {
+        pending = false;
+        if (again) { again = false; recover(); }
+      }
+    }
+    function retry() {
+      if (timer || !active()) return;
+      timer = setTimeout(async () => {
+        timer = null;
+        if (!active() || !navigator.onLine) return;
+        channel.stopWatch();
+        try { await client.removeChannel(channel); } catch (_) {}
+        if (state[key] !== channel) return;
+        state[key] = null;
+        state[key + "Since"] = since;
+        state[key + "Failures"] = failures;
+        connect();
+      }, Math.min(30000, 500 * 2 ** Math.min(failures++, 6)));
+    }
+    function wake() {
+      if (document.hidden || !active()) return;
+      if (failures || channel.state && channel.state !== "joined") retry();
+      recover();
+    }
+    const channel = state[key];
+    channel.stopWatch = () => { stopped = true; clearTimeout(timer); events.abort(); };
+    window.addEventListener("online", wake, {signal:events.signal});
+    document.addEventListener("visibilitychange", wake, {signal:events.signal});
+    let joined = false;
+    if (state[key + "Since"]) since = state[key + "Since"];
+    channel.subscribe(status => {
+      if (!active()) return;
+      if (key === "hubLiveChannel") state.realtimeStatus = status;
+      if (status === "SUBSCRIBED") {
+        clearTimeout(timer); timer = null; failures = 0;
+        if (joined || state[key + "Since"]) recover();
+        joined = true;
+        delete state[key + "Since"];
+        delete state[key + "Failures"];
+      } else if (["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(status)) retry();
+    });
+  };
+
   // Motor unificado de Ping Sonoro (Web Audio estilo Apple) + Web Notification + Throttle anti-rajada
   const liveNotify = (() => {
     const SOUND_KEY = "scont_live_ping_sound";
-    const bootAt = Date.now();
+
     const lastBySource = {};
     let audioCtx = null;
 
@@ -3009,7 +3101,7 @@
     function playPing(source = "siloms", force = false) {
       if (!force && !isSoundEnabled()) return false;
       const now = Date.now();
-      if (!force && now - bootAt < 4500) return false;
+
       if (!force && lastBySource[source] && now - lastBySource[source] < 2400) return false;
       lastBySource[source] = now;
       const ctx = ensureAudioCtx();
@@ -3019,7 +3111,7 @@
       }
       try {
         const t0 = ctx.currentTime + 0.01;
-        const notes = source === "sigadaer"
+        const notes = source === "zimbra" ? [{f:1046.5,d:0.12,off:0,g:0.08},{f:783.99,d:0.22,off:0.09,g:0.09}] : source === "sigadaer"
           ? [{ f: 783.99, d: 0.14, off: 0, g: 0.09 }, { f: 1174.66, d: 0.22, off: 0.085, g: 0.10 }]
           : source === "urgent"
             ? [{ f: 880.0, d: 0.13, off: 0, g: 0.11 }, { f: 1318.51, d: 0.24, off: 0.08, g: 0.12 }]
@@ -3075,7 +3167,7 @@
         const perm = await Notification.requestPermission();
         if (perm === "granted") {
           playPing("sigadaer", true);
-          toast("Alertas instantâneos do SIGADAER e SILOMS ativados.");
+          toast("Alertas instantâneos do Zimbra, SIGADAER e SILOMS ativados.");
         }
         renderNotifCenter({ silent: true });
         return perm;
@@ -3090,7 +3182,7 @@
       window.ScontMotion?.pushBanner?.({
         id: `ping_test_${Date.now()}`,
         tone: "info",
-        title: "Ping instantâneo ativo (SIGADAER + SILOMS)",
+        title: "Ping ativo (Zimbra, SIGADAER e SILOMS)",
         body: "Novos expedientes, portarias, movimentações e empenhos avisam em tempo real.",
         duration: 4500,
       });
@@ -3152,7 +3244,7 @@
       window.ScontMotion?.popBadge?.(badge, next);
     }
 
-    return supabaseClient
+    const channel = supabaseClient
       .channel("scont-hub-live")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "movements" }, ({ new: mov }) => {
         if (!mov?.id || seenMov.has(mov.id)) return;
@@ -3187,7 +3279,7 @@
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_empenhos" }, ({ eventType, new: rec }) => {
         if (!rec || (eventType !== "INSERT" && eventType !== "UPDATE")) return;
-        const empKey = `${eventType}:${rec.id || rec.numero_empenho}:${rec.situacao || ""}:${rec.updated_at || ""}`;
+        const empKey = `${eventType}:${rec.id_chave || rec.id || rec.numero_empenho}:${rec.situacao || ""}:${rec.updated_at || ""}`;
         if (seenEmpenho.has(empKey)) return;
         seenEmpenho.add(empKey);
         if (eventType === "INSERT") {
@@ -3248,7 +3340,7 @@
             popBell(1);
           }
         }
-        window.SCONT_SIGADAER_HUB?.onRealtimeDocChange?.(rec);
+
         callbacks.onSigadaerDoc?.(eventType, rec, old || {});
       })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "sigadaer_pendencias" }, ({ new: rec, old }) => {
@@ -3286,8 +3378,9 @@
       })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "settings" }, ({ new: row }) => {
         callbacks.onSettings?.(row);
-      })
-      .subscribe((status) => callbacks.onStatus?.(status));
+      });
+    if (!callbacks.watch) return channel.subscribe(status => callbacks.onStatus?.(status));
+    return channel;
   }
   window.startScontRealtime = startScontRealtime;
 
@@ -3336,10 +3429,15 @@
       })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "siloms_subprocess_docs" }, (payload) => {
         applySubprocessDocsRow(payload?.new);
-      })
-      .subscribe();
+      });
+    window.scontWatch(cs,"channel",subscribe,{},() => scheduleRefresh(100));
+    subscribeHub();
+  }
+
+  function subscribeHub() {
     if (!cs.hubLiveChannel && typeof sb().channel === "function") {
       cs.hubLiveChannel = startScontRealtime(sb(), {
+        watch: true,
         onMovement: (mov) => {
           if (typeof host().onRealtimeMovement === "function") host().onRealtimeMovement(mov);
         },
@@ -3358,6 +3456,10 @@
           cs.realtimeStatus = String(status || "");
         },
       });
+      window.scontWatch(cs, "hubLiveChannel", subscribeHub, {
+        processes: row => host().onRealtimeProcess?.("UPDATE", row, {}),
+        movements: row => host().onRealtimeMovement?.(row),
+      }, () => scheduleRefresh(100));
     }
     if (!cs.pollTimer) cs.pollTimer = setInterval(() => { if (cs.authorized && !document.hidden && (host().ui?.tab === "cockpit" || cs.sheet)) refresh(true); }, 12000);
     if (!cs.tickTimer) cs.tickTimer = setInterval(updateTabDot, 15000);
@@ -4457,8 +4559,10 @@
     if (notifWrap) notifWrap.style.display = "none";
     if (window.SCONT_NEW_MENU && typeof window.SCONT_NEW_MENU.close === "function") window.SCONT_NEW_MENU.close();
     if (window.SCONT_NOTIF && typeof window.SCONT_NOTIF.close === "function") window.SCONT_NOTIF.close();
+    cs.channel?.stopWatch?.();
     if (cs.channel && sb()) { try { sb().removeChannel(cs.channel); } catch {} }
     cs.channel = null;
+    cs.hubLiveChannel?.stopWatch?.();
     if (cs.hubLiveChannel && sb()) { try { sb().removeChannel(cs.hubLiveChannel); } catch {} }
     cs.hubLiveChannel = null;
     if (cs.pollTimer) { clearInterval(cs.pollTimer); cs.pollTimer = null; }
@@ -7517,13 +7621,15 @@
     const dilSum = window.SCONT_SILOMS_HUB?.getPendingDiligenciasSummary ? window.SCONT_SILOMS_HUB.getPendingDiligenciasSummary() : { radarCount: 0, openLogCount: 0, topAlerts: [] };
     const evSum = window.SCONT_EVENTOS?.getNotificationSummary ? window.SCONT_EVENTOS.getNotificationSummary() : { activeCount: 0, radarCount: dilSum.radarCount, totalCount: dilSum.radarCount, items: [] };
 
-    const alertCount = running.length + failedRecent.length + (evSum.totalCount > 0 ? 1 : 0);
+    const mailCount = window.SCONT_ZIMBRA_HUB?.getCounts?.().unread || 0;
+    const alertCount = mailCount + running.length + failedRecent.length + (evSum.totalCount > 0 ? 1 : 0);
     btn.classList.toggle("is-running", running.length > 0);
     btn.classList.toggle("has-error", running.length === 0 && failedRecent.length > 0);
     const badgeVal = alertCount > 0
-      ? (running.length > 0 ? `${running.length}` : String(Math.min(99, failedRecent.length + evSum.totalCount)))
+      ? String(Math.min(99, alertCount))
       : 0;
     const badgeKey = `${badgeVal}|${running.length > 0 ? "r" : ""}|${failedRecent.length > 0 ? "e" : ""}`;
+    badge.hidden = alertCount === 0;
     if (notifState._lastBadgeKey !== badgeKey) {
       notifState._lastBadgeKey = badgeKey;
       if (!opts.silent && window.ScontMotion && typeof window.ScontMotion.setBadge === "function") {
@@ -7592,6 +7698,7 @@
         </div>
       ` : ""}
 
+      ${mailCount ? `<button class="hub-notif-item clickable" onclick="window.SCONT_ZIMBRA_HUB.openUnread()">E-mails não lidos (${mailCount})</button>` : ""}
       ${evSum.totalCount > 0 ? `
         <div class="hub-notif-sec">
           <div class="hub-notif-sec-lbl">Eventos Contratuais (${evSum.activeCount} em andamento · ${evSum.radarCount} no radar)</div>
@@ -8367,14 +8474,51 @@
     { codigo: "SP", sigla: "SERV PUB", nome: "Serviço Público" },
   ];
 
-  function empParseBRLInput(v) {
-    const raw = String(v || "").trim().replace(/R\$/gi, "").replace(/\s+/g, "");
-    if (!raw) return 0;
-    const normalized = raw.includes(",")
-      ? raw.replace(/\./g, "").replace(",", ".")
-      : raw;
-    const n = Number(normalized);
-    return Number.isFinite(n) ? n : 0;
+  // O CLI recebe uma vírgula explícita, inclusive para valores inteiros.
+  function empDecimal(value, scale) {
+    const text = String(value ?? "").trim().replace(/^R\$\s*/i, "");
+    if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d*)?$/.test(text)) return "";
+    const [whole, fraction = ""] = text.replaceAll(".", "").split(",");
+    if (fraction.length > scale || !Number.isSafeInteger(Number(whole + fraction.padEnd(scale, "0")))) return "";
+    return whole + "," + fraction.padEnd(scale, "0");
+  }
+
+  function empBindCurrency(el) {
+    if (!el) return;
+    const scale = empModalState.tipo === "empenho" ? 2 : 4;
+    el.placeholder = "R$ 0," + "0".repeat(scale);
+    const format = (complete) => {
+      const before = el.value.slice(0, el.selectionStart).replace(/[^\d,]/g, "").length;
+      const raw = el.value.trim().replace(/^R\$\s*/i, "");
+      const amount = empDecimal(raw, scale);
+      const valid = !raw || !!amount;
+      el.setAttribute("aria-invalid", String(!valid));
+      el.setCustomValidity(valid ? "" : "Use vírgula e até " + scale + " casas decimais.");
+      if (valid) {
+        const [whole, fraction] = (complete && amount ? amount : raw.replaceAll(".", "")).split(",");
+        const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+        el.value = !raw ? "" : "R$ " + grouped + (fraction === undefined ? "" : "," + fraction);
+        if (!complete) {
+          let pos = 3, remaining = before;
+          while (remaining && pos < el.value.length) {
+            if (el.value[pos++] !== ".") remaining--;
+          }
+          el.setSelectionRange(pos, pos);
+        }
+      }
+      empModalState.valor = el.value;
+    };
+    el.oninput = (event) => {
+      // A máscara anterior deixa pontos fora de posição ao inserir um dígito.
+      if ((event.inputType?.startsWith("delete") || (event.inputType === "insertText" && /^\d$/.test(event.data))) && el.value.startsWith("R$ ") && /^\d[\d.]*(,\d*)?$/.test(el.value.slice(3))) {
+        const pos = el.selectionStart;
+        const left = el.value.slice(0, pos).replaceAll(".", "").length;
+        el.value = el.value.replaceAll(".", "");
+        el.setSelectionRange(left, left);
+      }
+      format(false);
+    };
+    el.onblur = () => format(true);
   }
 
   function empNormDigits(v) {
@@ -8601,6 +8745,8 @@
     const key = String(c.numero_contrato || "").trim();
     if (!key) return;
     if (!force && Array.isArray(empModalState.contractViewCache[key])) return;
+    const formSnapshot = () => JSON.stringify({ ...empPayload(c), valor: "", quantidade: "" });
+    const original = formSnapshot();
     empModalState.contractViewLoading = true;
     try {
       const pagDig = empNormDigits(c.pag);
@@ -8614,13 +8760,22 @@
         .limit(200);
       if (!res.error && Array.isArray(res.data)) {
         empModalState.contractViewCache[key] = res.data;
-        if (empModalState.open && empModalState.selectedContratoNum === key) {
+        // Uma consulta lenta não deve substituir campos já editados.
+        if (empModalState.open && !empModalState.busy && empModalState.selectedContratoNum === key && original === formSnapshot()) {
+          const active = document.activeElement;
+          const restore = ["emp-inp-valor", "emp-inp-qtd"].includes(active?.id);
+          const start = active?.selectionStart, end = active?.selectionEnd;
           const prevVal = empModalState.valor;
           const prevQtd = empModalState.quantidadeAjuste;
           empApplySmartPrefill(c);
           empModalState.valor = prevVal;
           empModalState.quantidadeAjuste = prevQtd;
           renderEmpenhoModal();
+          if (restore) {
+            const next = document.getElementById(active.id);
+            next?.focus({ preventScroll: true });
+            next?.setSelectionRange(start, end);
+          }
         }
       }
     } catch (err) {
@@ -8815,7 +8970,8 @@
         : "#emp-inp-valor";
       const el = document.querySelector(sel);
       if (el && typeof el.focus === "function") {
-        el.focus();
+        el.focus({ preventScroll: true });
+        el.scrollIntoView({ block: "nearest", inline: "nearest" });
         if (typeof el.select === "function") el.select();
       }
     }, 90);
@@ -9274,7 +9430,7 @@
         <div class="emp-actions-bar">
           <button type="button" class="sheet-btn" onclick="window.SCONT_NEW_EMPENHO.close()">Cancelar</button>
           <button type="button" id="emp-run-dry-btn" class="sheet-btn primary" ${empModalState.busy ? "disabled" : ""}>
-            ${empModalState.busy ? "Preparando solicitação..." : `Solicitar ${esc(tipoNome)}`}
+            ${empModalState.busy ? "Preparando solicitação..." : `Verificar ${esc(tipoNome)}`}
           </button>
         </div>
       </div>
@@ -9294,7 +9450,7 @@
       el.oninput = (e) => { empModalState[key] = e.target.value; };
       el.onchange = (e) => { empModalState[key] = e.target.value; };
     };
-    bindVal("#emp-inp-valor", "valor");
+    empBindCurrency(scope.querySelector("#emp-inp-valor"));
     bindVal("#emp-inp-qtd", "quantidadeAjuste");
     bindVal("#emp-inp-ug", "ugRequisitante");
     bindVal("#emp-inp-proj", "projeto");
@@ -9470,7 +9626,7 @@
         const titleEl = body.querySelector(".sheet-title");
         if (titleEl) titleEl.textContent = `Nova Solicitação · ${empTipoLabel(nextMode)}`;
         const runBtn = body.querySelector("#emp-run-dry-btn");
-        if (runBtn && !empModalState.busy) runBtn.textContent = `Solicitar ${empTipoLabel(nextMode)}`;
+        if (runBtn && !empModalState.busy) runBtn.textContent = `Verificar ${empTipoLabel(nextMode)}`;
 
         const wrap = document.getElementById("emp-fields-wrap");
         const mutate = () => {
@@ -9536,23 +9692,20 @@
       return;
     }
     const isEmpenho = empModalState.tipo === "empenho";
-    const valorLimpo = String(empModalState.valor || "").trim();
-    const qtdLimpa = String(empModalState.quantidadeAjuste || "").trim();
+    const valorLimpo = empDecimal(empModalState.valor, isEmpenho ? 2 : 4);
+    const qtdLimpa = empDecimal(empModalState.quantidadeAjuste, 6);
+    const quantity = !isEmpenho && empModalState.modoAjuste === "quantidade";
+    if (Number((quantity ? qtdLimpa : valorLimpo).replace(",", ".")) <= 0) {
+      const scale = quantity ? 6 : isEmpenho ? 2 : 4;
+      empModalState.error = "Informe " + (quantity ? "uma quantidade positiva" : "um valor positivo") +
+        " com vírgula e até " + scale + " casas decimais.";
+      renderEmpenhoModal();
+      empFocusValorInput();
+      return;
+    }
 
     if (isEmpenho) {
-      if (!valorLimpo) {
-        empModalState.error = "Informe o Valor Total do Empenho.";
-        renderEmpenhoModal();
-        empFocusValorInput();
-        return;
-      }
-      const valorNum = empParseBRLInput(valorLimpo);
-      if (valorNum <= 0) {
-        empModalState.error = "Informe um Valor Total maior que zero.";
-        renderEmpenhoModal();
-        empFocusValorInput();
-        return;
-      }
+      const valorNum = Number(valorLimpo.replace(",", "."));
       if (!String(empModalState.natureza || "").trim() || !String(empModalState.subelemento || "").trim()) {
         empModalState.error = "Informe a Natureza de Despesa e o Subelemento.";
         renderEmpenhoModal();
@@ -9601,21 +9754,8 @@
         renderEmpenhoModal();
         return;
       }
-      if (empModalState.modoAjuste === "quantidade" && !qtdLimpa) {
-        empModalState.error = "Informe a quantidade para o ajuste.";
-        renderEmpenhoModal();
-        empFocusValorInput();
-        return;
-      }
-      if (empModalState.modoAjuste !== "quantidade" && !valorLimpo) {
-        const prep = empModalState.tipo === "anulacao" ? "da" : "do";
-        empModalState.error = `Informe o valor ${prep} ${empTipoLabel(empModalState.tipo).toLowerCase()}.`;
-        renderEmpenhoModal();
-        empFocusValorInput();
-        return;
-      }
       if (empModalState.tipo === "reforco" && empModalState.modoAjuste !== "quantidade" && selectedNe) {
-        const valorNum = empParseBRLInput(valorLimpo);
+        const valorNum = Number(valorLimpo.replace(",", "."));
         if (valorNum > Number(selectedNe.saldoReforco || 0) + 0.001) {
           empModalState.error = `O valor do reforço (${empFmtBRL(valorNum)}) excede o saldo disponível (${empFmtBRL(selectedNe.saldoReforco)}) no indicador ${selectedNe.credito}.`;
           renderEmpenhoModal();
@@ -9633,24 +9773,9 @@
     renderEmpenhoModal();
     empMountReasoning(0);
 
-    const payload = {
-      tipo: empModalState.tipo,
-      contrato: c.numero_contrato,
-      cod_contrato: c.cod_contrato || "",
-      pag: c.pag || "",
-      ug_requisitante: String(empModalState.ugRequisitante || "BASM").trim().toUpperCase(),
-      projeto: String(empModalState.projeto || "TU").trim().toUpperCase(),
-      natureza: String(empModalState.natureza || "").replace(/\D+/g, ""),
-      subelemento: String(empModalState.subelemento || "").replace(/\D+/g, ""),
-      credito_disponivel: String(empModalState.creditoDisponivel || "").trim().toUpperCase(),
-      valor: empModalState.modoAjuste === "quantidade" && !isEmpenho ? "" : valorLimpo,
-      quantidade: empModalState.modoAjuste === "quantidade" && !isEmpenho ? qtdLimpa : "",
-      descricao: String(empModalState.descricao || "").trim(),
-      observacao: String(empModalState.observacao || "").trim(),
-      empenho: String(empModalState.empenhoOrigem || "").trim(),
-      identificador: String(empModalState.identificadorOrigem || "").trim(),
-      headless: true,
-    };
+    const payload = empPayload(c);
+    empModalState.reviewedFields = JSON.stringify(payload);
+    empModalState.activeJobId = "";
 
     try {
       const job = await enqueueJob("siloms", "request_empenho", "dry_run", payload, {
@@ -9670,8 +9795,39 @@
     }
   }
 
+  function empPayload(c) {
+    const isEmpenho = empModalState.tipo === "empenho";
+    const valorLimpo = empDecimal(empModalState.valor, isEmpenho ? 2 : 4);
+    const qtdLimpa = empDecimal(empModalState.quantidadeAjuste, 6);
+    return {
+      tipo: empModalState.tipo,
+      contrato: c.numero_contrato,
+      cod_contrato: c.cod_contrato || "",
+      pag: c.pag || "",
+      ug_requisitante: String(empModalState.ugRequisitante || "BASM").trim().toUpperCase(),
+      projeto: String(empModalState.projeto || "TU").trim().toUpperCase(),
+      natureza: String(empModalState.natureza || "").replace(/\D+/g, ""),
+      subelemento: String(empModalState.subelemento || "").replace(/\D+/g, ""),
+      credito_disponivel: String(empModalState.creditoDisponivel || "").trim().toUpperCase(),
+      valor: empModalState.modoAjuste === "quantidade" && !isEmpenho ? "" : valorLimpo,
+      quantidade: empModalState.modoAjuste === "quantidade" && !isEmpenho ? qtdLimpa : "",
+      descricao: String(empModalState.descricao || "").trim(),
+      observacao: String(empModalState.observacao || "").trim(),
+      empenho: String(empModalState.empenhoOrigem || "").trim(),
+      identificador: String(empModalState.identificadorOrigem || "").trim(),
+      headless: true,
+    };
+  }
+
   async function confirmEmpenhoExecute() {
-    if (!empModalState.activeJobId || empModalState.busy) return;
+    if (!empModalState.activeJobId || empModalState.busy || empModalState.activeJobStatus !== "awaiting_approval") return;
+    const contract = empGetSelectedContrato();
+    if (!contract || JSON.stringify(empPayload(contract)) !== empModalState.reviewedFields) {
+      empModalState.error = "Os campos mudaram após a conferência. Faça uma nova verificação antes do envio.";
+      empModalState.lastResult = null;
+      renderEmpenhoModal();
+      return;
+    }
     const tipoNome = empTipoLabel(empModalState.tipo);
     if (!window.confirm(`Confirmar o envio definitivo da solicitação de ${tipoNome} no SILOMS?`)) return;
     empModalState.busy = true;

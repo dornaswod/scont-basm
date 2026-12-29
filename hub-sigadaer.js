@@ -894,7 +894,13 @@
     if (!sb() || sg.channel) return;
     sg.channel = sb()
       .channel("scont-sigadaer-hub-live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "sigadaer_docs" }, () => scheduleReload(350))
+      .on("postgres_changes", { event: "*", schema: "public", table: "sigadaer_docs" }, ({eventType,new:row,old}) => {
+        if (eventType === "DELETE") {
+          sg.docs = sg.docs.filter(d => d.doc_id !== old.doc_id);
+          updateSigadaerTabBadge();
+          rerender();
+        } else window.SCONT_SIGADAER_HUB.onRealtimeDocChange(row);
+      })
       .on("postgres_changes", { event: "*", schema: "public", table: "sigadaer_triage" }, (payload) => {
         const rec = payload?.new;
         if (payload?.eventType === "DELETE" && payload?.old?.doc_id) {
@@ -928,8 +934,8 @@
           sg._lastAgentSig = sig;
           rerender();
         }
-      })
-      .subscribe();
+      });
+    window.scontWatch(sg,"channel",subscribeRealtime,{sigadaer_docs:row => window.SCONT_SIGADAER_HUB.onRealtimeDocChange(row)});
   }
 
   function bindGlobalEvents() {
@@ -1822,7 +1828,7 @@
             </span>
           </div>
           <div class="sg-mail-subject">${esc(msg.subject || "Sem assunto")}</div>
-          ${snippet ? `<div class="sg-mail-snippet">${esc(snippet)}</div>` : ""}
+          ${snippet ? `<div class="sg-mail-snippet">${zmHub?.formatSnippet?.(snippet) ?? esc(snippet)}</div>` : ""}
           <div class="sg-mail-foot">
             <span class="sg-origin-badge ${badgeCls}">${esc(badge.label)}</span>
           </div>
@@ -3639,6 +3645,7 @@
       if (sg.reloadTimer) { clearTimeout(sg.reloadTimer); sg.reloadTimer = null; }
       Object.values(sg.jobPollTimers).forEach((t) => clearTimeout(t));
       sg.jobPollTimers = {};
+      sg.channel?.stopWatch?.();
       if (sg.channel && sb()) {
         try { sb().removeChannel(sg.channel); } catch (_) {}
         sg.channel = null;
@@ -3678,7 +3685,7 @@
         sg.docs.unshift(rec);
       }
       updateSigadaerTabBadge();
-      scheduleReload(250);
+      rerender();
     },
     getLinkedForContrato,
     renderContractSectionHTML,

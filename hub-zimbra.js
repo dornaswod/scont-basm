@@ -251,76 +251,116 @@
 
   // ---- RENDERIZACAO SEGURA DE CORPO HTML (SRCDOC) E TEXTO FORMATADO ----
 
-  function looksLikeHtml(str) {
-    const s = String(str || "");
-    return /<(?:html|body|div|p|table|tr|td|br|span|a|ul|ol|li|h[1-6]|blockquote)\b/i.test(s);
+  // Os delimitadores só são interpretados em texto. URLs e código são tokens opacos.
+  function mailInline(text, links = true) {
+    const token = /`([^`\n]+)`|(https?:\/\/[^\s<>"'*]+)|(\*{1,3})([^*\n]+?)\3/g;
+    let out = "", offset = 0;
+    for (const match of String(text).matchAll(token)) {
+      out += esc(text.slice(offset, match.index));
+      const [raw, code, url, marks, content] = match;
+      if (code) out += `<code>${esc(code)}</code>`;
+      else if (url) {
+        const href = url.replace(/[.,;:!?]+$/, "");
+        out += links ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(href)}</a>${esc(url.slice(href.length))}` : esc(url);
+      } else if (!content.trim()) out += esc(raw);
+      else {
+        const val = esc(content);
+        out += marks.length === 3 ? `<strong><em>${val}</em></strong>` :
+          marks.length === 2 ? `<strong>${val}</strong>` : `<em>${val}</em>`;
+      }
+      offset = match.index + raw.length;
+    }
+    return out + esc(text.slice(offset));
   }
 
   function sanitizeEmailHtml(rawHtml) {
-    let html = String(rawHtml || "");
-    // Remove tags perigosas e seus conteudos
-    html = html.replace(/<(script|iframe|object|embed|applet|form|input|button|textarea|select|meta|link|base)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
-    html = html.replace(/<(script|iframe|object|embed|applet|form|input|button|textarea|select|meta|link|base)\b[^>]*\/?>/gi, "");
-    // Remove event handlers on*
-    html = html.replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-    // Neutraliza javascript:/data: perigosos em href/src
-    html = html.replace(/(href|src)\s*=\s*(["'])\s*(?:javascript|vbscript|data:text\/html)[^"']*\2/gi, '$1="#"');
-    // Forca links a abrirem em nova aba com segurança
-    html = html.replace(/<a\b([^>]*)>/gi, (m, attrs) => {
-      let clean = String(attrs || "").replace(/\s+target\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-      clean = clean.replace(/\s+rel\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-      return `<a${clean} target="_blank" rel="noopener noreferrer">`;
-    });
-    return html;
+    // O conteúdo de template é inerte, inclusive para pixels de rastreamento.
+    const source = document.createElement("template");
+    source.innerHTML = rawHtml;
+    const allowed = new Set("p div span a b strong u i em s del font small sub sup br hr h1 h2 h3 h4 h5 h6 blockquote ul ol li table caption thead tbody tfoot tr th td pre code center address".split(" "));
+    const ignored = new Set("script style object iframe embed form template textarea title noscript select button".split(" "));
+    function copy(node, depth = 0, literal = false) {
+      if (node.nodeType === Node.TEXT_NODE) return literal ? esc(node.data) : mailInline(node.data, false);
+      if (depth > 90 || (node.nodeType !== Node.ELEMENT_NODE && node !== source.content)) return "";
+      const tag = node.localName;
+      if (ignored.has(tag) || (tag && node.namespaceURI !== "http://www.w3.org/1999/xhtml")) return "";
+      if (tag === "img") return esc(node.getAttribute("alt") || "");
+      const inner = Array.from(node.childNodes, child => copy(child, depth + 1, literal || tag === "pre" || tag === "code")).join("");
+      if (!allowed.has(tag)) return inner;
+      if (tag === "br" || tag === "hr") return `<${tag}>`;
+      if (tag === "blockquote") return `<details open><summary>Mensagem citada</summary><blockquote>${inner}</blockquote></details>`;
+      let attrs = "";
+      if (tag === "a") {
+        const href = (node.getAttribute("href") || "").trim();
+        if (/^(?:https?:\/\/|mailto:|tel:)/i.test(href)) attrs += ` href="${esc(href)}" target="_blank" rel="noopener noreferrer"`;
+      }
+      if (tag === "td" || tag === "th") {
+        for (const key of ["colspan", "rowspan"]) {
+          const n = Number(node.getAttribute(key));
+          if (Number.isInteger(n) && n > 1 && n <= 100) attrs += ` ${key}="${n}"`;
+        }
+      }
+      const styles = [];
+      for (const key of ["color", "background-color", "text-align", "font-weight", "font-style", "text-decoration-line"]) {
+        const value = node.style.getPropertyValue(key) || (key === "color" && node.getAttribute("color"));
+        if (value && /^[\w#.,% ()-]+$/.test(value) && CSS.supports(key, value)) styles.push(key + ":" + value);
+      }
+      if (styles.length) attrs += ` style="${esc(styles.join(";"))}"`;
+      return `<${tag}${attrs}>${inner}</${tag}>`;
+    }
+    return copy(source.content);
   }
 
   function buildEmailSrcDoc(rawHtml) {
     const safeBody = sanitizeEmailHtml(rawHtml);
-    return `<!doctype html><html><head><meta charset="utf-8"><style>
-      html,body{margin:0;padding:0;background:#ffffff;color:#1d1d1f;font-family:"Helvetica Neue",Helvetica,-apple-system,BlinkMacSystemFont,sans-serif;font-size:13.5px;line-height:1.58;overflow-wrap:anywhere;word-break:break-word;}
-      img{max-width:100% !important;height:auto !important;}
-      table{max-width:100% !important;border-collapse:collapse;}
-      pre,code{white-space:pre-wrap;word-break:break-word;max-width:100%;}
-      a{color:#007aff;text-decoration:none;} a:hover{text-decoration:underline;}
-      blockquote{margin:8px 0;padding:4px 0 4px 12px;border-left:2px solid #cbd5e1;color:#4b5563;}
+    return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+      <meta name="referrer" content="no-referrer"><style>
+      html,body{margin:0;padding:0;background:#fff;color:#1d1d1f;font:14px/1.52 -apple-system,"Helvetica Neue",Helvetica,sans-serif;overflow-wrap:anywhere}
+      body{display:flow-root}table{max-width:100%;border-collapse:collapse}td,th{padding:3px 6px}
+      pre,code{white-space:pre-wrap;overflow-wrap:anywhere}
+      a,summary{color:#007aff;cursor:pointer}summary{font-size:12px}
+      blockquote{margin:6px 0;padding-left:12px;border-left:2px solid #007aff;color:#465770}
     </style></head><body>${safeBody}</body></html>`;
   }
 
   function formatPlainEmailBodyHtml(rawText) {
-    const txt = String(rawText || "").replace(/\r\n/g, "\n").trim();
-    if (!txt) return `<div class="zm-body-empty">Sem conteúdo textual disponível.</div>`;
-    const lines = txt.split("\n");
+    const text = String(rawText || "").replace(/\r\n?/g, "\n").trim();
+    if (!text) return '<div class="zm-body-empty">Sem conteúdo textual disponível.</div>';
     const out = [];
-    let quoteBuf = [];
-    const flushQuote = () => {
-      if (!quoteBuf.length) return;
-      out.push(`<blockquote class="zm-email-quote">${quoteBuf.join("<br>")}</blockquote>`);
-      quoteBuf = [];
-    };
-    const linkify = (escapedLine) => escapedLine.replace(
-      /(https?:\/\/[^\s<]+)/gi,
-      '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'
-    );
-    for (const rawLine of lines) {
-      if (/^\s*&gt;|^\s*>/.test(rawLine)) {
-        quoteBuf.push(linkify(esc(rawLine.replace(/^\s*>\s?/, ""))));
-      } else {
-        flushQuote();
-        out.push(linkify(esc(rawLine)));
-      }
+    let group = "", lines = [];
+    function flush() {
+      if (!group) return;
+      const inside = group === "blockquote" ? ' class="zm-email-quote"' : "";
+      const items = group === "ul" || group === "ol";
+      const body = items ? lines.map(l => `<li>${l}</li>`).join("") : lines.join("<br>");
+      const html = `<${group}${inside} style="margin:0 0 .65em">${body}</${group}>`;
+      out.push(group === "blockquote" ? `<details open><summary>Mensagem citada</summary>${html}</details>` : html);
+      group = "";
+      lines = [];
     }
-    flushQuote();
-    return `<div class="zm-body-text">${out.join("\n")}</div>`;
+    for (const line of text.split("\n")) {
+      if (!line.trim()) { flush(); continue; }
+      const mark = line.match(/^\s*(>|&gt;|[-*+]\s+|\d+\.\s+)\s?/);
+      const kind = !mark ? "p" : /^[>&]/.test(mark[1]) ? "blockquote" : /^\d/.test(mark[1]) ? "ol" : "ul";
+      if (group !== kind) flush();
+      group = kind;
+      lines.push(mailInline(line.slice(mark?.[0].length || 0)));
+    }
+    flush();
+    return `<div class="zm-body-text">${out.join("")}</div>`;
   }
 
-  function resizeEmailFrame(iframeEl) {
-    try {
-      if (!iframeEl) return;
-      const doc = iframeEl.contentDocument || iframeEl.contentWindow?.document;
-      if (!doc || !doc.body) return;
-      const h = Math.max(120, Math.min(2400, (doc.documentElement?.scrollHeight || doc.body.scrollHeight || 220) + 18));
-      iframeEl.style.height = `${h}px`;
-    } catch (_) {}
+  function resizeEmailFrame(frame) {
+    const body = frame.contentDocument?.body;
+    if (!body) return;
+    frame.mailObserver?.disconnect();
+    const resize = () => {
+      frame.style.height = Math.ceil(body.getBoundingClientRect().height + 2) + "px";
+    };
+    resize();
+    frame.mailObserver = new ResizeObserver(resize);
+    frame.mailObserver.observe(body);
   }
 
   function isMessageRead(msg) {
@@ -623,7 +663,9 @@
     return { online: zm.agentOnline };
   }
 
+  let mailSession = 0;
   async function loadAll(force = false) {
+    const session = mailSession;
     if (!sb() || zm.loading) return;
     if (zm.loaded && !force) return;
     zm.loading = true;
@@ -634,6 +676,7 @@
         sb().from("cockpit_agent_status").select("agent_id,status,last_heartbeat_at,session_health").order("last_heartbeat_at", { ascending: false }).limit(6),
       ]);
 
+      if (session !== mailSession) return;
       if (msgRes.error) {
         zm.lastSyncDiagError = diagnoseSyncError(`SUPABASE_ERROR: ${msgRes.error.code || ""} ${msgRes.error.message || ""}`);
       } else if (Array.isArray(msgRes.data)) {
@@ -665,8 +708,38 @@
     } catch (err) {
       console.error("[hub-zimbra] loadAll:", err);
     } finally {
-      zm.loading = false;
+      if (session === mailSession) zm.loading = false;
     }
+  }
+
+  function openUnread(id) {
+    window.SCONT_NOTIF?.close();
+    window.switchTab?.("zimbra_hub", {preserveSublevel:true});
+    Object.assign(zm, {mailboxFilter:"all", statusFilter:"inbox", q:"", activeLabelFilter:"", onlyUnread:!id, mobileView:"list", mobileDetailOpen:false});
+    if (id && getMessageById(id)) selectMessage(id);
+    else rerender();
+  }
+
+  function applyMail(rec, live = false) {
+    if (!rec?.id) return;
+    const idx = zm.messages.findIndex(m => String(m.id) === String(rec.id));
+    const prev = zm.messages[idx];
+    if (prev && rec.updated_at && prev.updated_at && Date.parse(rec.updated_at) <= Date.parse(prev.updated_at)) return;
+    if (prev) zm.messages[idx] = {...prev, ...rec};
+    else zm.messages.unshift(rec);
+    if (!live || prev || isMessageRead(rec) || (zm.hidePersonal && isPersonalOnly(rec))) return;
+    const title = "Zimbra · Novo e-mail";
+    const onClick = () => openUnread(rec.id);
+    window.ScontMotion?.pushBanner?.({id:"mail_"+rec.id, title, tone:"info", body:rec.subject || "Abrir mensagem", onClick, duration:6000});
+    window.SCONT_LIVE_NOTIFY?.notify({source:"zimbra", title, body:"Abra o Hub para ler.", tag:"mail_"+rec.id, onClick});
+  }
+
+  function paintMail(silent = false) {
+    zm.messages.sort((a,b) => String(b.received_at || "").localeCompare(String(a.received_at || "")));
+    zm.messages.length = Math.min(zm.messages.length, 300);
+    updateTabBadge();
+    window.SCONT_NOTIF?.refresh({silent});
+    if (!zm.composer) rerender();
   }
 
   function subscribeRealtime() {
@@ -680,22 +753,23 @@
           zm.messages = zm.messages.filter((m) => String(m.id) !== delId);
           delete zm.selectedIds[delId];
           if (zm.selectedId === delId) zm.selectedId = "";
-          updateTabBadge();
-          rerender();
+          paintMail(true);
           return;
         }
         if (rec && rec.id) {
-          const idx = zm.messages.findIndex((m) => String(m.id) === String(rec.id));
-          if (idx >= 0) zm.messages[idx] = rec;
-          else zm.messages.unshift(rec);
-          zm.messages.sort((a, b) => String(b.received_at || "").localeCompare(String(a.received_at || "")));
-          updateTabBadge();
-          rerender();
+          applyMail(rec, payload.eventType === "INSERT");
+          paintMail();
         } else {
           scheduleReload(300);
         }
       })
-      .on("postgres_changes", { event: "*", schema: "public", table: "zimbra_sync_state" }, () => scheduleReload(250))
+      .on("postgres_changes", { event: "*", schema: "public", table: "zimbra_sync_state" }, ({new:row,old,eventType}) => {
+        const box = row?.mailbox || old?.mailbox;
+        if (!box) return;
+        zm.syncStates = zm.syncStates.filter(r => r.mailbox !== box);
+        if (eventType !== "DELETE") zm.syncStates.push(row);
+        if (!zm.composer) rerender();
+      })
       .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_agent_status" }, (payload) => {
         const rec = payload?.new;
         if (!rec) return;
@@ -716,8 +790,8 @@
           changed = true;
         }
         if (changed) rerender();
-      })
-      .subscribe();
+      });
+    window.scontWatch(zm, "channel", subscribeRealtime, {zimbra_messages: row => applyMail(row)}, () => paintMail(true));
   }
 
   // ---- FILTRAGEM E CONTADORES ----
@@ -994,6 +1068,7 @@
       zm.readIds[id] = true;
       saveJsonMap(READ_MAP_STORAGE_KEY, zm.readIds);
       updateTabBadge();
+      window.SCONT_NOTIF?.refresh({silent:true});
     }
     rerender();
   }
@@ -2095,7 +2170,7 @@
             <span class="zm-mail-time tabular">${esc(relTime)}</span>
           </div>
           <div class="zm-mail-subject">${esc(msg.subject || "Sem assunto")}</div>
-          ${snippet ? `<div class="zm-mail-snippet">${esc(snippet)}</div>` : ""}
+          ${snippet ? `<div class="zm-mail-snippet">${mailInline(snippet, false)}</div>` : ""}
           <div class="zm-mail-row-tags">
             <span class="zm-acct-badge ${badge.cls}" title="${esc(badge.title)}">${esc(badge.label)}</span>
           </div>
@@ -2419,9 +2494,9 @@
     const toStr = formatAddressList(msg.to_list);
     const ccStr = formatAddressList(msg.cc_list);
     const rawHtml = String(msg.body_html || "").trim();
-    const bodyText = String(msg.body_clean || msg.body_snippet || "").trim();
-    const useHtmlFrame = Boolean(rawHtml) || looksLikeHtml(bodyText);
-    const htmlSource = rawHtml || bodyText;
+    const bodyText = String(msg.body_text || msg.body_clean || msg.body_snippet || "").trim();
+    const useHtmlFrame = Boolean(rawHtml);
+    const htmlSource = rawHtml;
     const summaryText = String(msg.ai_summary || "").trim();
     const suggestedReply = String(
       zm.suggestedEdits[id] !== undefined ? zm.suggestedEdits[id] : (msg.ai_suggested_reply || "")
@@ -2512,7 +2587,7 @@
               ${actMeta ? `<span class="zm-ai-pill ${esc(actMeta.tone)}">Ação sugerida: ${esc(actMeta.label)}</span>` : ""}
             </div>
           </div>
-          ${summaryText ? `<p class="zm-summary">${esc(summaryText)}</p>` : ""}
+          ${summaryText ? `<div class="zm-summary">${formatPlainEmailBodyHtml(summaryText)}</div>` : ""}
         </section>` : ""}
 
       <section class="zm-original-section" aria-label="Mensagem original">
@@ -2551,7 +2626,7 @@
 
         <div class="zm-body-card">
           ${useHtmlFrame
-            ? `<iframe class="zm-email-iframe" sandbox="allow-same-origin" title="Corpo do e-mail" srcdoc="${esc(buildEmailSrcDoc(htmlSource))}" onload="window.SCONT_ZIMBRA_HUB.resizeEmailFrame(this)"></iframe>`
+            ? `<iframe class="zm-email-iframe" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" title="Corpo do e-mail" srcdoc="${esc(buildEmailSrcDoc(htmlSource))}" onload="window.SCONT_ZIMBRA_HUB.resizeEmailFrame(this)"></iframe>`
             : formatPlainEmailBodyHtml(bodyText)}
         </div>
       </section>
@@ -2921,6 +2996,10 @@
   }
 
   function teardown() {
+    mailSession++;
+    zm.loading = false; zm.syncStates = []; zm.suggestedEdits = {};
+    zm.channel?.stopWatch?.();
+    zm.messages = []; zm.loaded = false; zm.composer = null; zm.selectedId = "";
     if (zm.channel && sb()) {
       try { sb().removeChannel(zm.channel); } catch (_) {}
       zm.channel = null;
@@ -3000,6 +3079,7 @@
     rerender,
     renderDetailHTML,
     getCounts,
+    openUnread,
     getFilteredMessages,
     getUnifiedMessages,
     getMessageById,
@@ -3066,6 +3146,7 @@
     toggleInlineAttachment,
     updateSuggestedDraft,
     saveSuggestedDraft,
+    formatSnippet: text => mailInline(text, false),
     resizeEmailFrame,
     syncBatchBarPortal,
     diagnoseSyncError,

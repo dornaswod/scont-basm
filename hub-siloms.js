@@ -323,17 +323,25 @@
     }, delayMs);
   }
 
+  function patchEmpenho(row, remove = false) {
+    if (!row?.id_chave) return scheduleSilomsReload();
+    const i = hs.empenhos.findIndex(e => e.id_chave === row.id_chave);
+    if (i >= 0 && !remove && hs.empenhos[i].updated_at > row.updated_at) return;
+    if (i >= 0) hs.empenhos.splice(i,1);
+    if (!remove) hs.empenhos.unshift(row);
+    rerender();
+  }
   function subscribe() {
     if (hs.channel || !sb()) return;
     hs.channel = sb().channel("siloms-hub-live")
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_contratos" }, () => scheduleSilomsReload(250))
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_contrato_comissoes" }, () => scheduleSilomsReload(250))
-      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_empenhos" }, () => scheduleSilomsReload(200))
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_empenhos" }, p => p.eventType === "DELETE" ? patchEmpenho(p.old,true) : patchEmpenho(p.new))
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_fornecedores" }, () => scheduleSilomsReload(350))
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_liquidacao" }, () => scheduleSilomsReload(250))
       .on("postgres_changes", { event: "*", schema: "public", table: "siloms_lotacao" }, () => scheduleSilomsReload(350))
-      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_hub_snapshots" }, () => scheduleSilomsReload(250))
-      .subscribe();
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_hub_snapshots" }, () => scheduleSilomsReload(250));
+    window.scontWatch(hs,"channel",subscribe,{siloms_empenhos:row => patchEmpenho(row)});
   }
 
   async function saveConfig(patch, msg = "Configuração salva no painel.") {
@@ -3072,6 +3080,12 @@
   }
 
   window.SCONT_SILOMS_HUB = {
+    teardown() {
+      hs.channel?.stopWatch?.();
+      if (hs.channel && sb()) sb().removeChannel(hs.channel);
+      hs.channel = null;
+      hs.loaded = false;
+    },
     init() {
       ensureTabMounted();
       subscribe();
