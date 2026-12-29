@@ -786,7 +786,7 @@
       return "Operação no Zimbra";
     }
     if (j.plugin === "collector") return "Atualização do Painel SCONT";
-    if (j.plugin === "system" && j.action === "ping") return "Teste de conexão da estação";
+    if (j.plugin === "system" && j.action === "ping") return "Verificação de conexão da estação";
     if (j.plugin === "system" && j.action === "self_update") return "Atualização do agente";
     return "Operação na estação da base";
   }
@@ -868,8 +868,8 @@
       return {
         level: "error",
         title: "Senha do proxy da INTRAER recusada",
-        text: "Atualize a senha da rede INTRAER no Chaves do macOS no iMac e clique em 'Testar conexão'.",
-        primary: { id: "ping", label: "Testar conexão" },
+        text: "Atualize a senha da rede INTRAER no Chaves do macOS no iMac e clique em 'Verificar conexão'.",
+        primary: { id: "ping", label: "Verificar conexão" },
         secondary: { id: "copy_error", label: "Copiar detalhes" },
       };
     }
@@ -1343,7 +1343,7 @@
           delete_doc: `Exclusão de anexo pronta · Doc ${j.params?.doc_id || ""}`,
           reorder_docs: `Reordenação pronta · Doc ${j.params?.doc_id || ""}`,
           create_subprocess: `Novo subprocesso pronto · ${j.params?.pag || ""}`,
-          request_empenho: `Simulação de empenho conferida · ${j.params?.contrato || j.params?.empenho || ""}`,
+          request_empenho: `Conferência de empenho pronta · ${j.params?.contrato || j.params?.empenho || ""}`,
         };
         pushToast({
           group: `ready_${j.action}`,
@@ -2134,7 +2134,7 @@
           </button>
           <button type="button" class="ck-st-tile" data-st-act="ping">
             <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
-            <span class="ck-st-tile-title">Testar conexão</span>
+            <span class="ck-st-tile-title">Verificar conexão</span>
             <span class="ck-st-tile-sub">Verificar resposta</span>
           </button>
           <button type="button" class="ck-st-tile" data-st-act="self_update">
@@ -3057,7 +3057,7 @@
       return `<div class="ck-banner error">
         <div class="ck-banner-text"><strong>Estação da base sem sinal</strong>O iMac não responde há mais de 2 minutos. Verifique se está ligado na INTRAER.</div>
         <div class="ck-banner-actions">
-          <button type="button" class="ck-btn" data-ck-act="ping">Testar conexão</button>
+          <button type="button" class="ck-btn" data-ck-act="ping">Verificar conexão</button>
           <button type="button" class="ck-btn" data-ck-act="station">Ver estação</button>
         </div>
       </div>`;
@@ -6937,12 +6937,19 @@
     empenhoOrigem: "",
     identificadorOrigem: "",
     manualNeOpen: false,
-    // Cache e consulta ao vivo da descrição oficial do Subelemento (SILOMS)
+    // Cache local + tabela dedicada siloms_subelementos (resposta instantânea < 50 ms)
     subelementoCache: {},
+    subelementoByNd: {},
+    subelementoCatalogLoaded: false,
     subelementoLookupBusy: false,
     subelementoLookupKey: "",
     subelementoLookupJobId: "",
     subelementoLookupErr: "",
+    // Registros da view v_empenhos_credito_disponivel por contrato (evita truncamento)
+    contractViewCache: {},
+    contractViewLoading: false,
+    // Metadados do preenchimento automático oficial (Fiscal, Ramal, PTA)
+    obsAutoMeta: null,
     // Aviso de reaproveitamento inteligente
     prefillSource: null,
     // Andamento em tempo real (reasoning scroll e conferência)
@@ -6955,44 +6962,61 @@
     busy: false,
   };
 
-  const SUBELEMENTO_LOCAL_KEY = "scont_siloms_subelementos_cache_v1";
+  const SUBELEMENTO_LOCAL_KEY = "scont_siloms_subelementos_v2";
 
-  // Referência oficial MCASP/SIAFI/SILOMS para resposta instantânea antes da consulta ao vivo
+  // Referência básica inicial caso o dispositivo esteja offline no primeiro acesso
   const SUBELEMENTO_FALLBACK_DESC = {
-    "339039-01": "Assinaturas de Periódicos e Anuidades",
-    "339039-05": "Serviços Técnicos Profissionais",
-    "339039-12": "Locação de Máquinas e Equipamentos",
-    "339039-14": "Locação de Bens Móveis e Outras Naturezas e Intangíveis",
-    "339039-16": "Manutenção e Conservação de Bens Imóveis",
-    "339039-17": "Manutenção e Conservação de Máquinas e Equipamentos",
-    "339039-19": "Manutenção e Conservação de Veículos",
-    "339039-25": "Taxas de Administração",
-    "339039-43": "Serviços de Energia Elétrica",
-    "339039-44": "Serviços de Água e Esgoto",
-    "339039-47": "Serviços de Comunicação em Geral",
-    "339039-50": "Serviços Médico-Hospitalar, Odontológico e Laboratorial",
-    "339039-58": "Serviços de Telecomunicações",
-    "339039-69": "Seguros em Geral",
-    "339039-74": "Fretes e Transportes de Encomendas",
-    "339039-77": "Vigilância Ostensiva / Monitorada",
-    "339039-78": "Limpeza e Conservação",
-    "339039-79": "Serviço de Apoio Administrativo, Técnico e Operacional",
-    "339039-83": "Serviços de Cópias e Reprodução de Documentos",
-    "339039-99": "Outros Serviços de Terceiros - Pessoa Jurídica",
-    "339037-01": "Apoio Administrativo, Técnico e Operacional",
-    "339037-02": "Limpeza e Conservação",
-    "339037-03": "Vigilância Ostensiva",
-    "339037-04": "Manutenção e Conservação de Bens Imóveis",
-    "339037-05": "Serviços de Copa e Cozinha",
-    "339040-01": "Locação de Equipamentos de TIC",
-    "339040-06": "Locação de Softwares",
-    "339040-12": "Manutenção e Conservação de Equipamentos de TIC",
-    "339040-13": "Comunicação de Dados e Redes em Geral",
-    "339030-01": "Combustíveis e Lubrificantes Automotivos",
-    "339030-07": "Gêneros de Alimentação",
-    "339030-24": "Material para Manutenção de Bens Imóveis",
-    "339030-39": "Material para Manutenção de Veículos",
+    "339039-01": "ASSINATURA DE PERIÓDICOS E ANUIDADES",
+    "339039-05": "SERVIÇOS TÉCNICOS PROFISSIONAIS",
+    "339039-12": "LOCAÇÃO DE MÁQUINAS E EQUIPAMENTOS",
+    "339039-14": "LOCAÇÃO DE BENS MÓVEIS E OUTRAS NATUREZAS E INTANGÍVEIS",
+    "339039-16": "MANUTENÇÃO E CONSERVAÇÃO DE BENS IMÓVEIS",
+    "339039-17": "MANUTENÇÃO E CONSERVAÇÃO DE MÁQUINAS E EQUIPAMENTOS",
+    "339039-19": "MANUTENÇÃO E CONSERVAÇÃO DE VEÍCULOS",
+    "339039-25": "TAXAS DE ADMINISTRAÇÃO",
+    "339039-43": "SERVIÇOS DE ENERGIA ELÉTRICA",
+    "339039-44": "SERVIÇOS DE ÁGUA E ESGOTO",
+    "339039-46": "SERVIÇOS DOMÉSTICOS",
+    "339039-47": "SERVIÇOS DE COMUNICAÇÃO EM GERAL",
+    "339039-50": "SERVIÇOS MÉDICOS-HOSPITALARES, ODONTOLÓGICOS E LABORATORIAIS",
+    "339039-58": "SERVIÇOS DE TELECOMUNICAÇÕES",
+    "339039-69": "SEGUROS EM GERAL",
+    "339039-74": "FRETES E TRANSPORTES DE ENCOMENDAS",
+    "339039-77": "VIGILÂNCIA OSTENSIVA",
+    "339039-78": "LIMPEZA E CONSERVAÇÃO",
+    "339039-79": "SERVIÇO DE APOIO ADMINISTRATIVO, TÉCNICO E OPERACIONAL",
+    "339039-83": "SERVIÇOS DE CÓPIAS E REPRODUÇÃO DE DOCUMENTOS",
+    "339039-99": "OUTROS SERVIÇOS DE TERCEIROS - PESSOA JURÍDICA",
+    "339037-01": "APOIO ADMINISTRATIVO, TÉCNICO E OPERACIONAL",
+    "339037-02": "LIMPEZA E CONSERVAÇÃO",
+    "339037-03": "VIGILÂNCIA OSTENSIVA",
+    "339037-04": "MANUTENÇÃO E CONSERVAÇÃO DE BENS IMÓVEIS",
+    "339037-05": "SERVIÇOS DE COPA E COZINHA",
+    "339040-01": "LOCAÇÃO DE EQUIPAMENTOS DE TIC",
+    "339040-06": "LOCAÇÃO DE SOFTWARES",
+    "339040-12": "MANUTENÇÃO E CONSERVAÇÃO DE EQUIPAMENTOS DE TIC",
+    "339040-13": "COMUNICAÇÃO DE DADOS E REDES EM GERAL",
+    "339030-01": "COMBUSTÍVEIS E LUBRIFICANTES AUTOMOTIVOS",
+    "339030-07": "GÊNEROS DE ALIMENTAÇÃO",
+    "339030-24": "MATERIAL PARA MANUTENÇÃO DE BENS IMÓVEIS",
+    "339030-39": "MATERIAL PARA MANUTENÇÃO DE VEÍCULOS",
   };
+
+  function empIndexSubelementoMap(mapObj) {
+    if (!mapObj || typeof mapObj !== "object") return;
+    const byNd = empModalState.subelementoByNd || {};
+    Object.entries(mapObj).forEach(([k, desc]) => {
+      const m = String(k || "").match(/^(\d{6})-(\d{2})$/);
+      const d = String(desc || "").trim();
+      if (!m || !d) return;
+      const nd = m[1];
+      const sub = m[2];
+      empModalState.subelementoCache[`${nd}-${sub}`] = d;
+      if (!byNd[nd]) byNd[nd] = {};
+      byNd[nd][sub] = d;
+    });
+    empModalState.subelementoByNd = byNd;
+  }
 
   function empLoadLocalSubelementoCache() {
     try {
@@ -7000,7 +7024,7 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === "object") {
-          Object.assign(empModalState.subelementoCache, parsed);
+          empIndexSubelementoMap(parsed.map || parsed);
         }
       }
     } catch {}
@@ -7008,8 +7032,271 @@
 
   function empSaveLocalSubelementoCache() {
     try {
-      localStorage.setItem(SUBELEMENTO_LOCAL_KEY, JSON.stringify(empModalState.subelementoCache || {}));
+      localStorage.setItem(SUBELEMENTO_LOCAL_KEY, JSON.stringify({
+        ts: Date.now(),
+        map: empModalState.subelementoCache || {},
+      }));
     } catch {}
+  }
+
+  async function empRefreshSubelementosFromSupabase(silent = true) {
+    if (!sb()) return;
+    try {
+      const allRows = [];
+      for (let from = 0; from < 4000; from += 1000) {
+        const r = await sb()
+          .from("siloms_subelementos")
+          .select("nd,codigo,descricao")
+          .order("nd", { ascending: true })
+          .order("codigo", { ascending: true })
+          .range(from, from + 999);
+        if (r.error || !Array.isArray(r.data)) break;
+        allRows.push(...r.data);
+        if (r.data.length < 1000) break;
+      }
+      if (allRows.length > 0) {
+        const nextMap = {};
+        allRows.forEach((row) => {
+          const nd = String(row.nd || "").replace(/\D+/g, "");
+          const cod = String(row.codigo || "").replace(/\D+/g, "").padStart(2, "0");
+          const desc = String(row.descricao || "").trim();
+          if (nd.length === 6 && cod.length === 2 && desc) {
+            nextMap[`${nd}-${cod}`] = desc;
+          }
+        });
+        empIndexSubelementoMap(nextMap);
+        empModalState.subelementoCatalogLoaded = true;
+        empSaveLocalSubelementoCache();
+        if (!silent || empModalState.open) {
+          empUpdateSubelementoDatalistDom();
+          empUpdateSubelementoBoxDom();
+        }
+      }
+    } catch (err) {
+      if (!silent) console.warn("siloms_subelementos load:", err);
+    }
+  }
+
+  function empRenderSubelementoDatalistOptions(nd) {
+    const ndClean = String(nd || "").replace(/\D+/g, "");
+    if (ndClean.length !== 6) return "";
+    const merged = {};
+    Object.entries(SUBELEMENTO_FALLBACK_DESC).forEach(([k, v]) => {
+      if (k.startsWith(`${ndClean}-`)) merged[k.slice(7)] = v;
+    });
+    const fromCat = empModalState.subelementoByNd?.[ndClean] || {};
+    Object.assign(merged, fromCat);
+    return Object.keys(merged)
+      .filter((code) => code !== "00")
+      .sort()
+      .map((code) => `<option value="${esc(code)}">${esc(code)} · ${esc(merged[code])}</option>`)
+      .join("");
+  }
+
+  function empUpdateSubelementoDatalistDom() {
+    const dl = document.getElementById("emp-sub-datalist");
+    if (!dl) return;
+    dl.innerHTML = empRenderSubelementoDatalistOptions(empModalState.natureza);
+  }
+
+  function empCleanObjetoDescricao(c) {
+    if (!c) return "";
+    let txt = String(c.objeto || c.raw?.Objeto || c.raw?.["Descrição"] || "").trim();
+    if (!txt) return "";
+    txt = txt
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/\s{2,}/g, " ")
+      .replace(/\s+([,.;:)])/g, "$1")
+      .replace(/\(\s+/g, "(")
+      .replace(/\s+-\s+/g, " - ")
+      .trim();
+    return txt;
+  }
+
+  const FISCAL_POSTO_RE = /^(TB|MB|BR|CEL|TC|TEN\s*CEL|MAJ|CAP|1[º°]?T|2[º°]?T|1[º°]?\s*TEN|2[º°]?\s*TEN|TEN|ASP|SO|1S|2S|3S|1[º°]?\s*SGT|2[º°]?\s*SGT|3[º°]?\s*SGT|SGT|CB|SD|CV|SC)\b/i;
+  const FISCAL_QUADRO_STOP = new Set([
+    "QOFOT", "QOCON", "QSCON", "QOAV", "QOINT", "QOENG", "QOMED", "QODENT", "QOFARM",
+    "QOE", "QOA", "QSS", "QESA", "QTA", "ADM", "ENF", "DENT", "BLG", "SED", "STB", "PSC",
+    "BMA", "TET", "TEE", "TIN", "SAD", "TAD", "TEF", "SEF", "SEL", "INF", "SEM", "TEM",
+    "SJU", "MED", "FIS", "NUT", "FON", "EST", "ANV", "CCO", "SVA", "BCO", "BET", "BMB",
+    "BEI", "BFT", "BMT", "SDE", "SGS", "SLB", "SMU", "SIN", "SARAM", "FISCAL", "TITULAR",
+    "SUBSTITUTO", "GESTOR", "PRESIDENTE",
+  ]);
+
+  function empNormalizePostoGrad(rawPosto) {
+    const p = String(rawPosto || "").trim().toUpperCase().replace(/[º°]/g, "").replace(/\s+/g, " ");
+    if (!p) return "";
+    if (p === "1 TEN" || p === "1TEN" || p === "1T") return "1T";
+    if (p === "2 TEN" || p === "2TEN" || p === "2T") return "2T";
+    if (p === "TEN CEL" || p === "TC") return "TC";
+    if (p === "1 SGT" || p === "1SGT" || p === "1S") return "1S";
+    if (p === "2 SGT" || p === "2SGT" || p === "2S") return "2S";
+    if (p === "3 SGT" || p === "3SGT" || p === "3S") return "3S";
+    return p;
+  }
+
+  function empFormatFiscalName(rawName) {
+    let s = String(rawName || "").trim();
+    if (!s) return "";
+    s = s
+      .replace(/\bSARAM\s*[:#-]?\s*\d+\b/gi, "")
+      .replace(/[-–—]\s*(Fiscal|Titular|Substituto|Gestor|Presidente).*$/i, "")
+      .replace(/\b\d{5,}\b/g, "")
+      .replace(/[-–—/]+/g, " ")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    if (!s) return "";
+    const mPosto = s.match(FISCAL_POSTO_RE);
+    let posto = "";
+    let rest = s;
+    if (mPosto) {
+      posto = empNormalizePostoGrad(mPosto[1]);
+      rest = s.slice(mPosto[0].length).trim();
+    }
+    const tokens = rest.split(/\s+/).filter(Boolean);
+    const cleanedTokens = [];
+    let strippingQuadros = Boolean(posto);
+    for (const tok of tokens) {
+      const up = tok.toUpperCase().replace(/[^A-ZÀ-Ý]/g, "");
+      if (strippingQuadros && FISCAL_QUADRO_STOP.has(up)) continue;
+      strippingQuadros = false;
+      cleanedTokens.push(tok.toUpperCase());
+    }
+    let guerra = cleanedTokens.join(" ").trim();
+    // Se vier nome completo (> 3 palavras), compacta para Nome + Último Sobrenome (ex.: DE OLIVEIRA)
+    if (cleanedTokens.length >= 4) {
+      const last = cleanedTokens[cleanedTokens.length - 1];
+      const prev = cleanedTokens[cleanedTokens.length - 2];
+      const preps = new Set(["DE", "DA", "DO", "DAS", "DOS", "E"]);
+      guerra = preps.has(prev) ? `${prev} ${last}` : `${cleanedTokens[0]} ${last}`;
+    }
+    return [posto, guerra].filter(Boolean).join(" ").trim();
+  }
+
+  function empResolveFiscalInteligente(c, comissoes = []) {
+    if (!c) return "";
+    const meta = c.meta_gestao || {};
+    // 1) Fiscal titular direto da gestão (já no padrão Posto + Nome de Guerra)
+    const directTit = empFormatFiscalName(meta.fiscal_titular || "");
+    if (directTit) return directTit;
+
+    // 2) Membros consolidados da comissão (Gestor Titular / Presidente -> Substituto)
+    const membros = Array.isArray(meta.comissao_membros) ? meta.comissao_membros : [];
+    const pickMembro = (re) => membros.find((m) => re.test(String(m?.papel || "")));
+    const mTit = pickMembro(/gestor\s*titular|presidente(?!\s*subst)/i);
+    if (mTit) {
+      const fmt = empFormatFiscalName(mTit.guerra || mTit.nome || "");
+      if (fmt) return fmt;
+    }
+
+    // 3) Fiscal substituto se não houver titular
+    const directSub = empFormatFiscalName(meta.fiscal_substituto || "");
+    if (directSub) return directSub;
+    const mSub = pickMembro(/substituto/i);
+    if (mSub) {
+      const fmt = empFormatFiscalName(mSub.guerra || mSub.nome || "");
+      if (fmt) return fmt;
+    }
+
+    // 4) Comissão SILOMS (integrantes ativos ou tabela siloms_contrato_comissoes)
+    const ativos = [
+      ...(Array.isArray(meta.comissao_siloms?.integrantes_ativos) ? meta.comissao_siloms.integrantes_ativos : []),
+      ...(Array.isArray(comissoes) ? comissoes.filter((x) => x && x.ativo !== false) : []),
+    ];
+    const pickAtivo = (re) => ativos.find((a) => re.test(String(a?.tipo_funcao || "")));
+    const aTit = pickAtivo(/^presidente$|^gestor/i) || pickAtivo(/presidente\s*substituto/i) || ativos[0];
+    if (aTit?.nome) {
+      return empFormatFiscalName(aTit.nome);
+    }
+    return "";
+  }
+
+  function empExtractRamalFromText(text) {
+    const s = String(text || "");
+    if (!s) return "";
+    // 1) Padrão explícito RAMAL 3529 / RAMAL:3321 / Ramal - 3504
+    const mRamal = s.match(/\bRAMAL\s*[:#\-–.]*\s*(\d{3,5})\b/i);
+    if (mRamal) return mRamal[1];
+    // 2) Padrão CONTATO / TEL / FONE: (55)3220-3443 -> 3443
+    const mTel = s.match(/\b(?:CONTATO|TEL(?:EFONE)?|FONE)\s*[:\-–.]*\s*(?:\(\d{2}\)\s*)?(?:3220[-\s]?)?(\d{4})\b/i);
+    if (mTel) return mTel[1];
+    // 3) Padrão "<POSTO> <NOME> 3517" (evitando anos 19xx/20xx)
+    const mPostoNum = s.match(/\b(?:CEL|TC|MAJ|CAP|1T|2T|TEN|ASP|SO|1S|2S|3S|SGT|CB|SD)\s+[A-ZÀ-Ý]{2,}(?:\s+[A-ZÀ-Ý]{2,})?\s+(\d{4})\b/i);
+    if (mPostoNum && !/^(?:19|20)\d{2}$/.test(mPostoNum[1])) return mPostoNum[1];
+    return "";
+  }
+
+  function empExtractCodigoPtaFromText(text) {
+    const s = String(text || "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
+    if (!s) return "";
+
+    // 1) Código anual PTA: 2 dígitos do ano (20-39) + 2 a 5 letras + 2 a 5 dígitos (ex.: 25LOG029, 26SAU079, 27EIE055)
+    // Exclui códigos de documento/NE do SILOMS (26NE..., 26NC..., 26SA9..., 26OB..., 26NL...)
+    const annualRe = /\b((?:2\d|3\d)[A-Z]{2,5}\d{2,5})\b/gi;
+    let m;
+    while ((m = annualRe.exec(s)) !== null) {
+      const tok = m[1].toUpperCase();
+      if (/^\d{2}(?:NE|NC|OB|NL|NS|PF|SA9)\d+$/i.test(tok)) continue;
+      return tok;
+    }
+
+    // 2) EXTRA PTA e variações (EXTRA PTA, EXTRA-PTA, EXTRAPTA, EXTRA CODIGO PTA, EXTRA PLANO DE AÇÃO), preservando complemento útil
+    const extraRe = /\b(EXTRA[\s\-]*PTA|EXTRA\s+(?:C[ÓO]DIGO\s+)?PTA|EXTRA\s+PLANO\s+DE\s+A[ÇC][ÃA]O)(?:\s*[-–:]\s*([^.,;\-–]+)|\s+\(([^)]+)\))?/i;
+    const me = s.match(extraRe);
+    if (me) {
+      const base = "EXTRA PTA";
+      const compDash = String(me[2] || "").trim();
+      const compPar = String(me[3] || "").trim();
+      const comp = compDash || compPar;
+      const isNoise = /^(?:N[ÃA]O\s+POSSUI\s+C[ÓO]DIGO|SOLICITANTE|RESPONS[ÁA]VEL|RAMAL|FISCAL|TIPO\s+DE|EMPENHO|APL\b|CONTATO|OF[ÍI]CIO)/i.test(comp);
+      if (comp && !isNoise) {
+        return compPar ? `${base} (${comp.toUpperCase()})` : `${base} ${comp.toUpperCase()}`;
+      }
+      return base;
+    }
+
+    return "";
+  }
+
+  function empBuildObservacaoOficial({ contrato, linkedRecords = [], comissoes = [] }) {
+    const fiscal = empResolveFiscalInteligente(contrato, comissoes);
+    let ramal = "";
+    let pta = "";
+
+    // Busca no histórico da última solicitação / reforço / empenho do mesmo contrato (mais recente primeiro)
+    for (const rec of (linkedRecords || [])) {
+      const obsTxt = empExtractObs(rec);
+      if (!obsTxt) continue;
+      if (!ramal) ramal = empExtractRamalFromText(obsTxt);
+      if (!pta) pta = empExtractCodigoPtaFromText(obsTxt);
+      if (ramal && pta) break;
+    }
+
+    // Fallback de ramal nos meios de contato da comissão do contrato
+    if (!ramal) {
+      const contatos = [
+        ...(Array.isArray(contrato?.meta_gestao?.comissao_siloms?.integrantes_ativos) ? contrato.meta_gestao.comissao_siloms.integrantes_ativos : []),
+        ...(Array.isArray(comissoes) ? comissoes : []),
+      ];
+      for (const m of contatos) {
+        const mc = String(m?.meio_contato || "").trim();
+        if (!mc) continue;
+        const r = empExtractRamalFromText(`RAMAL ${mc}`) || (mc.match(/\b3\d{3}\b/)?.[0] || "");
+        if (r) { ramal = r; break; }
+      }
+    }
+
+    const parts = ["APL BASM"];
+    if (fiscal) parts.push(`FISCAL ${fiscal}`);
+    if (ramal) parts.push(`RAMAL ${ramal}`);
+    if (pta) parts.push(pta);
+
+    return {
+      text: parts.join(" "),
+      fiscal,
+      ramal,
+      pta,
+    };
   }
 
   function empNormContractCode(code) {
@@ -7138,6 +7425,7 @@
     if (_subLookupDebounce) clearTimeout(_subLookupDebounce);
     const ndClean = String(empModalState.natureza || "").replace(/\D+/g, "");
     const subClean = String(empModalState.subelemento || "").replace(/\D+/g, "").padStart(2, "0");
+    empUpdateSubelementoDatalistDom();
     if (ndClean.length !== 6 || subClean.length !== 2) {
       empModalState.subelementoLookupBusy = false;
       empModalState.subelementoLookupErr = "";
@@ -7145,17 +7433,39 @@
       return;
     }
     const key = `${ndClean}-${subClean}`;
+    // Resposta instantânea (< 5 ms) via catálogo em memória + localStorage
     empUpdateSubelementoBoxDom();
-    if (!forceLive && empModalState.subelementoCache[key]) return;
+    if (!forceLive && empModalState.subelementoCache[key]) {
+      empModalState.subelementoLookupBusy = false;
+      empModalState.subelementoLookupErr = "";
+      return;
+    }
     if (!cs.authorized || !sb()) return;
     if (empModalState.subelementoLookupBusy && empModalState.subelementoLookupKey === key) return;
 
+    // Fallback assíncrono em background apenas para códigos inéditos (ou revalidação manual)
     _subLookupDebounce = setTimeout(async () => {
       empModalState.subelementoLookupBusy = true;
       empModalState.subelementoLookupKey = key;
       empModalState.subelementoLookupErr = "";
       empUpdateSubelementoBoxDom();
       try {
+        // Primeiro tenta buscar diretamente na tabela siloms_subelementos antes de acionar o agente
+        if (!forceLive) {
+          const dbRes = await sb()
+            .from("siloms_subelementos")
+            .select("nd,codigo,descricao")
+            .eq("nd", ndClean)
+            .eq("codigo", subClean)
+            .limit(1);
+          if (!dbRes.error && dbRes.data?.[0]?.descricao) {
+            empIndexSubelementoMap({ [key]: dbRes.data[0].descricao });
+            empSaveLocalSubelementoCache();
+            empModalState.subelementoLookupBusy = false;
+            empUpdateSubelementoBoxDom();
+            return;
+          }
+        }
         const job = await enqueueJob("siloms", "lookup_subelemento", "read_only", {
           natureza: ndClean,
           subelemento: subClean,
@@ -7171,7 +7481,7 @@
         empModalState.subelementoLookupBusy = false;
         empUpdateSubelementoBoxDom();
       }
-    }, forceLive ? 50 : 350);
+    }, forceLive ? 50 : 400);
   }
 
   function empRenderSubelementoFeedbackHtml() {
@@ -7266,21 +7576,33 @@
     const numNorm = empNormContractCode(c.numero_contrato);
     const numRaw = String(c.numero_contrato || "").trim().toUpperCase();
     const pagDigits = empNormDigits(c.pag);
+    const viewRows = empModalState.contractViewCache?.[c.numero_contrato] || [];
     const sourceList = (empModalState.empenhos && empModalState.empenhos.length)
       ? empModalState.empenhos
       : (window.SCONT_SILOMS_HUB?.getEmpenhos?.() || []);
     const embedded = Array.isArray(c.empenhos) ? c.empenhos : [];
-    const combined = embedded.length ? [...sourceList, ...embedded] : sourceList;
 
-    const matches = combined.filter((e) => {
-      if (!e) return false;
-      const eCtt = String(e.contrato || e.numero_contrato || e.raw?.Contrato || e.raw?.["Nº Contrato"] || "").trim().toUpperCase();
-      if (numRaw && eCtt && (eCtt === numRaw || empNormContractCode(eCtt) === numNorm)) return true;
-      const ePag = empNormDigits(e.pag || e.raw?.PAG || e.raw?.NUP || "");
-      if (pagDigits.length >= 10 && ePag && ePag === pagDigits) return true;
-      return false;
-    });
-    return matches.sort((a, b) => {
+    // Mescla priorizando registros da view v_empenhos_credito_disponivel (sem truncamento e já com saldo de lotação)
+    const byKey = new Map();
+    const pushIfMatches = (e, fromView = false) => {
+      if (!e) return;
+      if (!fromView) {
+        const eCtt = String(e.contrato || e.numero_contrato || e.raw?.Contrato || e.raw?.["Nº Contrato"] || "").trim().toUpperCase();
+        const cttHit = Boolean(numRaw && eCtt && (eCtt === numRaw || empNormContractCode(eCtt) === numNorm));
+        const ePag = empNormDigits(e.pag || e.raw?.PAG || e.raw?.NUP || "");
+        const pagHit = Boolean(pagDigits.length >= 10 && ePag && ePag === pagDigits);
+        if (!cttHit && !pagHit) return;
+      }
+      const k = String(e.id_chave || `${e.tipo_registro || ""}|${e.ne || ""}|${e.identificador || ""}`);
+      if (!byKey.has(k) || fromView) {
+        byKey.set(k, e);
+      }
+    };
+    viewRows.forEach((r) => pushIfMatches(r, true));
+    sourceList.forEach((r) => pushIfMatches(r, false));
+    embedded.forEach((r) => pushIfMatches(r, false));
+
+    return Array.from(byKey.values()).sort((a, b) => {
       const da = empParseDateSort(a.data_emissao || a.raw?.Data || a.raw?.["Dt Solicitação"] || a.updated_at);
       const db = empParseDateSort(b.data_emissao || b.raw?.Data || b.raw?.["Dt Solicitação"] || b.updated_at);
       return db - da;
@@ -7292,79 +7614,186 @@
       ? empModalState.creditos
       : (window.SCONT_SILOMS_HUB?.getLotacao?.() || []);
     const codeUp = String(creditoCode || "").trim().toUpperCase();
-    if (codeUp) {
-      const exact = list.find((il) => String(il.indicador || "").trim().toUpperCase() === codeUp);
-      if (exact) return { credit: exact, matchType: "exact" };
-    }
     const ndDig = String(nd || "").replace(/\D+/g, "");
     const ugUp = String(ug || "").trim().toUpperCase();
-    if (ndDig.length >= 6) {
-      const compat = list
+
+    let exact = null;
+    if (codeUp) {
+      exact = list.find((il) => String(il.indicador || "").trim().toUpperCase() === codeUp) || null;
+    }
+
+    const effNd = ndDig.length >= 6
+      ? ndDig.slice(0, 6)
+      : String(exact?.natureza || "").replace(/\D+/g, "").slice(0, 6);
+
+    let compat = null;
+    if (effNd.length === 6) {
+      const candidates = list
         .filter((il) => {
           const ilNd = String(il.natureza || "").replace(/\D+/g, "");
           const saldo = Number(il.saldo || 0);
           if (saldo <= 0) return false;
-          if (!ilNd.startsWith(ndDig.slice(0, 6))) return false;
-          if (ugUp && il.ug && String(il.ug).trim().toUpperCase() !== ugUp) return false;
+          if (!ilNd.startsWith(effNd)) return false;
+          const ilUg = String(il.ug_exec || il.ug || "").trim().toUpperCase();
+          if (ugUp && ilUg && ilUg !== ugUp) return false;
           return true;
         })
         .sort((a, b) => Number(b.saldo || 0) - Number(a.saldo || 0));
-      if (compat.length) return { credit: compat[0], matchType: "compatible" };
+      compat = candidates[0] || null;
     }
-    return { credit: null, matchType: "none" };
+
+    if (exact) {
+      return { credit: exact, matchType: "exact", altCredit: Number(exact.saldo || 0) <= 0 ? compat : null };
+    }
+    if (compat) {
+      return { credit: compat, matchType: "compatible", altCredit: null };
+    }
+    return { credit: null, matchType: "none", altCredit: null };
   }
 
   function empGetLinkedNEs(c) {
     const linked = empGetLinkedRecords(c);
-    const seen = new Set();
-    const out = [];
+    // Mapa de enriquecimento (solicitações / anulação-reforço trazem ND, subelemento, Original e Obs)
+    const metaByNe = new Map();
+    const metaByOrig = new Map();
     linked.forEach((e) => {
-      const ne = String(e.ne || e.nota_empenho || e.raw?.Empenho || e.raw?.["Nota de Empenho"] || "").trim();
-      const ident = String(e.identificador || e.raw?.Original || e.raw?.Identificador || e.raw?.["Id."] || "").trim();
+      const neU = String(e.ne || e.nota_empenho || e.raw?.Empenho || "").trim().toUpperCase();
+      const origU = String(e.raw?.Original || "").trim().toUpperCase();
+      const { nd, sub } = empExtractNdAndSub({ ...e, nd: e.nd_efetiva || e.nd, subelemento: e.subelemento_efetivo || e.subelemento });
+      const ilU = String(e.indicador_lotacao || e.raw?.["Indicador Lotação"] || e.raw?.["I/Lotação"] || "").trim().toUpperCase();
+      const obs = empExtractObs(e);
+      const mergeMeta = (map, k) => {
+        if (!k) return;
+        const prev = map.get(k) || {};
+        map.set(k, {
+          nd: prev.nd || nd,
+          sub: prev.sub || sub,
+          il: prev.il || ilU,
+          obs: prev.obs || obs,
+          ident: prev.ident || (e.tipo_registro === "empenho" ? String(e.identificador || "").trim() : origU),
+        });
+      };
+      mergeMeta(metaByNe, neU);
+      mergeMeta(metaByOrig, origU);
+    });
+
+    const byNe = new Map();
+    linked.forEach((e) => {
+      const ne = String(e.ne || e.nota_empenho || e.raw?.Empenho || e.raw?.["Nota de Empenho"] || "").trim().toUpperCase();
+      let ident = String(e.identificador || e.raw?.Identificador || e.raw?.["Id."] || "").trim().toUpperCase();
+      if (e.tipo_registro === "anulacao_reforco" && e.raw?.Original) {
+        ident = String(e.raw.Original).trim().toUpperCase();
+      }
       if (!ne && !ident) return;
       const isNeRow = e.tipo_registro === "empenho" || /^20\d{2}NE/i.test(ne) || /^\d{2}E\d+/i.test(ident);
       if (!isNeRow) return;
-      const key = `${ne.toUpperCase()}|${ident.toUpperCase()}`;
-      if (seen.has(key)) return;
-      seen.add(key);
 
-      const { nd, sub } = empExtractNdAndSub(e);
-      const rawCred = String(e.indicador_lotacao || e.raw?.["Indicador Lotação"] || e.raw?.["I/Lotação"] || e.raw?.Lotacao || "").trim().toUpperCase();
-      const ug = String(e.raw?.["UG Exec"] || c?.ug_exec || "BASM").trim().toUpperCase();
-      const { credit: matchedCred, matchType } = empFindCompatibleCredit(rawCred, nd, ug);
+      const dedupKey = ne || ident;
+      const existing = byNe.get(dedupKey);
+      // Prefere a linha tipo_registro === "empenho" (tem valor_atual e valor_a_liquidar reais)
+      if (existing && existing._isPrimary && e.tipo_registro !== "empenho") return;
+
+      const donor = metaByNe.get(ne) || metaByOrig.get(ident) || {};
+      const extracted = empExtractNdAndSub({
+        ...e,
+        nd: e.nd_efetiva || e.nd || donor.nd,
+        subelemento: e.subelemento_efetivo || e.subelemento || donor.sub,
+      });
+      const nd = extracted.nd || donor.nd || "";
+      const sub = extracted.sub || donor.sub || "";
+      const rawCred = String(e.indicador_lotacao || e.lotacao_indicador || e.raw?.["Indicador Lotação"] || e.raw?.["I/Lotação"] || donor.il || "").trim().toUpperCase();
+      const ug = String(e.lotacao_ug_exec || e.raw?.["UG Exec"] || c?.ug_exec || "BASM").trim().toUpperCase();
+      const { credit: matchedCred, matchType, altCredit } = empFindCompatibleCredit(rawCred, nd, ug);
+
+      const hasViewLot = e.lotacao_indicador !== undefined && e.lotacao_indicador !== null && String(e.lotacao_indicador).trim() !== "";
       const credCode = rawCred || String(matchedCred?.indicador || "").trim().toUpperCase();
-      const saldoReforco = Number(matchedCred?.saldo || 0);
+      const saldoReforco = hasViewLot
+        ? Number(e.lotacao_saldo || 0)
+        : Number(matchedCred?.saldo || 0);
+      const pi = String(e.lotacao_plano_interno || matchedCred?.plano_interno || "").trim();
+      const ptres = String(e.lotacao_ptres || matchedCred?.ptres || "").trim();
+      const fonte = String(e.lotacao_fonte || matchedCred?.fonte || "").trim();
 
-      out.push({
+      byNe.set(dedupKey, {
+        _isPrimary: e.tipo_registro === "empenho",
         ne,
-        identificador: ident,
+        identificador: ident || donor.ident || "",
         credito: credCode,
         creditoObj: matchedCred,
-        creditoMatchType: matchType,
+        creditoMatchType: hasViewLot ? "exact" : matchType,
+        altCredito: altCredit ? String(altCredit.indicador || "").trim().toUpperCase() : "",
+        altCreditoSaldo: Number(altCredit?.saldo || 0),
         saldoReforco,
         elegivelReforco: saldoReforco > 0,
-        nd,
+        nd: nd || String(e.lotacao_natureza || matchedCred?.natureza || "").replace(/\D+/g, ""),
         subelemento: sub,
+        pi,
+        ptres,
+        fonte,
         valorAtual: Number(e.valor_atual ?? e.valor_original ?? 0),
         saldoLiquidar: Number(e.valor_a_liquidar ?? 0),
         data: String(e.data_emissao || e.raw?.Data || "").trim(),
         situacao: String(e.situacao || e.status || "").trim(),
-        obs: empExtractObs(e),
+        obs: empExtractObs(e) || donor.obs || "",
       });
     });
 
-    // Ordena: empenhos elegíveis para reforço (crédito disponível com saldo > 0) primeiro, depois maior saldo a liquidar
+    const out = Array.from(byNe.values());
+    // Ordena: empenhos ativos elegíveis para reforço primeiro, depois elegíveis, depois maior saldo a liquidar, depois maior valor atual
     out.sort((a, b) => {
+      const aActiveElig = a.elegivelReforco && a.valorAtual > 0 ? 1 : 0;
+      const bActiveElig = b.elegivelReforco && b.valorAtual > 0 ? 1 : 0;
+      if (bActiveElig !== aActiveElig) return bActiveElig - aActiveElig;
       if (a.elegivelReforco !== b.elegivelReforco) return a.elegivelReforco ? -1 : 1;
       if (b.saldoReforco !== a.saldoReforco) return b.saldoReforco - a.saldoReforco;
-      return b.saldoLiquidar - a.saldoLiquidar;
+      if (b.saldoLiquidar !== a.saldoLiquidar) return b.saldoLiquidar - a.saldoLiquidar;
+      if (b.valorAtual !== a.valorAtual) return b.valorAtual - a.valorAtual;
+      return empParseDateSort(b.data) - empParseDateSort(a.data);
     });
     return out;
+  }
+
+  async function empLoadContractViewRecords(c, force = false) {
+    if (!c || !sb()) return;
+    const key = String(c.numero_contrato || "").trim();
+    if (!key) return;
+    if (!force && Array.isArray(empModalState.contractViewCache[key])) return;
+    empModalState.contractViewLoading = true;
+    try {
+      const pagDig = empNormDigits(c.pag);
+      const clauses = [`numero_contrato.eq."${key.replace(/"/g, '\\"')}"`];
+      if (pagDig.length >= 10) clauses.push(`pag_digits.eq.${pagDig}`);
+      const res = await sb()
+        .from("v_empenhos_credito_disponivel")
+        .select("*")
+        .or(clauses.join(","))
+        .order("updated_at", { ascending: false })
+        .limit(200);
+      if (!res.error && Array.isArray(res.data)) {
+        empModalState.contractViewCache[key] = res.data;
+        if (empModalState.open && empModalState.selectedContratoNum === key) {
+          const prevVal = empModalState.valor;
+          const prevQtd = empModalState.quantidadeAjuste;
+          empApplySmartPrefill(c);
+          empModalState.valor = prevVal;
+          empModalState.quantidadeAjuste = prevQtd;
+          renderEmpenhoModal();
+        }
+      }
+    } catch (err) {
+      console.warn("v_empenhos_credito_disponivel load:", err);
+    } finally {
+      empModalState.contractViewLoading = false;
+    }
   }
 
   async function empEnsureData(force = false) {
     if (empModalState.loadingData) return;
     empLoadLocalSubelementoCache();
+    // Refresh silencioso do catálogo de subelementos em segundo plano (sem travar UI)
+    if (!empModalState.subelementoCatalogLoaded || force) {
+      empRefreshSubelementosFromSupabase(true);
+    }
     const hubCtts = window.SCONT_SILOMS_HUB?.getContratos?.() || [];
     const hubEmps = window.SCONT_SILOMS_HUB?.getEmpenhos?.() || [];
     const hubLots = window.SCONT_SILOMS_HUB?.getLotacao?.() || [];
@@ -7373,36 +7802,26 @@
       empModalState.empenhos = hubEmps;
       empModalState.creditos = hubLots;
       empModalState.dataLoaded = true;
-      // Carrega cache compartilhado de subelementos em segundo plano
-      if (sb()) {
-        sb().from("settings").select("value").eq("key", "siloms_subelementos_cache").limit(1).then((r) => {
-          if (!r.error && r.data?.[0]?.value && typeof r.data[0].value === "object") {
-            Object.assign(empModalState.subelementoCache, r.data[0].value);
-            empSaveLocalSubelementoCache();
-            empUpdateSubelementoBoxDom();
-          }
-        }).catch(() => {});
-      }
       return;
     }
     if (!sb()) return;
     empModalState.loadingData = true;
     try {
-      const [cRes, eRes, lRes, sRes] = await Promise.all([
+      const [cRes, eRes1, eRes2, lRes] = await Promise.all([
         sb().from("siloms_contratos").select("*").order("numero_contrato", { ascending: true }).limit(500),
-        sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).limit(1000),
+        sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).range(0, 999),
+        sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).range(1000, 1999),
         sb().from("siloms_lotacao").select("*").order("saldo", { ascending: false }).limit(500),
-        sb().from("settings").select("value").eq("key", "siloms_subelementos_cache").limit(1),
       ]);
       if (!cRes.error && Array.isArray(cRes.data)) {
         empModalState.contratos = cRes.data.filter((c) => String(c?.raw?.origem || "").toLowerCase() !== "planilha_scont");
       }
-      if (!eRes.error && Array.isArray(eRes.data)) empModalState.empenhos = eRes.data;
+      const empsAll = [
+        ...(!eRes1.error && Array.isArray(eRes1.data) ? eRes1.data : []),
+        ...(!eRes2.error && Array.isArray(eRes2.data) ? eRes2.data : []),
+      ];
+      if (empsAll.length) empModalState.empenhos = empsAll;
       if (!lRes.error && Array.isArray(lRes.data)) empModalState.creditos = lRes.data;
-      if (!sRes.error && sRes.data?.[0]?.value && typeof sRes.data[0].value === "object") {
-        Object.assign(empModalState.subelementoCache, sRes.data[0].value);
-        empSaveLocalSubelementoCache();
-      }
       empModalState.dataLoaded = true;
     } catch (err) {
       console.warn("SCONT_NEW_EMPENHO load:", err);
@@ -7415,6 +7834,7 @@
     empModalState.valor = "";
     empModalState.quantidadeAjuste = "";
     empModalState.prefillSource = null;
+    empModalState.obsAutoMeta = null;
     empModalState.manualNeOpen = false;
     empModalState.subelementoLookupErr = "";
     if (!c) return;
@@ -7425,63 +7845,63 @@
     const lastEmp = linked.find((e) => e.tipo_registro === "empenho");
     const primary = empModalState.tipo === "empenho"
       ? (lastSol || lastAr || lastEmp)
-      : (lastAr || lastEmp || lastSol);
+      : (lastEmp || lastAr || lastSol);
 
     const tipoCtt = normSearchText(`${c.meta_gestao?.tipo_contrato || ""} ${c.objeto || ""} ${empGetContratoEmpresa(c)}`);
     empModalState.projeto = /(gsau|saude|medic|hospital|clinic|laborator|credenciamento)/.test(tipoCtt) ? "SA" : "TU";
-    empModalState.ugRequisitante = String(primary?.raw?.["UG Exec"] || c.ug_exec || "BASM").trim().toUpperCase() || "BASM";
+    empModalState.ugRequisitante = String(primary?.lotacao_ug_exec || primary?.raw?.["UG Exec"] || c.ug_exec || "BASM").trim().toUpperCase() || "BASM";
 
-    // Busca em cascata por todos os registros do contrato para nunca deixar Subelemento ou Observação vazios
+    // Busca em cascata por todos os registros do contrato para ND, Subelemento e Crédito Disponível
     let bestNd = "";
     let bestSub = "";
     let bestCred = "";
-    let bestDesc = "";
-    let bestObs = "";
 
     const scanOrder = [primary, lastSol, lastAr, lastEmp, ...linked].filter(Boolean);
     for (const rec of scanOrder) {
-      const { nd, sub } = empExtractNdAndSub(rec);
+      const { nd, sub } = empExtractNdAndSub({
+        ...rec,
+        nd: rec.nd_efetiva || rec.nd || rec.lotacao_natureza,
+        subelemento: rec.subelemento_efetivo || rec.subelemento,
+      });
       if (!bestNd && nd) bestNd = nd;
-      if (!bestSub && sub) bestSub = sub;
+      if (!bestSub && sub && sub !== "00") bestSub = sub;
       if (!bestCred) {
-        const cr = String(rec.indicador_lotacao || rec.raw?.["I/Lotação"] || rec.raw?.["Indicador Lotação"] || "").trim().toUpperCase();
+        const cr = String(rec.indicador_lotacao || rec.lotacao_indicador || rec.raw?.["I/Lotação"] || rec.raw?.["Indicador Lotação"] || "").trim().toUpperCase();
         if (cr) bestCred = cr;
-      }
-      if (!bestDesc) {
-        const dsc = empExtractDesc(rec);
-        if (dsc) bestDesc = dsc;
-      }
-      if (!bestObs) {
-        const ob = empExtractObs(rec);
-        if (ob) bestObs = ob;
       }
     }
 
     empModalState.natureza = bestNd || "339039";
     empModalState.subelemento = bestSub || "";
 
-    // Cruza Crédito Disponível compatível com saldo > 0
-    const { credit: compatCred } = empFindCompatibleCredit(bestCred, empModalState.natureza, empModalState.ugRequisitante);
-    empModalState.creditoDisponivel = bestCred || String(compatCred?.indicador || "").trim().toUpperCase();
-
-    const objetoCtt = String(c.objeto || "").trim();
-    empModalState.descricao = bestDesc || objetoCtt;
-
-    const refBaseObs = `Ref. Contrato nº ${c.numero_contrato}${c.pag ? ` (PAG ${c.pag})` : ""} - ${empGetContratoEmpresa(c)}.`;
-    if (empModalState.tipo === "reforco") {
-      empModalState.observacao = bestObs || `Solicitação de reforço de empenho referente ao Contrato nº ${c.numero_contrato}${c.pag ? ` (PAG ${c.pag})` : ""}.`;
-    } else if (empModalState.tipo === "anulacao") {
-      empModalState.observacao = bestObs || `Solicitação de anulação de saldo de empenho referente ao Contrato nº ${c.numero_contrato}${c.pag ? ` (PAG ${c.pag})` : ""}.`;
+    // Cruza Crédito Disponível real (priorizando IL com saldo > 0 para Empenho novo)
+    const { credit: matchedCred, altCredit } = empFindCompatibleCredit(bestCred, empModalState.natureza, empModalState.ugRequisitante);
+    if (empModalState.tipo === "empenho" && matchedCred && Number(matchedCred.saldo || 0) <= 0 && altCredit) {
+      empModalState.creditoDisponivel = String(altCredit.indicador || "").trim().toUpperCase();
     } else {
-      empModalState.observacao = bestObs || refBaseObs;
+      empModalState.creditoDisponivel = String(matchedCred?.indicador || bestCred || "").trim().toUpperCase();
     }
 
+    // REGRA OFICIAL 1: Descrição (Solicitação de Empenho) = objeto da contratação do contrato selecionado (limpo e legível)
+    const objetoLimpo = empCleanObjetoDescricao(c);
+    empModalState.descricao = objetoLimpo || empExtractDesc(primary) || "";
+
+    // REGRA OFICIAL 2: Observação (Empenho, Reforço e Anulação) = APL BASM FISCAL <FISCAL> RAMAL <RAMAL> <PTA>
+    const comissoes = window.SCONT_SILOMS_HUB?.getComissoes?.(c.numero_contrato) || [];
+    const obsAuto = empBuildObservacaoOficial({
+      contrato: c,
+      linkedRecords: scanOrder,
+      comissoes,
+    });
+    empModalState.observacao = obsAuto.text;
+    empModalState.obsAutoMeta = obsAuto;
+
     if (primary) {
-      const refNum = String(primary.identificador || primary.ne || primary.raw?.Solicitação || "").trim();
+      const refNum = String(primary.ne || primary.identificador || primary.raw?.Solicitação || "").trim();
       const refData = String(primary.data_emissao || primary.raw?.["Dt Solicitação"] || primary.raw?.Data || "").trim();
       const refTipo = primary.tipo_registro === "solicitacao"
         ? "última solicitação"
-        : (primary.tipo_registro === "anulacao_reforco" ? "última solicitação de ajuste" : "último empenho");
+        : (primary.tipo_registro === "anulacao_reforco" ? "último ajuste" : "último empenho");
       empModalState.prefillSource = {
         tipo: refTipo,
         numero: refNum || "registro anterior",
@@ -7496,7 +7916,7 @@
         : (nes.find((x) => x.saldoLiquidar > 0) || nes[0]);
       empModalState.empenhoOrigem = bestNe.ne;
       empModalState.identificadorOrigem = bestNe.identificador;
-      if (bestNe.credito && !empModalState.creditoDisponivel) {
+      if (empModalState.tipo !== "empenho" && bestNe.credito) {
         empModalState.creditoDisponivel = bestNe.credito;
       }
     } else {
@@ -7570,13 +7990,14 @@
     const prefillHtml = !c ? "" : (empModalState.prefillSource
       ? `<div class="emp-prefill-notice">
           <span class="emp-prefill-dot"></span>
-          <span>Campos preenchidos com base na ${esc(empModalState.prefillSource.tipo)}${empModalState.prefillSource.data ? ` de <strong>${esc(empModalState.prefillSource.data)}</strong>` : ""} (<strong>${esc(empModalState.prefillSource.numero)}</strong>). Informe apenas o novo valor.</span>
+          <span>Campos preenchidos com base ${empModalState.prefillSource.tipo.startsWith("última") ? "na" : "no"} ${esc(empModalState.prefillSource.tipo)}${empModalState.prefillSource.data ? ` de <strong>${esc(empModalState.prefillSource.data)}</strong>` : ""} (<strong>${esc(empModalState.prefillSource.numero)}</strong>). Informe apenas o novo valor.</span>
         </div>`
       : `<div class="emp-prefill-notice empty">
           <span class="emp-prefill-dot"></span>
           <span>Nenhuma solicitação anterior encontrada para este contrato no histórico. Confira os campos abaixo e informe o valor desejado.</span>
         </div>`);
 
+    const prepTipo = empModalState.tipo === "anulacao" ? "da" : "do";
     const valorSectionHtml = isEmpenho ? `
       <div class="emp-valor-box emp-col-full">
         <label class="emp-field-lbl" for="emp-inp-valor">
@@ -7589,7 +8010,7 @@
     ` : `
       <div class="emp-valor-box emp-col-full">
         <div class="emp-field-lbl" style="margin-bottom:6px;">
-          <span>Valor do ${esc(tipoNome)} <span class="emp-req-dot">*</span></span>
+          <span>Valor ${prepTipo} ${esc(tipoNome)} <span class="emp-req-dot">*</span></span>
           <span class="emp-field-hint">Preencha apenas valor unitário ou quantidade</span>
         </div>
         <div class="emp-adjust-toggle" role="tablist" aria-label="Forma de ajuste">
@@ -7625,7 +8046,8 @@
         </div>
         <div>
           <label class="emp-field-lbl" for="emp-inp-sub"><span>Subelemento <span class="emp-req-dot">*</span></span></label>
-          <input id="emp-inp-sub" type="text" inputmode="numeric" class="emp-input" maxlength="2" value="${esc(empModalState.subelemento)}" placeholder="50" />
+          <input id="emp-inp-sub" type="text" inputmode="numeric" list="emp-sub-datalist" class="emp-input" maxlength="2" value="${esc(empModalState.subelemento)}" placeholder="50" autocomplete="off" />
+          <datalist id="emp-sub-datalist">${empRenderSubelementoDatalistOptions(empModalState.natureza)}</datalist>
         </div>
         <div class="emp-col-full" id="emp-sub-feedback-slot">${empRenderSubelementoFeedbackHtml()}</div>
 
@@ -7659,9 +8081,15 @@
         <div class="emp-col-full">
           <label class="emp-field-lbl" for="emp-inp-obs">
             <span>Observação da Solicitação</span>
-            <span class="emp-field-hint">Opcional</span>
+            <span class="emp-field-hint">${empModalState.obsAutoMeta
+              ? [
+                  empModalState.obsAutoMeta.fiscal ? `Fiscal: ${empModalState.obsAutoMeta.fiscal}` : "Fiscal não cadastrado",
+                  empModalState.obsAutoMeta.ramal ? `Ramal: ${empModalState.obsAutoMeta.ramal}` : "Ramal pendente",
+                  empModalState.obsAutoMeta.pta ? `PTA: ${empModalState.obsAutoMeta.pta}` : "PTA pendente",
+                ].join(" · ")
+              : "Padrão APL BASM FISCAL ... RAMAL ... PTA"}</span>
           </label>
-          <textarea id="emp-inp-obs" class="emp-textarea" style="min-height:60px;" maxlength="4000" placeholder="Informações complementares, ramal ou código do plano de trabalho...">${esc(empModalState.observacao)}</textarea>
+          <textarea id="emp-inp-obs" class="emp-textarea" style="min-height:60px;" maxlength="4000" placeholder="APL BASM FISCAL ... RAMAL ... 26XXX000">${esc(empModalState.observacao)}</textarea>
         </div>
       </div>
     `;
@@ -7672,7 +8100,9 @@
           <div class="emp-field-lbl">
             <span>Nota de Empenho de Origem <span class="emp-req-dot">*</span></span>
             <span class="emp-field-hint">${nes.length
-              ? `${nes.length} empenho${nes.length === 1 ? "" : "s"} do contrato (${nes.filter((x) => x.elegivelReforco).length} com crédito disponível)`
+              ? `${nes.length} empenho${nes.length === 1 ? "" : "s"} do contrato (${empModalState.tipo === "anulacao"
+                ? `${nes.filter((x) => x.saldoLiquidar > 0).length} com saldo a liquidar`
+                : `${nes.filter((x) => x.elegivelReforco).length} com crédito disponível`})`
               : "Nenhum empenho vinculado encontrado na aba Contratos"}</span>
           </div>
           ${nes.length ? `
@@ -7692,6 +8122,8 @@
                 <span class="emp-ctt-chip"><strong>NE:</strong> ${esc(selectedNe.ne || "—")}</span>
                 ${selectedNe.identificador ? `<span class="emp-ctt-chip"><strong>ID:</strong> ${esc(selectedNe.identificador)}</span>` : ""}
                 ${selectedNe.credito ? `<span class="emp-ctt-chip"><strong>Crédito Disponível:</strong> ${esc(selectedNe.credito)}</span>` : ""}
+                ${selectedNe.pi ? `<span class="emp-ctt-chip"><strong>PI:</strong> ${esc(selectedNe.pi)}</span>` : ""}
+                ${selectedNe.ptres ? `<span class="emp-ctt-chip"><strong>PTRES:</strong> ${esc(selectedNe.ptres)}</span>` : ""}
                 <span class="emp-ctt-chip ${selectedNe.saldoReforco > 0 ? "saldo-ok" : ""}">
                   <strong>${empModalState.tipo === "reforco" ? "Saldo p/ reforço:" : "A liquidar:"}</strong> ${esc(empFmtBRL(empModalState.tipo === "reforco" ? selectedNe.saldoReforco : selectedNe.saldoLiquidar))}
                 </span>
@@ -7731,10 +8163,16 @@
 
         <div class="emp-col-full">
           <label class="emp-field-lbl" for="emp-inp-obs">
-            <span>Observação e Justificativa do ${esc(tipoNome)}</span>
-            <span class="emp-field-hint">Enviada ao SILOMS junto ao pedido</span>
+            <span>Observação e Justificativa ${prepTipo} ${esc(tipoNome)}</span>
+            <span class="emp-field-hint">${empModalState.obsAutoMeta
+              ? [
+                  empModalState.obsAutoMeta.fiscal ? `Fiscal: ${empModalState.obsAutoMeta.fiscal}` : "Fiscal não cadastrado",
+                  empModalState.obsAutoMeta.ramal ? `Ramal: ${empModalState.obsAutoMeta.ramal}` : "Ramal pendente",
+                  empModalState.obsAutoMeta.pta ? `PTA: ${empModalState.obsAutoMeta.pta}` : "PTA pendente",
+                ].join(" · ")
+              : "Enviada ao SILOMS junto ao pedido"}</span>
           </label>
-          <textarea id="emp-inp-obs" class="emp-textarea" maxlength="4000" placeholder="Informe a justificativa do ${esc(tipoNome.toLowerCase())}, ofício ou necessidade da unidade...">${esc(empModalState.observacao)}</textarea>
+          <textarea id="emp-inp-obs" class="emp-textarea" maxlength="4000" placeholder="APL BASM FISCAL ... RAMAL ... 26XXX000">${esc(empModalState.observacao)}</textarea>
         </div>
       </div>
     `;
@@ -8074,8 +8512,10 @@
         empModalState.contractQuery = "";
         empModalState.error = "";
         empModalState.lastResult = null;
-        empApplySmartPrefill(empGetSelectedContrato());
+        const cttObj = empGetSelectedContrato();
+        empApplySmartPrefill(cttObj);
         renderEmpenhoModal();
+        empLoadContractViewRecords(cttObj, false);
         empFocusValorInput();
       };
     });
@@ -8308,7 +8748,9 @@
       await empEnsureData(false);
       if (opts.contrato) {
         empModalState.selectedContratoNum = String(opts.contrato);
-        empApplySmartPrefill(empGetSelectedContrato());
+        const cttObj = empGetSelectedContrato();
+        empApplySmartPrefill(cttObj);
+        empLoadContractViewRecords(cttObj, false);
       }
       renderEmpenhoModal();
       if (opts.contrato) empFocusValorInput();
@@ -8341,8 +8783,9 @@
           const sub = String(sum.subelemento || job.params?.subelemento || "").replace(/\D+/g, "").padStart(2, "0");
           const desc = String(sum.descricao || "").trim();
           if (nd && sub && desc) {
-            empModalState.subelementoCache[`${nd}-${sub}`] = desc;
+            empIndexSubelementoMap({ [`${nd}-${sub}`]: desc });
             empSaveLocalSubelementoCache();
+            empUpdateSubelementoDatalistDom();
           }
           empModalState.subelementoLookupBusy = false;
           empModalState.subelementoLookupErr = desc ? "" : "Descrição não retornada pelo SILOMS.";
@@ -8415,8 +8858,15 @@
       empGetSubelementoDesc,
       empEvaluateSubelementoCompatibility,
       empRenderFieldsBlockHtml,
+      empCleanObjetoDescricao,
+      empResolveFiscalInteligente,
+      empExtractRamalFromText,
+      empExtractCodigoPtaFromText,
+      empBuildObservacaoOficial,
+      empFindCompatibleCredit,
+      empIndexSubelementoMap,
       empGetState: () => empModalState,
-      empSetTestState(patch) {
+      empPatchState(patch) {
         Object.assign(empModalState, patch || {});
       },
     },

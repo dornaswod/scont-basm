@@ -10,3 +10,5 @@ cookies*.json
 *.pdf
 .DS_Store
 .antigravity_overnight_state.md
+.antigravity_fila_final.md
+_audit_screenshots/

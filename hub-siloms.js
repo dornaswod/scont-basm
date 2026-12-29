@@ -245,10 +245,13 @@
     if (hs.loaded && !force) return;
     hs.loading = true;
     try {
-      const [cRes, comRes, eRes, lRes, ilRes, sRes] = await Promise.all([
+      const [cRes, comRes, eRes1, eRes2, eRes3, eRes4, lRes, ilRes, sRes] = await Promise.all([
         sb().from("siloms_contratos").select("*").order("prazo_vigencia_dias", { ascending: true, nullsFirst: false }).limit(500),
         sb().from("siloms_contrato_comissoes").select("*").limit(2000),
-        sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).limit(1000),
+        sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).range(0, 999),
+        sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).range(1000, 1999),
+        sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).range(2000, 2999),
+        sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).range(3000, 3999),
         sb().from("siloms_liquidacao").select("*").order("dias_na_fase", { ascending: false, nullsFirst: false }).limit(600),
         sb().from("siloms_lotacao").select("*").order("saldo", { ascending: false }).limit(500),
         sb().from("siloms_hub_snapshots").select("*").limit(25),
@@ -266,7 +269,13 @@
         });
         hs.comissoesByContrato = byCtt;
       }
-      if (!eRes.error && Array.isArray(eRes.data)) hs.empenhos = eRes.data;
+      const empsCombined = [
+        ...(!eRes1.error && Array.isArray(eRes1.data) ? eRes1.data : []),
+        ...(!eRes2.error && Array.isArray(eRes2.data) ? eRes2.data : []),
+        ...(!eRes3.error && Array.isArray(eRes3.data) ? eRes3.data : []),
+        ...(!eRes4.error && Array.isArray(eRes4.data) ? eRes4.data : []),
+      ];
+      if (empsCombined.length || (!eRes1.error && Array.isArray(eRes1.data))) hs.empenhos = empsCombined;
       if (!lRes.error && Array.isArray(lRes.data)) hs.liquidacao = lRes.data;
       if (!ilRes.error && Array.isArray(ilRes.data)) hs.lotacao = ilRes.data;
       await loadFornecedoresForHub();
@@ -999,6 +1008,7 @@
         if (!isOmit) return false;
       } else {
         if (isOmit) return false;
+        if (!hs.lotShowZero && !q && Number(il.saldo || 0) <= 0) return false;
       }
 
       const pi = String(il.plano_interno || "").toUpperCase();
@@ -2414,7 +2424,8 @@
         )}
         <div class="sh-chips">
           <button type="button" class="filter-chip ${hs.lotMode === "contratos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setLotMode('contratos')">Contratos (Auto + PIs)</button>
-          <button type="button" class="filter-chip ${hs.lotMode === "todos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setLotMode('todos')">Todos os créditos (${Math.max(0, hs.lotacao.length - omitCount)})</button>
+          <button type="button" class="filter-chip ${hs.lotMode === "todos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setLotMode('todos')">Todos os créditos (${Math.max(0, hs.lotacao.filter((x) => hs.lotShowZero || Number(x.saldo || 0) > 0).length - omitCount)})</button>
+          <button type="button" class="filter-chip ${hs.lotShowZero ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.toggleLotShowZero()">${hs.lotShowZero ? "Ocultar zerados" : "Incluir zerados"}</button>
           <button type="button" class="filter-chip ${hs.lotMode === "omitidos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setLotMode('omitidos')">Omitidos (${omitCount})</button>
           <button type="button" class="filter-chip ${hs.showLotConfig ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.toggleLotConfig()">Configurar PIs / Ações</button>
         </div>
@@ -2709,6 +2720,8 @@
     getComissoes() { return hs.comissoesByContrato || {}; },
     getEmpenhos() { return hs.empenhos || []; },
     getLotacao() { return hs.lotacao || []; },
+    getComissoes(numContrato) { return (hs.comissoesByContrato && hs.comissoesByContrato[numContrato]) || []; },
+    toggleLotShowZero() { hs.lotShowZero = !hs.lotShowZero; rerender(); },
     selectPerson(key) {
       const next = hs.selectedPerson === key ? "" : key;
       const expanding = Boolean(next);
