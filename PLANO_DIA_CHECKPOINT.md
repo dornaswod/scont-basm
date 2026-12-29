@@ -12,8 +12,8 @@
 | **Etapa 2** | Zimbra (Original + IA anti-alucinação + fix mobile) e Equipe / SLA | `CONCLUIDA` | `scont-agent`: `5aa6415`<br>`scont-basm`: `ca010ef` | Resumo IA no topo + Mensagem Original completa, prompt/guarda anti-alucinação + regressão, fix select mobile, sobrecarga relativa e SLA andamento 2d/5d |
 | **Etapa 3** | Padrão Apple Lembretes/Mail, Zero Zoom iOS e Card SILOMS | `CONCLUIDA` | `scont-basm`: `05403f5` | Zero zoom 16px universal iOS, fix busca Empenhos e corte COMFIS, Apple Lembretes 2 níveis mobile, Cabine split-view desktop e card SILOMS em 4 submenus limpos |
 | **Etapa 4** | Central de Acompanhamento de Eventos Contratuais (3 Ritos) | `CONCLUIDA` | `scont-agent`: `62d879c`<br>`scont-basm`: `d2df5bc` | Tabela `contract_event_workflows` (RLS + Realtime), 3 ritos completos (19 etapas Apostilamento, Prorrogação MJR/CJU+DOU, Reequilíbrio Manifestação+OD+TA) e sincronia total com Sininho e Visão Geral |
-| **Etapa 5** | SIGADAER (Miniatura PDF, Fim do Flicker, Autocomplete Real + Atalhos Fixos, Prazo Condicional) | `CONCLUIDA` | `scont-agent`: `ede7655`<br>`scont-basm`: (commit etapa-5) | Miniatura PDF.js sem retângulo branco/ID duplicado, layout CSS Grid sem sobreposição, zero flicker, 587 destinatários reais em `sigadaer_destinatarios` + 4 grupos de atalhos reais, prazo condicional Análise/Providência e keep-alive 10 min |
-| **Etapa 6** | Testes Reais no SIGADAER (Produção), Auditoria Final Mobile+Desktop e Relatório | `EM_ANDAMENTO` | — | Iniciando reinício do daemon, testes reais no SIGADAER (ciência + encaminhamento de portaria) e auditoria final |
+| **Etapa 5** | SIGADAER (Miniatura PDF, Fim do Flicker, Autocomplete Real + Atalhos Fixos, Prazo Condicional) | `CONCLUIDA` | `scont-agent`: `ede7655`<br>`scont-basm`: `c87d200` | Miniatura PDF.js sem retângulo branco/ID duplicado, layout CSS Grid sem sobreposição, zero flicker, 587 destinatários reais em `sigadaer_destinatarios` + 4 grupos de atalhos reais, prazo condicional Análise/Providência e keep-alive 10 min |
+| **Etapa 6** | Testes Reais no SIGADAER (Produção), Auditoria Final Mobile+Desktop e Relatório | `CONCLUIDA` | `scont-agent`: `469ef1d`<br>`scont-basm`: (commit etapa-6) | Ciência real confirmada no Ofício SIGAD `270054`, validação dry-run Análise sem prazo (`#601293`) + encaminhamento real confirmado da Portaria SIGAD `270034` para `3S AGUIAR` (`#602693`), 3 fixes reais de produção no SIGADAER Writer e auditoria final Mobile+Desktop 100% PASS |
 
 ---
 
@@ -55,8 +55,21 @@
 - **Validações executadas:** `scont-agent/_tools/check-syntax`, `unittest test_sigadaer*.py` (31/31 OK incluindo keep-alive), coleta ao vivo no SIGADAER real (587 destinatários salvos no Supabase), Supabase Security Advisors (0 `ERROR`), `scont-basm/_tools/validar` (PASS, 32/32), `node --check`, auditoria Chrome headless Mobile `390×844` (`canvasCount=1`, `nonWhiteSamples=1326`, `overflowX=0`, `overlap=false`, `smallInputs=[]`, `focus_preserved_on_kb_resize=true`, `prazo_visible_prov=true`, `prazo_visible_analise=false`, `0` erros) e Desktop `1440×900` (`canvasCount=1`, `nonWhiteSamples=8332`, `overflowX=0`, `overlap=false`, `0` erros), `local-ai diff`.
 
 ### Etapa 6 — Testes Reais no SIGADAER, Auditoria Final e Relatório
-- **Status:** `EM_ANDAMENTO`
-- **Documentos reais movimentados no SIGADAER:** (em execução na Etapa 6)
+- **Status:** `CONCLUIDA`
+- **Arquivos alterados:**
+  - `scont-agent` (`469ef1d`): `plugins/sigadaer_writer.py`, `tests/test_sigadaer_etapa5.py` — 3 correções críticas descobertas durante os testes ao vivo em produção no SIGADAER: (1) clique no checkbox PrimeFaces `.ui-chkbox-box` com `scrollIntoView({block:'center'})` para não interceptar na barra fixa nem no `<input>` oculto; (2) separação de severidade em `_read_primefaces_messages` para não tratar growls de sucesso/info do PrimeFaces como erro; (3) `_build_autocomplete_search_terms` extraindo nome de guerra sem posto/graduação (`AGUIAR`, `QUIRINO`) + trecho curto da função (`Aux da CCO`, `Cmt do EI`) para o autocomplete do SIGADAER.
+  - `scont-basm`: `PLANO_DIA_CHECKPOINT.md` atualizado com o registro completo das 6 etapas e evidências reais de produção.
+- **Documentos reais movimentados no SIGADAER (via fluxo real Hub/backend `cockpit_jobs` + `scont-agent`):**
+  1. **SIGAD `270054`** — **Ofício (entre OM da Força)** nº `5878/SPOG-30/13062` (OM Origem: `COMPREP`)
+     - **Assunto:** Desenvolvimento do Programa de Eficiência Energética no COMAER
+     - **Ação executada:** `Registrar Ciência` (`batch_action` `operation="register_science"`, `dry_run` `34aa3360-a354-491a-a503-1f31e57ddc19` -> `execute` `4bb5a722-ad98-4170-998c-600ab3f198a4`)
+     - **Confirmação independente no SIGADAER real:** documento saiu da `CAIXA_ENTRADA` (total caiu de 31 para 30), ação `ciencia` não mais disponível em `acoes_disponiveis`, e o encaminhamento `DE: CAP QUIRINO(GSB-EI-CMT) Conhecimento AO: GSB-EI-SLC-CCO-CH` foi confirmado com `recebido: "SIM"` e `ciente: "SIM"`.
+  2. **SIGAD `270034`** — **Portaria (ordinatória nominal)** nº `AUTO_SM/GSB`
+     - **Assunto:** Comissões de Fiscalização e de Recebimento do Contrato nº 002/BASM/2023 - CLEVISON CARNELOZO DA COSTA ME
+     - **Validação prévia `dry_run` Análise sem prazo (sem envio):** `bda5ab00-ff69-4f49-9427-ce06fd4432ed` para `CAP QUIRINO - Cmt do EI do GSB#601293` com `tipo="Análise"` — confirmou resolução exata do atalho fixo CMT do EI e supressão automática de prazo (`prazo: ""`), cancelado em seguida pois a minuta continha erros reais.
+     - **Ação real executada:** `Encaminhar` (`forward`, `dry_run` `70e5e85d-7e11-4a5c-bec2-e937acf30909` -> `execute` `2f69a533-ac6d-40ad-bcff-510aec08179f`, `status: "completed"`, `error_message: null`)
+     - **Destinatário / Trâmite aplicado:** `3S AGUIAR - Aux da CCO da SLC do EI do GSB da BASM` (`#602693`, atalho fixo Aux CCO) | **Tipo:** `Providência` | **Prazo:** `30/12/2026` (1 dia útil, conforme rito de devolução para correção de minuta com erros reais na posição da cláusula de vigência, digitação, hífens e fundamentação)
+     - **Confirmação independente no SIGADAER real:** novo encaminhamento registrado em `29/12/26 (09:39)` — `DE: 1º TEN DORNAS(GSB-EI-SLC-CCO-CH) Providência AO: GSB-EI-SLC-CCO-AUX 2`, prazo `30/12/26`, com o encaminhamento anterior da `3S AGUIAR` marcado como `resolvido: "SIM"`.
 - **Referências reais SIGADAER (587 registros coletados em `public.sigadaer_destinatarios`):**
   - **CMT do EI (`#601293`):** `CAP MARTINS - Cmt do EI do GSB` (`CAP MARTINS - Cmt do EI do GSB#601293`), `CAP QUIRINO - Cmt do EI do GSB` (`CAP QUIRINO - Cmt do EI do GSB#601293`)
   - **CMT do GSB (`#600329`):** `TEN CEL ROBERTA - Comandante do GSB` (`TEN CEL ROBERTA - Comandante do GSB#600329`), `TEN CEL FREIRE - Comandante do GSB` (`TEN CEL FREIRE - Comandante do GSB#600329`), `S1 L COUTO - Comandante do GSB` (`S1 L COUTO - Comandante do GSB#600329`)
@@ -67,4 +80,4 @@
     - `CB MORO - Aux da CCO da SLC do EI do GSB da BASM` (`#601297`)
     - `S2 EDNILSON - Aux da CCO da SLC do EI do GSB da BASM` (`#601384`)
     - Grupos oficiais no SIGADAER: `CCO - TODOS` (`#601546#602594#601297#601384`), `CCO - SGT` (`#602594#601297`), `CCO - CB/SD` (`#601546#601384`)
-- **Validações executadas:** —
+- **Validações executadas:** `siloms-cli/_tools/check-syntax` (OK), `scont-agent/_tools/check-syntax` + `unittest` completo (`77/77` OK), `scont-basm/_tools/validar` (PASS, 32/32), `node --check` em todos os JS, auditoria Chrome headless multi-telas Mobile `390×844` (`overflowX=0`, `smallInputsCount=0` em SIGADAER/Zimbra/Eventos/Contratos/Login, `canvasCount=1`, `0` erros) e Desktop `1440×900` (`overflowX=0`, `canvasCount=1`, `0` erros), `local-ai diff`.
