@@ -1042,6 +1042,30 @@
       if (!state.mergeOutName) state.mergeOutName = `PAG_${clean.replace(/[^\w.-]/g, "")}_Unificado`;
       if (state.mounted) render();
     },
+    openExternalText(opts = {}) {
+      const filename = String(opts.filename || opts.title || "Anexo_Zimbra.pdf").trim();
+      const rawContent = String(opts.content || "").trim();
+      const pagHint = String(opts.pagHint || "").trim();
+      const sourceLabel = String(opts.sourceLabel || "Zimbra").trim();
+      if (pagHint) {
+        state.pagHint = pagHint;
+      }
+      state.mode = "markdown";
+      state.mdOutBase = stripExt(filename) || "Anexo_Zimbra";
+      const header = `# ${filename}\n\n> Origem: ${sourceLabel}${pagHint ? ` · PAG ${pagHint}` : ""}\n\n---\n\n`;
+      state.mdParts = [{
+        name: `${state.mdOutBase}.md`,
+        content: rawContent ? `${header}${rawContent}` : `${header}Conteúdo extraído indisponível.`,
+      }];
+      state.mdActivePartIdx = 0;
+      state.mdStatus = {
+        text: `Anexo carregado do ${sourceLabel}: ${filename}`,
+        tone: "ok",
+      };
+      state.mounted = true;
+      render();
+      notify({ title: "Anexo aberto no PAG · PDF", detail: filename, level: "ok" });
+    },
     setMode(mode) {
       if (state.busy) return;
       if (!["dividir", "juntar", "markdown"].includes(mode)) return;

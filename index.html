@@ -5456,7 +5456,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=54';
+          s.src = 'pag-pdf.js?v=55';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -7462,6 +7462,7 @@
       window.__teardownCockpit = function () {
         if (window.SCONT_COCKPIT && typeof window.SCONT_COCKPIT.teardown === 'function') window.SCONT_COCKPIT.teardown();
         if (window.SCONT_SIGADAER_HUB && typeof window.SCONT_SIGADAER_HUB.teardown === 'function') window.SCONT_SIGADAER_HUB.teardown();
+        if (window.SCONT_ZIMBRA_HUB && typeof window.SCONT_ZIMBRA_HUB.teardown === 'function') window.SCONT_ZIMBRA_HUB.teardown();
       };
       async function ensureAssetsLoaded() {
         window.openProcessByNrDoc = function (nrDoc) {
@@ -7502,13 +7503,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=54';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=55';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=54';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=55';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -7516,21 +7517,30 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=54';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=55';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
+          });
+        }
+        if (!window.SCONT_ZIMBRA_HUB) {
+          await new Promise((resolve, reject) => {
+            const s4 = document.createElement('script');
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=55';
+            s4.onload = resolve; s4.onerror = reject;
+            document.body.appendChild(s4);
           });
         }
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=54';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=55';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });
         }
         const subInitTasks = [];
         if (window.SCONT_SILOMS_HUB) subInitTasks.push(Promise.resolve(window.SCONT_SILOMS_HUB.init()));
+        if (window.SCONT_ZIMBRA_HUB) subInitTasks.push(Promise.resolve(window.SCONT_ZIMBRA_HUB.init()));
         if (window.SCONT_SIGADAER_HUB) subInitTasks.push(Promise.resolve(window.SCONT_SIGADAER_HUB.init()));
         return subInitTasks;
       }
