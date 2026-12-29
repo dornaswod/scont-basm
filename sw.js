@@ -1,4 +1,4 @@
-const CACHE_NAME = "scont-basm-shell-v63";
+const CACHE_NAME = "scont-basm-shell-v64";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -37,8 +37,9 @@ self.addEventListener("fetch", (event) => {
   if (url.hostname.includes("supabase.co") || event.request.method !== "GET") {
     return;
   }
-  // Stale-While-Revalidate para o shell estático e CDN GSAP (jsdelivr)
-  const isCacheableCdn = url.hostname === "cdn.jsdelivr.net" && url.pathname.includes("/npm/gsap@3/");
+  // Stale-While-Revalidate para o shell estático, CDN GSAP (jsdelivr) e PDF.js (cdnjs)
+  const isCacheableCdn = (url.hostname === "cdn.jsdelivr.net" && url.pathname.includes("/npm/gsap@3/"))
+    || (url.hostname === "cdnjs.cloudflare.com" && url.pathname.includes("/ajax/libs/pdf.js/"));
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
       cache.match(event.request).then((cached) => {

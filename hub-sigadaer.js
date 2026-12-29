@@ -143,10 +143,18 @@
     triageByDoc: {}, // doc_id -> sigadaer_triage row
     patterns: [],
     frases: [],
+    recipients: [], // catálogo real de public.sigadaer_destinatarios
+    recipientsBusy: false,
     pendencias: [],
     processos: [],
     sessionHealth: null, // { ok, reason, funcao_ativa, registrar_ciencia_auto, checked_at }
     localAi: null, // { available, provider, model, endpoint, reason, message }
+    _lastAgentSig: "",
+    _lastIsDesktop: null,
+    _deferredRerender: false,
+    pdfHeightByDoc: {},
+    pdfRafByDoc: {},
+    destAcOpenFor: "",
     localBridgeChecked: false,
     agentOnline: false,
     originFilter: "all", // all | sigadaer | zimbra_inst | zimbra_pessoal
@@ -721,12 +729,14 @@
 
   async function trySignCachedStoragePdf(did, doc) {
     if (!sb() || !did) return "";
-    const storagePath = (doc?.raw && typeof doc.raw === "object" && doc.raw.pdf_storage_path)
+    const explicitPath = (doc?.raw && typeof doc.raw === "object" && doc.raw.pdf_storage_path)
       ? String(doc.raw.pdf_storage_path).trim()
-      : `sigadaer/previews/${did}.pdf`;
+      : "";
+    const storagePath = explicitPath || `sigadaer/previews/${did}.pdf`;
     try {
       const { data, error } = await sb().storage.from("cockpit-files").createSignedUrl(storagePath, 600);
       if (error || !data?.signedUrl) return "";
+      if (explicitPath) return data.signedUrl;
       const head = await fetch(data.signedUrl, { method: "HEAD", mode: "cors" });
       if (!head.ok) return "";
       return data.signedUrl;
@@ -815,7 +825,7 @@
     if (sg.loaded && !force) return;
     sg.loading = true;
     try {
-      const [docsRes, triageRes, patRes, frasesRes, pendRes, procRes, agentRes] = await Promise.all([
+      const [docsRes, triageRes, patRes, frasesRes, pendRes, procRes, agentRes, recRes] = await Promise.all([
         sb().from("sigadaer_docs").select("*").order("updated_at", { ascending: false }).limit(2000),
         sb().from("sigadaer_triage").select("*").order("score_prioridade", { ascending: false }).limit(2000),
         sb().from("sigadaer_patterns").select("*").eq("ativo", true).order("categoria", { ascending: true }).order("confianca", { ascending: false }).limit(200),
@@ -823,6 +833,7 @@
         sb().from("sigadaer_pendencias").select("*").order("chave", { ascending: true }),
         sb().from("sigadaer_processos").select("*").order("updated_at", { ascending: false }).limit(1000),
         sb().from("cockpit_agent_status").select("agent_id,status,last_heartbeat_at,session_health").order("last_heartbeat_at", { ascending: false }).limit(6),
+        sb().from("sigadaer_destinatarios").select("chave,value,label,text,sigla,descricao,shortcut_group,shortcut_order").order("shortcut_order", { ascending: true }).order("label", { ascending: true }).limit(2000),
       ]);
 
       if (!docsRes.error && Array.isArray(docsRes.data)) sg.docs = docsRes.data;
@@ -837,11 +848,13 @@
       if (!frasesRes.error && Array.isArray(frasesRes.data)) sg.frases = frasesRes.data;
       if (!pendRes.error && Array.isArray(pendRes.data)) sg.pendencias = pendRes.data;
       if (!procRes.error && Array.isArray(procRes.data)) sg.processos = procRes.data;
+      if (!recRes.error && Array.isArray(recRes.data)) sg.recipients = recRes.data;
       if (!agentRes.error && Array.isArray(agentRes.data)) {
         const extracted = extractAgentTelemetry(agentRes.data);
         sg.agentOnline = extracted.online;
         if (extracted.health) sg.sessionHealth = extracted.health;
         if (extracted.localAi) sg.localAi = extracted.localAi;
+        sg._lastAgentSig = JSON.stringify({ o: sg.agentOnline, h: sg.sessionHealth?.ok, f: sg.sessionHealth?.funcao_ativa, l: sg.localAi?.available });
       }
 
       sg.loaded = true;
@@ -896,21 +909,21 @@
       .on("postgres_changes", { event: "*", schema: "public", table: "sigadaer_frases" }, () => scheduleReload(350))
       .on("postgres_changes", { event: "*", schema: "public", table: "sigadaer_pendencias" }, () => scheduleReload(300))
       .on("postgres_changes", { event: "*", schema: "public", table: "sigadaer_processos" }, () => scheduleReload(350))
+      .on("postgres_changes", { event: "*", schema: "public", table: "sigadaer_destinatarios" }, () => loadRecipientsCatalog())
       .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_agent_status" }, (payload) => {
         const rec = payload?.new;
         if (!rec) return;
-        let changed = false;
-        if (rec.session_health?.sigadaer) {
-          sg.sessionHealth = rec.session_health.sigadaer;
-          sg.agentOnline = true;
-          changed = true;
+        const nextHealth = rec.session_health?.sigadaer || sg.sessionHealth;
+        const nextLai = rec.local_ai || rec.session_health?.local_ai || rec.session_health?.sigadaer?.local_ai || sg.localAi;
+        const nextOnline = rec.session_health?.sigadaer ? true : sg.agentOnline;
+        const sig = JSON.stringify({ o: nextOnline, h: nextHealth?.ok, f: nextHealth?.funcao_ativa, l: nextLai?.available });
+        sg.sessionHealth = nextHealth;
+        sg.localAi = nextLai;
+        sg.agentOnline = nextOnline;
+        if (sig !== sg._lastAgentSig) {
+          sg._lastAgentSig = sig;
+          rerender();
         }
-        const lai = rec.local_ai || rec.session_health?.local_ai || rec.session_health?.sigadaer?.local_ai;
-        if (lai) {
-          sg.localAi = lai;
-          changed = true;
-        }
-        if (changed) rerender();
       })
       .subscribe();
   }
@@ -933,6 +946,12 @@
       }
     });
     document.addEventListener("click", (ev) => {
+      if (sg.destAcOpenFor && (!ev.target || !ev.target.closest || !ev.target.closest(".sg-ac-wrap"))) {
+        const prevDid = sg.destAcOpenFor;
+        sg.destAcOpenFor = "";
+        const dd = document.getElementById(`sg-dest-dropdown-${prevDid}`);
+        if (dd) dd.style.display = "none";
+      }
       if (!sg.overflowOpen || isMobileViewport()) return;
       const wrap = ev.target && ev.target.closest ? ev.target.closest(".sg-more-wrap") : null;
       if (!wrap) {
@@ -940,8 +959,22 @@
         rerender();
       }
     });
+    sg._lastIsDesktop = isDesktopMasterDetail();
     window.addEventListener("resize", () => {
-      if (isCurrentTab()) syncModalPortal();
+      const nowDesk = isDesktopMasterDetail();
+      if (nowDesk === sg._lastIsDesktop) return;
+      sg._lastIsDesktop = nowDesk;
+      if (isCurrentTab()) rerender();
+    });
+    document.addEventListener("focusout", () => {
+      if (!sg._deferredRerender) return;
+      setTimeout(() => {
+        if (!sg._deferredRerender) return;
+        const ae = document.activeElement;
+        if (ae && ae.closest && ae.closest(".sg-actions-card")) return;
+        sg._deferredRerender = false;
+        rerender();
+      }, 120);
     });
   }
 
@@ -1533,6 +1566,27 @@
       return;
     }
 
+    if (meta.type === "sync_recipients") {
+      sg.recipientsBusy = false;
+      if (ok) {
+        await loadRecipientsCatalog();
+        const total = summary.total ?? sg.recipients.length;
+        toast(`Banco de destinatários do SIGADAER atualizado (${total} caixas/usuários).`);
+      } else {
+        toast(errMsg || "Falha ao sincronizar destinatários do SIGADAER.");
+      }
+      if (sg.destAcOpenFor) {
+        const dd = document.getElementById(`sg-dest-dropdown-${sg.destAcOpenFor}`);
+        if (dd) {
+          dd.innerHTML = buildRecipientsDropdownInnerHTML(
+            sg.destAcOpenFor,
+            sg.docUi[sg.destAcOpenFor]?.composer?.destinatario || ""
+          );
+        }
+      }
+      return;
+    }
+
     if (meta.type === "export_csv") {
       const did = meta.docId;
       if (ok && summary.signed_url) {
@@ -2004,7 +2058,13 @@
 
   function scheduleRenderPdfCanvas(docId) {
     const did = String(docId);
-    requestAnimationFrame(() => { renderPdfCanvas(did); });
+    if (sg.pdfRafByDoc[did]) {
+      cancelAnimationFrame(sg.pdfRafByDoc[did]);
+    }
+    sg.pdfRafByDoc[did] = requestAnimationFrame(() => {
+      delete sg.pdfRafByDoc[did];
+      renderPdfCanvas(did);
+    });
   }
 
   async function renderPdfCanvas(docId) {
@@ -2013,7 +2073,7 @@
     const vs = ensurePdfViewerState(did);
     if (!cache?.pdfUrl || vs.mode !== "pdf" || vs.fallbackIframe) return;
     const canvas = document.getElementById(`sg-oficio-canvas-${did}`);
-    if (!canvas) return;
+    if (!canvas || canvas.offsetParent === null) return;
 
     const renderKey = `${cache.pdfUrl}|${vs.page || 1}|${vs.zoom || 100}`;
     if (vs.rendering && vs.activeRenderKey === renderKey && vs.activeCanvas === canvas) {
@@ -2033,9 +2093,18 @@
       if (vs.renderSeq !== seq) return;
       let entry = pdfDocInstances.get(did);
       if (!entry || entry.url !== cache.pdfUrl) {
-        const resp = await fetch(cache.pdfUrl, { mode: "cors" });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const buf = await resp.arrayBuffer();
+        let buf = null;
+        try {
+          const resp = await fetch(cache.pdfUrl, { mode: "cors" });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          buf = await resp.arrayBuffer();
+        } catch (fetchErr) {
+          if (sb() && cache.pdfStoragePath) {
+            const dl = await sb().storage.from("cockpit-files").download(cache.pdfStoragePath);
+            if (!dl.error && dl.data) buf = await dl.data.arrayBuffer();
+          }
+          if (!buf) throw fetchErr;
+        }
         if (vs.renderSeq !== seq) return;
         const pdfDoc = await pdfjs.getDocument({ data: buf }).promise;
         entry = { url: cache.pdfUrl, pdfDoc };
@@ -2051,22 +2120,28 @@
       const page = await entry.pdfDoc.getPage(targetPage);
       if (vs.renderSeq !== seq) return;
       const curCanvas = document.getElementById(`sg-oficio-canvas-${did}`);
-      if (!curCanvas) return;
+      if (!curCanvas || curCanvas.offsetParent === null) return;
       const stage = curCanvas.parentElement;
-      const availW = Math.max(320, (stage ? stage.clientWidth - 24 : 620));
+      const measuredW = stage && stage.clientWidth > 80 ? (stage.clientWidth - 20) : Math.min(window.innerWidth - 52, 680);
+      const availW = Math.max(260, measuredW);
       const baseVp = page.getViewport({ scale: 1 });
       const fitScale = availW / Math.max(1, baseVp.width);
       const scale = fitScale * ((vs.zoom || 100) / 100);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const vp = page.getViewport({ scale: scale * dpr });
 
+      const cssW = Math.round(vp.width / dpr);
+      const cssH = Math.round(vp.height / dpr);
       curCanvas.width = Math.round(vp.width);
       curCanvas.height = Math.round(vp.height);
-      curCanvas.style.width = `${Math.round(vp.width / dpr)}px`;
-      curCanvas.style.height = `${Math.round(vp.height / dpr)}px`;
+      curCanvas.style.width = `${cssW}px`;
+      curCanvas.style.height = `${cssH}px`;
+      sg.pdfHeightByDoc[did] = Math.min(540, cssH + 20);
+      if (stage) stage.style.minHeight = `${sg.pdfHeightByDoc[did]}px`;
 
       const ctx = curCanvas.getContext("2d");
-      ctx.clearRect(0, 0, curCanvas.width, curCanvas.height);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, curCanvas.width, curCanvas.height);
       const task = page.render({ canvasContext: ctx, viewport: vp });
       vs.activeRenderTask = task;
       await task.promise;
@@ -2084,8 +2159,6 @@
       }
     } catch (err) {
       if (err && (err.name === "RenderingCancelledException" || vs.renderSeq !== seq)) return;
-      // Fallback sólido: se houver texto extraído, exibe o texto estruturado (nunca tela branca);
-      // caso contrário, exibe fallback seguro com link para abrir/baixar PDF.
       if (String(cache.conteudo_texto || "").trim()) {
         vs.mode = "text";
         vs.pdfRenderFallbackNote = "Visualização em texto estruturado ativada automaticamente. Você ainda pode baixar o PDF acima.";
@@ -2157,7 +2230,7 @@
         ${hasPdf && activeMode === "pdf" ? (
           vs.fallbackIframe
             ? `<iframe class="sg-oficio-pdf-frame" src="${esc(iframeSrc)}" title="Visualizador integrado do ofício"></iframe>`
-            : `<div class="sg-oficio-stage"><canvas id="sg-oficio-canvas-${esc(did)}" class="sg-oficio-canvas"></canvas></div>`
+            : `<div class="sg-oficio-stage" style="${sg.pdfHeightByDoc[did] ? `min-height:${sg.pdfHeightByDoc[did]}px;` : ""}"><canvas id="sg-oficio-canvas-${esc(did)}" class="sg-oficio-canvas clickable" title="Toque para abrir o PDF em tela cheia" onclick="window.open('${esc(cache.pdfUrl)}','_blank','noopener,noreferrer')"></canvas></div>`
         ) : (hasText ? `
           <div class="sg-oficio-text-viewer">${esc(cache.conteudo_texto)}</div>
         ` : (!cache.pdfLoading ? `
@@ -2402,6 +2475,62 @@
     `;
   }
 
+  const SHORTCUT_GROUP_LABELS = {
+    cmt_ei: "CMT do EI",
+    cmt_gsb: "CMT do GSB",
+    ch_slc: "Ch SLC",
+    aux_cco: "Aux CCO",
+  };
+
+  function buildRecipientsDropdownInnerHTML(did, queryRaw) {
+    const q = norm(queryRaw);
+    const list = Array.isArray(sg.recipients) ? sg.recipients : [];
+    const shortcuts = list.filter((r) => Boolean(r.shortcut_group));
+    const matches = list
+      .filter((r) => {
+        if (!q) return !r.shortcut_group;
+        return norm(`${r.label} ${r.text} ${r.sigla} ${r.descricao}`).includes(q);
+      })
+      .slice(0, 40);
+
+    const renderOpt = (r, badgeLabel = "") => {
+      const primaryTitle = (r.label && r.label.trim()) ? r.label.trim() : (r.sigla || r.text || "");
+      const subParts = [];
+      if (r.sigla && !norm(primaryTitle).includes(norm(r.sigla))) subParts.push(r.sigla);
+      if (r.descricao && !norm(primaryTitle).includes(norm(r.descricao))) subParts.push(r.descricao);
+      const subText = subParts.join(" · ");
+      return `
+      <button type="button" class="sg-ac-item ${badgeLabel ? "is-shortcut" : ""}" onmousedown="event.preventDefault(); window.SCONT_SIGADAER_HUB.pickRecipient('${esc(did)}','${esc(r.chave)}')">
+        <div class="sg-ac-item-top">
+          <strong>${esc(primaryTitle)}</strong>
+          ${badgeLabel ? `<span class="sg-ac-badge">${esc(badgeLabel)}</span>` : ""}
+        </div>
+        ${subText ? `<div class="sg-ac-item-sub">${esc(subText)}</div>` : ""}
+      </button>`;
+    };
+
+    const showShortcuts = shortcuts.length > 0 && (!q || shortcuts.some((r) => norm(`${r.label} ${r.text} ${SHORTCUT_GROUP_LABELS[r.shortcut_group] || ""}`).includes(q)));
+    const filteredShortcuts = q
+      ? shortcuts.filter((r) => norm(`${r.label} ${r.text} ${SHORTCUT_GROUP_LABELS[r.shortcut_group] || ""}`).includes(q))
+      : shortcuts;
+
+    return `
+      ${showShortcuts ? `
+        <div class="sg-ac-sec-lbl">Atalhos fixos do SIGADAER</div>
+        ${filteredShortcuts.map((r) => renderOpt(r, SHORTCUT_GROUP_LABELS[r.shortcut_group] || "Fixo")).join("")}
+      ` : ""}
+      <div class="sg-ac-sec-lbl">${q ? `Resultados (${matches.length})` : `Usuários e caixas do SIGADAER (${list.length})`}</div>
+      ${matches.length
+        ? matches.map((r) => renderOpt(r, "")).join("")
+        : `<div class="sg-ac-empty">${list.length ? "Nenhum destinatário encontrado para este filtro." : "Lista do SIGADAER ainda não sincronizada."}</div>`}
+      <div class="sg-ac-foot">
+        <button type="button" class="sg-ac-sync-btn" onmousedown="event.preventDefault(); window.SCONT_SIGADAER_HUB.syncRecipients()">
+          ${sg.recipientsBusy ? "Sincronizando usuários do SIGADAER…" : "↻ Atualizar banco real do SIGADAER"}
+        </button>
+      </div>
+    `;
+  }
+
   function renderActionComposerHTML(doc, ui) {
     const c = ui.composer;
     const did = String(doc.doc_id);
@@ -2410,8 +2539,14 @@
     const acao = normalizeAcaoKey(c.acao);
     c.acao = acao;
     const activeChips = QUICK_CHIPS_BY_ACTION[acao] || [];
-    const deepLink = buildDocDeepLink(doc);
     const prazoBr = c.prazo ? fmtIsoDateBr(c.prazo) : "";
+    const tipoAtual = c.tipoEnc || "Providência";
+    const isProvidencia = tipoAtual === "Providência";
+    if (!isProvidencia && (c.prazo || c.prazoDiasUteis)) {
+      c.prazo = "";
+      c.prazoDiasUteis = "";
+    }
+    const acOpen = sg.destAcOpenFor === did;
 
     return `
       <section class="sg-detail-card sg-actions-card">
@@ -2431,21 +2566,36 @@
 
         <div class="sg-composer-fields">
           ${acao === "encaminhar" ? `
-            <div class="sg-field-row">
-              <label class="sg-field">
-                <span>Destinatário</span>
-                <input type="text" class="sg-input" value="${esc(c.destinatario)}" placeholder="Setor ou militar no SIGADAER" oninput="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','destinatario',this.value)" />
-              </label>
-              <label class="sg-field sg-field-sm">
-                <span>Tipo de trâmite</span>
-                <select class="sg-input" onchange="window.SCONT_SIGADAER_HUB.updateComposerField('${esc(did)}','tipoEnc',this.value)">
-                  ${ENC_TYPES.map((t) => `<option value="${esc(t)}" ${c.tipoEnc === t ? "selected" : ""}>${esc(t)}</option>`).join("")}
-                </select>
-              </label>
+            <div class="sg-field-row ${isProvidencia ? "has-prazo" : "no-prazo"}" id="sg-field-row-${esc(did)}">
+              <div class="sg-field sg-ac-wrap">
+                <label class="sg-field-lbl" for="sg-dest-input-${esc(did)}">Destinatário (SIGADAER)</label>
+                <input
+                  id="sg-dest-input-${esc(did)}"
+                  type="text"
+                  class="sg-input"
+                  autocomplete="off"
+                  value="${esc(c.destinatario)}"
+                  placeholder="Digite ou escolha nos atalhos fixos do SIGADAER…"
+                  onfocus="window.SCONT_SIGADAER_HUB.openRecipientDropdown('${esc(did)}')"
+                  oninput="window.SCONT_SIGADAER_HUB.onRecipientInput('${esc(did)}', this.value)"
+                />
+                <div
+                  id="sg-dest-dropdown-${esc(did)}"
+                  class="sg-ac-dropdown"
+                  style="display:${acOpen ? "block" : "none"};"
+                >${acOpen ? buildRecipientsDropdownInnerHTML(did, c.destinatario) : ""}</div>
+              </div>
               <div class="sg-field sg-field-sm">
-                <span>Prazo (dias úteis, opcional)</span>
+                <label class="sg-field-lbl" for="sg-tipo-select-${esc(did)}">Tipo de trâmite</label>
+                <select id="sg-tipo-select-${esc(did)}" class="sg-input" onchange="window.SCONT_SIGADAER_HUB.setComposerTipoEnc('${esc(did)}', this.value)">
+                  ${ENC_TYPES.map((t) => `<option value="${esc(t)}" ${tipoAtual === t ? "selected" : ""}>${esc(t)}</option>`).join("")}
+                </select>
+              </div>
+              <div class="sg-field sg-field-sm ${isProvidencia ? "" : "is-hidden"}" id="sg-prazo-field-wrap-${esc(did)}" ${isProvidencia ? "" : "hidden"} style="${isProvidencia ? "" : "display:none;"}">
+                <label class="sg-field-lbl" for="sg-prazo-days-${esc(did)}">Prazo (dias úteis, opcional)</label>
                 <div class="sg-bizdays-wrap">
                   <input
+                    id="sg-prazo-days-${esc(did)}"
                     type="number"
                     min="1"
                     max="180"
@@ -2459,10 +2609,10 @@
                     <button type="button" class="sg-quick-chip ${String(c.prazoDiasUteis) === "1" ? "is-active" : ""}" onclick="window.SCONT_SIGADAER_HUB.setComposerPrazoDiasUteis('${esc(did)}','1')">1d</button>
                     <button type="button" class="sg-quick-chip ${String(c.prazoDiasUteis) === "3" ? "is-active" : ""}" onclick="window.SCONT_SIGADAER_HUB.setComposerPrazoDiasUteis('${esc(did)}','3')">3d</button>
                     <button type="button" class="sg-quick-chip ${String(c.prazoDiasUteis) === "5" ? "is-active" : ""}" onclick="window.SCONT_SIGADAER_HUB.setComposerPrazoDiasUteis('${esc(did)}','5')">5d</button>
-                    ${c.prazo ? `<button type="button" class="sg-quick-chip" title="Limpar prazo" onclick="window.SCONT_SIGADAER_HUB.setComposerPrazoDiasUteis('${esc(did)}','')">×</button>` : ""}
+                    <button type="button" id="sg-prazo-clear-${esc(did)}" class="sg-quick-chip" style="${c.prazo ? "" : "display:none;"}" title="Limpar prazo" onclick="window.SCONT_SIGADAER_HUB.setComposerPrazoDiasUteis('${esc(did)}','')">×</button>
                   </div>
                 </div>
-                ${prazoBr ? `<span class="sg-bizdays-preview tabular">Vencimento: ${esc(prazoBr)}</span>` : ""}
+                <span id="sg-prazo-preview-${esc(did)}" class="sg-bizdays-preview tabular">${prazoBr ? `Vencimento: ${esc(prazoBr)}` : ""}</span>
               </div>
             </div>
 
@@ -2882,14 +3032,20 @@
       portal.id = "sg-modal-portal";
       document.body.appendChild(portal);
     }
+    const wasOpen = Boolean(portal && portal.innerHTML.trim());
     portal.innerHTML = html;
+    if (wasOpen) {
+      portal.querySelectorAll(".sg-modal-sheet, .sg-modal-backdrop, .sg-detail-card").forEach((el) => {
+        el.style.animation = "none";
+      });
+    }
     setBackgroundScrollLock(true);
   }
 
   function renderBody() {
-    syncModalPortal();
+    const deskMode = isDesktopMasterDetail();
     let sel = getSelectedItem();
-    if (!sel && isDesktopMasterDetail() && sg.loaded) {
+    if (!sel && deskMode && sg.loaded) {
       const items = getFilteredItems();
       if (items.length > 0) {
         const first = items[0];
@@ -2899,6 +3055,7 @@
         sel = getSelectedItem();
       }
     }
+    syncModalPortal();
     if (sel?.kind === "doc") {
       const did = String(sel.data.doc_id);
       const cache = hydrateDocCacheFromDb(sel.data);
@@ -2926,7 +3083,7 @@
             </div>
           </div>
           <aside class="sg-detail-col" id="sg-desktop-detail-slot" aria-label="Leitura e ações do expediente SIGADAER">
-            ${renderSelectedDetailInnerHTML(sel)}
+            ${deskMode ? renderSelectedDetailInnerHTML(sel) : ""}
           </aside>
         </div>
       </div>
@@ -2952,7 +3109,7 @@
     }
   }
 
-  function rerender() {
+  function rerender(opts = {}) {
     if (!isCurrentTab()) {
       syncModalPortal();
       return;
@@ -2960,6 +3117,12 @@
     const root = document.getElementById("sigadaer-hub-root");
     if (!root) return;
     const activeEl = document.activeElement;
+    // Evita destruir o compositor ou causar flicker enquanto o usuário digita em "Ações do Expediente"
+    if (!opts.force && activeEl && activeEl.closest && activeEl.closest(".sg-actions-card")) {
+      sg._deferredRerender = true;
+      updateListOnly();
+      return;
+    }
     const keepId = activeEl && activeEl.id ? activeEl.id : "";
     const selStart = keepId && typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : null;
     const expandedBody = document.getElementById("sg-expanded-body") || document.getElementById("sg-patterns-body");
@@ -2980,7 +3143,7 @@
     if (keepId) {
       const el = document.getElementById(keepId);
       if (el) {
-        el.focus();
+        try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
         if (selStart !== null && typeof el.setSelectionRange === "function") {
           try { el.setSelectionRange(selStart, selStart); } catch (_) {}
         }
@@ -3266,18 +3429,21 @@
 
     if (acao === "encaminhar") {
       if (!String(c.destinatario || "").trim()) {
-        toast("Informe o destinatário antes de enviar para a fila.");
+        toast("Selecione um destinatário do SIGADAER antes de enviar para a fila.");
         return;
       }
       action = "forward";
-      const prazoIso = c.prazo || (c.prazoDiasUteis ? addBusinessDaysIso(c.prazoDiasUteis) : "");
+      const tipoFinal = c.tipoEnc || "Providência";
+      const isProv = tipoFinal === "Providência";
+      const prazoIso = isProv ? (c.prazo || (c.prazoDiasUteis ? addBusinessDaysIso(c.prazoDiasUteis) : "")) : "";
       params = {
         doc_id: did,
         destinatario: String(c.destinatario).trim(),
-        tipo: c.tipoEnc || "Providência",
-        prazo: prazoIso ? fmtIsoDateBr(prazoIso) : "",
+        tipo: tipoFinal,
         despacho: String(c.texto || "").trim(),
       };
+      if (c.destinatarioValue) params.destinatario_value = String(c.destinatarioValue).trim();
+      if (isProv && prazoIso) params.prazo = fmtIsoDateBr(prazoIso);
     } else if (acao === "ciencia") {
       action = "batch_action";
       const targetCaixa = docBelongsToCaixa(doc, "CAIXA_ENTRADA")
@@ -3655,12 +3821,118 @@
       if (vs.mode === "pdf") scheduleRenderPdfCanvas(did);
     },
     setComposerPrazoDiasUteis(docId, val) {
-      const doc = sg.docs.find((d) => String(d.doc_id) === String(docId)) || { doc_id: docId };
+      const did = String(docId);
+      const doc = sg.docs.find((d) => String(d.doc_id) === did) || { doc_id: did };
       const ui = ensureDocUi(doc);
       const clean = String(val || "").replace(/\D/g, "").slice(0, 3);
       ui.composer.prazoDiasUteis = clean;
       ui.composer.prazo = clean ? addBusinessDaysIso(Number(clean)) : "";
-      rerender();
+      // Atualização cirúrgica no DOM sem rerender global (elimina flicker e preserva foco)
+      const inp = document.getElementById(`sg-prazo-days-${did}`);
+      if (inp && inp.value !== clean) inp.value = clean;
+      const prevEl = document.getElementById(`sg-prazo-preview-${did}`);
+      if (prevEl) prevEl.textContent = ui.composer.prazo ? `Vencimento: ${fmtIsoDateBr(ui.composer.prazo)}` : "";
+      const clrEl = document.getElementById(`sg-prazo-clear-${did}`);
+      if (clrEl) clrEl.style.display = ui.composer.prazo ? "" : "none";
+      const wrap = document.getElementById(`sg-prazo-field-wrap-${did}`);
+      if (wrap) {
+        wrap.querySelectorAll(".sg-bizdays-quick .sg-quick-chip").forEach((b) => {
+          const txt = (b.textContent || "").trim();
+          if (txt.endsWith("d")) b.classList.toggle("is-active", txt === `${clean}d`);
+        });
+      }
+    },
+    setComposerTipoEnc(docId, val) {
+      const did = String(docId);
+      const doc = sg.docs.find((d) => String(d.doc_id) === did) || { doc_id: did };
+      const ui = ensureDocUi(doc);
+      const nextTipo = String(val || "Providência");
+      ui.composer.tipoEnc = nextTipo;
+      const isProv = nextTipo === "Providência";
+      if (!isProv) {
+        ui.composer.prazo = "";
+        ui.composer.prazoDiasUteis = "";
+      }
+      const rowEl = document.getElementById(`sg-field-row-${did}`);
+      if (rowEl) {
+        rowEl.classList.toggle("has-prazo", isProv);
+        rowEl.classList.toggle("no-prazo", !isProv);
+      }
+      const prazoWrap = document.getElementById(`sg-prazo-field-wrap-${did}`);
+      if (prazoWrap) {
+        prazoWrap.classList.toggle("is-hidden", !isProv);
+        prazoWrap.hidden = !isProv;
+        prazoWrap.style.display = isProv ? "" : "none";
+        if (!isProv) {
+          const inp = document.getElementById(`sg-prazo-days-${did}`);
+          if (inp) inp.value = "";
+          const prevEl = document.getElementById(`sg-prazo-preview-${did}`);
+          if (prevEl) prevEl.textContent = "";
+          const clrEl = document.getElementById(`sg-prazo-clear-${did}`);
+          if (clrEl) clrEl.style.display = "none";
+        }
+      }
+    },
+    openRecipientDropdown(docId) {
+      const did = String(docId);
+      sg.destAcOpenFor = did;
+      const doc = sg.docs.find((d) => String(d.doc_id) === did) || { doc_id: did };
+      const ui = ensureDocUi(doc);
+      const dd = document.getElementById(`sg-dest-dropdown-${did}`);
+      if (dd) {
+        dd.innerHTML = buildRecipientsDropdownInnerHTML(did, ui.composer.destinatario);
+        dd.style.display = "block";
+      }
+    },
+    onRecipientInput(docId, val) {
+      const did = String(docId);
+      const doc = sg.docs.find((d) => String(d.doc_id) === did) || { doc_id: did };
+      const ui = ensureDocUi(doc);
+      ui.composer.destinatario = String(val || "");
+      ui.composer.destinatarioValue = "";
+      sg.destAcOpenFor = did;
+      const dd = document.getElementById(`sg-dest-dropdown-${did}`);
+      if (dd) {
+        dd.innerHTML = buildRecipientsDropdownInnerHTML(did, ui.composer.destinatario);
+        dd.style.display = "block";
+      }
+    },
+    pickRecipient(docId, chave) {
+      const did = String(docId);
+      const doc = sg.docs.find((d) => String(d.doc_id) === did) || { doc_id: did };
+      const ui = ensureDocUi(doc);
+      const item = (sg.recipients || []).find((r) => r.chave === chave);
+      if (!item) return;
+      ui.composer.destinatario = item.label || item.text || "";
+      ui.composer.destinatarioValue = item.value || "";
+      sg.destAcOpenFor = "";
+      const inp = document.getElementById(`sg-dest-input-${did}`);
+      if (inp) inp.value = ui.composer.destinatario;
+      const dd = document.getElementById(`sg-dest-dropdown-${did}`);
+      if (dd) dd.style.display = "none";
+    },
+    async syncRecipients() {
+      if (sg.recipientsBusy) return;
+      sg.recipientsBusy = true;
+      const openDid = sg.destAcOpenFor;
+      if (openDid) {
+        const dd = document.getElementById(`sg-dest-dropdown-${openDid}`);
+        if (dd) dd.innerHTML = buildRecipientsDropdownInnerHTML(openDid, sg.docUi[openDid]?.composer?.destinatario || "");
+      }
+      try {
+        const job = await enqueueSigadaer("sync_recipients", {}, {
+          mode: "read_only",
+          toastTitle: "Sincronizando usuários do SIGADAER",
+          toastDetail: "Coletando caixas e destinatários reais do sistema…",
+        });
+        if (job && job.id) {
+          watchJob(job.id, { type: "sync_recipients" });
+        } else {
+          sg.recipientsBusy = false;
+        }
+      } catch (_) {
+        sg.recipientsBusy = false;
+      }
     },
     async fetchReferenceContext(docId, queryKey, refLabel) {
       const k = `${docId}::${queryKey}`;

@@ -7948,3 +7948,158 @@ body.sg-modal-lock .scroll-view {
   .ev-detail-wrap { padding: 12px; }
   .ev-step-check { width: 28px; height: 28px; }
 }
+
+
+/* ============================================================================
+ * ETAPA 5 — SIGADAER: LAYOUT SEM SOBREPOSIÇÃO, ZERO FLICKER, AUTOCOMPLETE E PDF
+ * ========================================================================== */
+.sg-field-row {
+  display: grid !important;
+  grid-template-columns: minmax(220px, 1.85fr) minmax(155px, 1fr) minmax(175px, 1fr) !important;
+  gap: 12px !important;
+  align-items: start !important;
+  min-width: 0;
+}
+.sg-field-row.no-prazo {
+  grid-template-columns: minmax(260px, 2fr) minmax(180px, 1fr) !important;
+}
+.sg-field,
+.sg-field-sm {
+  display: flex;
+  flex-direction: column !important;
+  gap: 5px !important;
+  flex: initial !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+}
+.sg-field.is-hidden,
+.sg-field-sm.is-hidden,
+.sg-field[hidden] {
+  display: none !important;
+}
+.sg-field-lbl,
+.sg-field > span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sg-muted, #5A6D84);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sg-field .sg-input {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+.sg-ac-wrap {
+  position: relative;
+}
+.sg-ac-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: 310px;
+  overflow-y: auto;
+  z-index: 60;
+  padding: 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 35, 65, 0.14);
+  background: rgba(255, 255, 255, 0.97);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: 0 14px 34px rgba(10, 35, 70, 0.18);
+}
+.sg-ac-sec-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-meta);
+  padding: 6px 8px 4px;
+}
+.sg-ac-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.sg-ac-item:hover { background: rgba(30, 100, 183, 0.08); }
+.sg-ac-item.is-shortcut { background: rgba(30, 100, 183, 0.045); margin-bottom: 2px; }
+.sg-ac-item.is-shortcut:hover { background: rgba(30, 100, 183, 0.11); }
+.sg-ac-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sg-ac-item-top strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-title);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sg-ac-item-sub {
+  font-size: 11px;
+  color: var(--text-meta);
+  line-height: 1.3;
+}
+.sg-ac-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(30, 100, 183, 0.12);
+  color: #1E64B7;
+  flex-shrink: 0;
+}
+.sg-ac-empty {
+  padding: 10px 8px;
+  font-size: 12px;
+  color: var(--text-meta);
+}
+.sg-ac-foot {
+  border-top: 1px solid rgba(15, 35, 65, 0.08);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.sg-ac-sync-btn {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 7px 8px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #007AFF;
+  text-align: left;
+  cursor: pointer;
+}
+.sg-ac-sync-btn:hover { background: rgba(0, 122, 255, 0.08); }
+.sg-oficio-canvas.clickable { cursor: zoom-in; }
+
+@media (max-width: 899px) {
+  .sg-field-row,
+  .sg-field-row.has-prazo,
+  .sg-field-row.no-prazo {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+  .sg-ac-dropdown {
+    position: relative;
+    top: 4px;
+    max-height: 260px;
+    margin-bottom: 4px;
+  }
+}

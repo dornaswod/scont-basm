@@ -11,9 +11,9 @@
 | **Etapa 1** | Conexão INTRAER (MacBook), Botão da Cabine e Empenhos (PI, contagem real, movimentações) | `CONCLUIDA` | `siloms-cli`: `e0e97fd`<br>`scont-agent`: `5d96bd7`<br>`scont-basm`: `6c3ba83` | VPN condicional MacBook, botão split/dropdown Cabine, ícone estação, PI indexado/exibido, contagem real NEs e Movimentações recentes |
 | **Etapa 2** | Zimbra (Original + IA anti-alucinação + fix mobile) e Equipe / SLA | `CONCLUIDA` | `scont-agent`: `5aa6415`<br>`scont-basm`: `ca010ef` | Resumo IA no topo + Mensagem Original completa, prompt/guarda anti-alucinação + regressão, fix select mobile, sobrecarga relativa e SLA andamento 2d/5d |
 | **Etapa 3** | Padrão Apple Lembretes/Mail, Zero Zoom iOS e Card SILOMS | `CONCLUIDA` | `scont-basm`: `05403f5` | Zero zoom 16px universal iOS, fix busca Empenhos e corte COMFIS, Apple Lembretes 2 níveis mobile, Cabine split-view desktop e card SILOMS em 4 submenus limpos |
-| **Etapa 4** | Central de Acompanhamento de Eventos Contratuais (3 Ritos) | `CONCLUIDA` | `scont-agent`: `62d879c`<br>`scont-basm`: (commit etapa-4) | Tabela `contract_event_workflows` (RLS + Realtime), 3 ritos completos (19 etapas Apostilamento, Prorrogação MJR/CJU+DOU, Reequilíbrio Manifestação+OD+TA) e sincronia total com Sininho e Visão Geral |
-| **Etapa 5** | SIGADAER (Miniatura PDF, Fim do Flicker, Autocomplete Real + Atalhos Fixos, Prazo Condicional) | `EM_ANDAMENTO` | — | Iniciando Etapa 5 |
-| **Etapa 6** | Testes Reais no SIGADAER (Produção), Auditoria Final Mobile+Desktop e Relatório | `PENDENTE` | — | Aguardando conclusão da Etapa 5 |
+| **Etapa 4** | Central de Acompanhamento de Eventos Contratuais (3 Ritos) | `CONCLUIDA` | `scont-agent`: `62d879c`<br>`scont-basm`: `d2df5bc` | Tabela `contract_event_workflows` (RLS + Realtime), 3 ritos completos (19 etapas Apostilamento, Prorrogação MJR/CJU+DOU, Reequilíbrio Manifestação+OD+TA) e sincronia total com Sininho e Visão Geral |
+| **Etapa 5** | SIGADAER (Miniatura PDF, Fim do Flicker, Autocomplete Real + Atalhos Fixos, Prazo Condicional) | `CONCLUIDA` | `scont-agent`: `ede7655`<br>`scont-basm`: (commit etapa-5) | Miniatura PDF.js sem retângulo branco/ID duplicado, layout CSS Grid sem sobreposição, zero flicker, 587 destinatários reais em `sigadaer_destinatarios` + 4 grupos de atalhos reais, prazo condicional Análise/Providência e keep-alive 10 min |
+| **Etapa 6** | Testes Reais no SIGADAER (Produção), Auditoria Final Mobile+Desktop e Relatório | `EM_ANDAMENTO` | — | Iniciando reinício do daemon, testes reais no SIGADAER (ciência + encaminhamento de portaria) e auditoria final |
 
 ---
 
@@ -48,12 +48,23 @@
 - **Validações executadas:** `scont-basm/_tools/validar` (PASS, 32/32), `node --check` em todos os JS, teste funcional Node dos 3 ritos (`19`, `22`/`20`, `24` etapas), smoke test SQL insert/delete no Supabase, Security Advisors (0 `ERROR`), `local-ai diff`.
 
 ### Etapa 5 — SIGADAER (Miniatura, Fim do Flicker, Autocomplete e Prazo)
-- **Status:** `EM_ANDAMENTO`
-- **Arquivos alterados:** —
-- **Validações executadas:** —
+- **Status:** `CONCLUIDA`
+- **Arquivos alterados:**
+  - `scont-agent` (`ede7655`): `sql/17_sigadaer_destinatarios.sql` [NEW], `plugins/sigadaer_writer.py`, `plugins/sigadaer.py`, `plugins/sigadaer_http.py`, `agent.py`, `config.py`, `tests/test_sigadaer_etapa5.py` [NEW], `tests/test_sigadaer_writer.py` — tabela `public.sigadaer_destinatarios` (RLS + Realtime, Advisors 0 `ERROR`), coleta ao vivo de **587 destinatários reais** via PrimeFaces autocomplete (com `Escape + focus()` anti-overlay e `timeout_ms=45000`), classificação exata dos 4 grupos de atalhos fixos reais, `match_autocomplete_candidate` com `preferred_value` e desempate por `#ID` de função compartilhado, supressão automática de prazo em `Análise`/`Conhecimento`, `dispatch_portarias_batch` na allowlist, e keep-alive leve (`GET /caixa/CAIXA_ENTRADA/` a cada 10 min enquanto VPN/INTRAER conectada).
+  - `scont-basm/hub-sigadaer.js`, `scont-basm/cockpit.css`, `scont-basm/sw.js` (`v64`), `scont-basm/index.html` (`?v=64`) — fix definitivo da miniatura PDF.js (sem IDs duplicados mobile/desktop, `DPR` até 2x, fallback via `storage.download`, preservação de `min-height`), fix de sobreposição `"Destinatátipo de trâmite"` via CSS Grid, eliminação das 4 causas de flicker (breakpoint resize, diff heartbeat, `rerender()` adiado com foco em `.sg-actions-card`, updates cirúrgicos de DOM), autocomplete conectado a `sigadaer_destinatarios` com atalhos fixos no topo e regra condicional de Prazo (`Providência` exibe/envia; `Análise`/`Conhecimento` oculta com `.is-hidden` e limpa estado).
+- **Validações executadas:** `scont-agent/_tools/check-syntax`, `unittest test_sigadaer*.py` (31/31 OK incluindo keep-alive), coleta ao vivo no SIGADAER real (587 destinatários salvos no Supabase), Supabase Security Advisors (0 `ERROR`), `scont-basm/_tools/validar` (PASS, 32/32), `node --check`, auditoria Chrome headless Mobile `390×844` (`canvasCount=1`, `nonWhiteSamples=1326`, `overflowX=0`, `overlap=false`, `smallInputs=[]`, `focus_preserved_on_kb_resize=true`, `prazo_visible_prov=true`, `prazo_visible_analise=false`, `0` erros) e Desktop `1440×900` (`canvasCount=1`, `nonWhiteSamples=8332`, `overflowX=0`, `overlap=false`, `0` erros), `local-ai diff`.
 
 ### Etapa 6 — Testes Reais no SIGADAER, Auditoria Final e Relatório
-- **Status:** `PENDENTE`
-- **Documentos reais movimentados no SIGADAER:** (a preencher na Etapa 6)
-- **Referências reais SIGADAER (CMT do EI, CMT do GSB, Ch SLC, Aux CCO):** (a preencher na Etapa 5/6)
+- **Status:** `EM_ANDAMENTO`
+- **Documentos reais movimentados no SIGADAER:** (em execução na Etapa 6)
+- **Referências reais SIGADAER (587 registros coletados em `public.sigadaer_destinatarios`):**
+  - **CMT do EI (`#601293`):** `CAP MARTINS - Cmt do EI do GSB` (`CAP MARTINS - Cmt do EI do GSB#601293`), `CAP QUIRINO - Cmt do EI do GSB` (`CAP QUIRINO - Cmt do EI do GSB#601293`)
+  - **CMT do GSB (`#600329`):** `TEN CEL ROBERTA - Comandante do GSB` (`TEN CEL ROBERTA - Comandante do GSB#600329`), `TEN CEL FREIRE - Comandante do GSB` (`TEN CEL FREIRE - Comandante do GSB#600329`), `S1 L COUTO - Comandante do GSB` (`S1 L COUTO - Comandante do GSB#600329`)
+  - **Ch SLC (`#601290`):** `CAP ALVES - Ch da SLC do EI do GSB da BASM` (`CAP ALVES - Ch da SLC do EI do GSB da BASM#601290`)
+  - **Aux CCO (todos):**
+    - `3S AGUIAR - Aux da CCO da SLC do EI do GSB da BASM` (`#602693`)
+    - `3S POMPEO - Aux da CCO da SLC do EI do GSB da BASM` (`#602594`)
+    - `CB MORO - Aux da CCO da SLC do EI do GSB da BASM` (`#601297`)
+    - `S2 EDNILSON - Aux da CCO da SLC do EI do GSB da BASM` (`#601384`)
+    - Grupos oficiais no SIGADAER: `CCO - TODOS` (`#601546#602594#601297#601384`), `CCO - SGT` (`#602594#601297`), `CCO - CB/SD` (`#601546#601384`)
 - **Validações executadas:** —
