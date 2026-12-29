@@ -29,6 +29,7 @@
 
   const state = {
     mode: "dividir", // 'dividir' | 'juntar' | 'markdown'
+    mobileLevel: "home", // 'home' (Nível 1 Apple Lembretes) | 'tool' (Nível 2)
     busy: false,
     cancelRequested: false,
     libsPromise: null,
@@ -73,6 +74,12 @@
 
   function esc(v) {
     return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function ic(name, size = 16) {
+    return window.SCONT_ICONS ? window.SCONT_ICONS.icon(name, { size }) : "";
+  }
+  function isMobileViewport() {
+    return typeof window !== "undefined" && window.innerWidth < 1024;
   }
 
   function notify(msgOrOpts) {
@@ -849,9 +856,9 @@
                   <div class="pag-file-meta">${esc(formatMB(it.file.size))}${it.pages != null ? ` · ${it.pages} páginas` : " · lendo…"}</div>
                 </div>
                 <div class="pag-file-ctrls">
-                  <button type="button" class="btn-sm" ${idx === 0 || state.busy ? "disabled" : ""} onclick="window.SCONT_PAG_PDF.moveMerge(${idx}, -1)" title="Subir">↑</button>
-                  <button type="button" class="btn-sm" ${idx === state.mergeItems.length - 1 || state.busy ? "disabled" : ""} onclick="window.SCONT_PAG_PDF.moveMerge(${idx}, 1)" title="Descer">↓</button>
-                  <button type="button" class="btn-sm" ${state.busy ? "disabled" : ""} style="color:var(--red);" onclick="window.SCONT_PAG_PDF.removeMerge(${idx})" title="Remover">✕</button>
+                  <button type="button" class="btn-sm pag-ico-btn" ${idx === 0 || state.busy ? "disabled" : ""} onclick="window.SCONT_PAG_PDF.moveMerge(${idx}, -1)" title="Subir" aria-label="Subir">${ic("arrow-up", 15)}</button>
+                  <button type="button" class="btn-sm pag-ico-btn" ${idx === state.mergeItems.length - 1 || state.busy ? "disabled" : ""} onclick="window.SCONT_PAG_PDF.moveMerge(${idx}, 1)" title="Descer" aria-label="Descer">${ic("arrow-down", 15)}</button>
+                  <button type="button" class="btn-sm pag-ico-btn" ${state.busy ? "disabled" : ""} style="color:var(--red);" onclick="window.SCONT_PAG_PDF.removeMerge(${idx})" title="Remover" aria-label="Remover">${ic("x", 15)}</button>
                 </div>
               </li>
             `).join("")}
@@ -928,7 +935,7 @@
                   <div class="pag-file-meta">${it.kind === "md" ? "Markdown" : "PDF"} · ${esc(formatMB(it.file.size))}${it.pages != null ? ` · ${it.pages} páginas` : ""}</div>
                 </div>
                 <div class="pag-file-ctrls">
-                  <button type="button" class="btn-sm" ${state.busy ? "disabled" : ""} style="color:var(--red);" onclick="window.SCONT_PAG_PDF.removeMd(${idx})">✕</button>
+                  <button type="button" class="btn-sm pag-ico-btn" ${state.busy ? "disabled" : ""} style="color:var(--red);" onclick="window.SCONT_PAG_PDF.removeMd(${idx})" title="Remover" aria-label="Remover">${ic("x", 15)}</button>
                 </div>
               </li>
             `).join("")}
@@ -981,23 +988,89 @@
     `;
   }
 
+  function renderMobileHome() {
+    return `
+      <div class="pag-mob-home">
+        <div class="sh-rem-header">
+          <div>
+            <h1 class="sh-rem-title">PAG · PDF</h1>
+            <div class="sh-rem-sub">Processamento 100% local no dispositivo</div>
+          </div>
+        </div>
+
+        <div class="sh-rem-group-title">Ferramentas</div>
+        <div class="sh-rem-list">
+          <button type="button" class="sh-rem-row pag-tool-row" onclick="window.SCONT_PAG_PDF.openMobileTool('dividir')">
+            <span class="sh-rem-row-ico blue">${ic("scissors", 16)}</span>
+            <span class="pag-tool-copy">
+              <strong>Dividir e Comprimir PDF</strong>
+              <span>Volumes 10 MB (CJU/SIGADAER) ou 15 MB (SILOMS) com numeração</span>
+            </span>
+            <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+          </button>
+          <button type="button" class="sh-rem-row pag-tool-row" onclick="window.SCONT_PAG_PDF.openMobileTool('juntar')">
+            <span class="sh-rem-row-ico green">${ic("merge", 16)}</span>
+            <span class="pag-tool-copy">
+              <strong>Juntar PDFs</strong>
+              <span>Unificar documentos na ordem exata e renumerar páginas</span>
+            </span>
+            <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+          </button>
+          <button type="button" class="sh-rem-row pag-tool-row" onclick="window.SCONT_PAG_PDF.openMobileTool('markdown')">
+            <span class="sh-rem-row-ico purple">${ic("code-doc", 16)}</span>
+            <span class="pag-tool-copy">
+              <strong>PDF para Markdown (.md)</strong>
+              <span>Extração estruturada fatiada para análise assistida</span>
+            </span>
+            <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
   function render() {
     const shell = document.getElementById("pdf-app-shell");
     if (!shell) return;
+    const isMob = isMobileViewport();
+    const modeTitles = {
+      dividir: "Dividir e Comprimir",
+      juntar: "Juntar PDFs",
+      markdown: "PDF para Markdown",
+    };
+
+    if (isMob && state.mobileLevel !== "tool") {
+      shell.innerHTML = `
+        <div class="scroll-view">
+          <div class="view-inner pag-view-inner">${renderMobileHome()}</div>
+        </div>`;
+      return;
+    }
+
     shell.innerHTML = `
       <div class="scroll-view">
         <div class="view-inner pag-view-inner">
-          <div class="pag-hero-bar">
-            <div>
-              <h2 class="pag-hero-title">PAG · Ferramentas PDF</h2>
-              <p class="pag-hero-sub">Numere, comprima, divida, una e converta processos 100% no seu navegador.</p>
-            </div>
-            <div class="pag-segmented" role="tablist" aria-label="Ferramentas PDF">
-              <button type="button" role="tab" aria-selected="${state.mode === "dividir"}" class="pag-seg-btn ${state.mode === "dividir" ? "active" : ""}" onclick="window.SCONT_PAG_PDF.setMode('dividir')">Dividir e Comprimir</button>
-              <button type="button" role="tab" aria-selected="${state.mode === "juntar"}" class="pag-seg-btn ${state.mode === "juntar" ? "active" : ""}" onclick="window.SCONT_PAG_PDF.setMode('juntar')">Juntar PDFs</button>
-              <button type="button" role="tab" aria-selected="${state.mode === "markdown"}" class="pag-seg-btn ${state.mode === "markdown" ? "active" : ""}" onclick="window.SCONT_PAG_PDF.setMode('markdown')">PDF para Markdown</button>
-            </div>
-          </div>
+          ${isMob ? `
+            <div class="sh-rem-l2-bar">
+              <button type="button" class="sh-rem-back-btn" onclick="window.SCONT_PAG_PDF.resetToHome()">
+                <span aria-hidden="true">‹</span>
+                <span>PAG · PDF</span>
+              </button>
+              <div class="sh-rem-l2-title-wrap">
+                <h1 class="sh-rem-l2-title">${esc(modeTitles[state.mode] || "PAG · PDF")}</h1>
+              </div>
+              <span style="width:36px;"></span>
+            </div>` : `
+            <div class="pag-hero-bar">
+              <div class="pag-hero-copy">
+                <p class="pag-hero-sub">Numere, comprima, divida, una e converta processos 100% no seu navegador.</p>
+              </div>
+              <div class="pag-segmented" role="tablist" aria-label="Ferramentas PDF">
+                <button type="button" role="tab" aria-selected="${state.mode === "dividir"}" class="pag-seg-btn ${state.mode === "dividir" ? "active" : ""}" onclick="window.SCONT_PAG_PDF.setMode('dividir')">${ic("scissors", 14)}<span>Dividir e Comprimir</span></button>
+                <button type="button" role="tab" aria-selected="${state.mode === "juntar"}" class="pag-seg-btn ${state.mode === "juntar" ? "active" : ""}" onclick="window.SCONT_PAG_PDF.setMode('juntar')">${ic("merge", 14)}<span>Juntar PDFs</span></button>
+                <button type="button" role="tab" aria-selected="${state.mode === "markdown"}" class="pag-seg-btn ${state.mode === "markdown" ? "active" : ""}" onclick="window.SCONT_PAG_PDF.setMode('markdown')">${ic("code-doc", 14)}<span>PDF para Markdown</span></button>
+              </div>
+            </div>`}
 
           ${state.mode === "dividir" ? renderSplitPanel() : state.mode === "juntar" ? renderMergePanel() : renderMarkdownPanel()}
         </div>
@@ -1051,6 +1124,7 @@
         state.pagHint = pagHint;
       }
       state.mode = "markdown";
+      state.mobileLevel = "tool";
       state.mdOutBase = stripExt(filename) || "Anexo_Zimbra";
       const header = `# ${filename}\n\n> Origem: ${sourceLabel}${pagHint ? ` · PAG ${pagHint}` : ""}\n\n---\n\n`;
       state.mdParts = [{
@@ -1071,6 +1145,15 @@
       if (!["dividir", "juntar", "markdown"].includes(mode)) return;
       state.mode = mode;
       render();
+    },
+    openMobileTool(mode) {
+      if (["dividir", "juntar", "markdown"].includes(mode)) state.mode = mode;
+      state.mobileLevel = "tool";
+      render();
+    },
+    resetToHome() {
+      state.mobileLevel = "home";
+      if (state.mounted) render();
     },
     setField(key, val, shouldRender = false) {
       state[key] = val;

@@ -973,14 +973,14 @@
       gap: 10px;
     }
 
-    @media (min-width: 980px) {
+    @media (min-width: 1024px) {
       .kanban-track {
         display: grid;
         grid-template-columns: repeat(var(--kanban-cols, 2), minmax(0, 1fr));
         gap: 16px;
         overflow-x: hidden;
         scroll-snap-type: none;
-        padding: 4px 28px 0;
+        padding: 4px var(--hub-pad-x, 28px) 0;
       }
       .kanban-track[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .kanban-track[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -988,7 +988,7 @@
     }
 
     .desktop-col-title { display: none; }
-    @media (min-width: 980px) {
+    @media (min-width: 1024px) {
       .desktop-col-title {
         display: flex;
         align-items: center;
@@ -6055,6 +6055,16 @@
     }
 
     function setOverviewKpiFilter(kpiKey) {
+      const isMob = typeof window !== 'undefined' && window.innerWidth < 1024;
+      if (isMob && kpiKey && kpiKey !== 'all') {
+        ui.overviewKpiFilter = kpiKey;
+        ui.overviewOriginFilter = 'all';
+        ui.overviewMobileSection = 'queue';
+        ui.overviewCriticalExpanded = false;
+        ui.overviewNextExpanded = false;
+        renderAll();
+        return;
+      }
       const next = (ui.overviewKpiFilter === kpiKey) ? 'all' : (kpiKey || 'all');
       ui.overviewKpiFilter = next;
       ui.overviewOriginFilter = 'all';
@@ -6578,20 +6588,14 @@
         ? `SILOMS atualizado em ${fmtDateTimeBR(state.settings.ultima_varredura_ok_em)}`
         : 'Aguardando primeira varredura';
 
-      return `
-        <div class="intraer-strip">
-          <span>${esc(scanStamp)}</span>
-          <button type="button" class="filter-chip ${ui.showEmpenhos ? 'active' : ''}" style="padding:4px 10px;font-size:11.5px;" onclick="toggleEmpenhos()">
-            ${ui.showEmpenhos ? `Ocultar empenhos (${totalEmp})` : `Incluir empenhos (${totalEmp})`}
-          </button>
-        </div>
+      const ovIc = (name, size = 16) => (window.SCONT_ICONS ? window.SCONT_ICONS.icon(name, { size }) : '');
+      const isMobOv = typeof window !== 'undefined' && window.innerWidth < 1024;
 
-        ${renderSuggestionsBarHTML()}
-
+      const kpiSectionHtml = `
         <section class="ov-kpi-grid" aria-label="Indicadores rápidos de atenção">
           <button type="button" class="glass-card ov-kpi-card tone-red ${activeKpi === 'critical' ? 'is-active' : ''}" data-ov-kpi="critical" aria-pressed="${activeKpi === 'critical' ? 'true' : 'false'}" onclick="setOverviewKpiFilter('critical')">
             <div class="ov-kpi-top">
-              <span class="ov-kpi-dot tone-red" aria-hidden="true"></span>
+              <span class="ov-kpi-ico tone-red" aria-hidden="true">${ovIc('alert-circle', 16)}</span>
               <span class="ov-kpi-val tabular">${criticalAll.length}</span>
             </div>
             <span class="ov-kpi-label">Críticos hoje</span>
@@ -6600,7 +6604,7 @@
 
           <button type="button" class="glass-card ov-kpi-card tone-blue ${activeKpi === 'dispatches' ? 'is-active' : ''}" data-ov-kpi="dispatches" aria-pressed="${activeKpi === 'dispatches' ? 'true' : 'false'}" onclick="setOverviewKpiFilter('dispatches')">
             <div class="ov-kpi-top">
-              <span class="ov-kpi-dot tone-blue" aria-hidden="true"></span>
+              <span class="ov-kpi-ico tone-blue" aria-hidden="true">${ovIc('send', 15)}</span>
               <span class="ov-kpi-val tabular">${dispatchesAll.length}</span>
             </div>
             <span class="ov-kpi-label">Despachos pendentes</span>
@@ -6609,7 +6613,7 @@
 
           <button type="button" class="glass-card ov-kpi-card tone-green ${activeKpi === 'credit' ? 'is-active' : ''}" data-ov-kpi="credit" aria-pressed="${activeKpi === 'credit' ? 'true' : 'false'}" onclick="setOverviewKpiFilter('credit')">
             <div class="ov-kpi-top">
-              <span class="ov-kpi-dot tone-green" aria-hidden="true"></span>
+              <span class="ov-kpi-ico tone-green" aria-hidden="true">${ovIc('coins', 16)}</span>
               <span class="ov-kpi-val tabular">${creditAll.length}</span>
             </div>
             <span class="ov-kpi-label">Crédito / Empenhos</span>
@@ -6618,14 +6622,15 @@
 
           <button type="button" class="glass-card ov-kpi-card tone-amber ${activeKpi === 'contracts' ? 'is-active' : ''}" data-ov-kpi="contracts" aria-pressed="${activeKpi === 'contracts' ? 'true' : 'false'}" onclick="setOverviewKpiFilter('contracts')">
             <div class="ov-kpi-top">
-              <span class="ov-kpi-dot tone-amber" aria-hidden="true"></span>
+              <span class="ov-kpi-ico tone-amber" aria-hidden="true">${ovIc('calendar', 15)}</span>
               <span class="ov-kpi-val tabular">${contractsAll.length}</span>
             </div>
             <span class="ov-kpi-label">Prazos de contratos</span>
             <span class="ov-kpi-sub">${contractsAll.length ? 'vigências e diligências' : 'nenhum prazo crítico'}</span>
           </button>
-        </section>
+        </section>`;
 
+      const immediateCardHtml = `
         <section class="glass-card section-block ov-immediate-card" id="overview-action-queue">
           <div class="ov-queue-head">
             <div>
@@ -6690,17 +6695,16 @@
             </div>
           ` : `
             <div class="ov-empty-state">
-              <div class="ov-empty-ico" aria-hidden="true">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
-              </div>
+              <div class="ov-empty-ico" aria-hidden="true">${ovIc('check-circle', 26)}</div>
               <div class="ov-empty-title">Tudo sob controle</div>
               <div class="ov-empty-sub">Nenhum item pendente${activeKpi !== 'all' ? ` em ${esc(kpiLabelMap[activeKpi])}` : (activeOrigin !== 'all' ? ' nesta origem' : '')} no momento.</div>
               ${(activeOrigin !== 'all' || activeKpi !== 'all') ? `
                 <button type="button" class="empty-cta-btn" onclick="setOverviewOriginFilter('all')">Ver todos os itens</button>` : ''}
             </div>
           `}
-        </section>
+        </section>`;
 
+      const teamBannersHtml = `
         ${isGestor() && ui.scope === 'all' && loadAssessment.leaveConflicts.length ? loadAssessment.leaveConflicts.map(o => `
           <div class="overload-banner">
             <div>
@@ -6742,18 +6746,19 @@
               `).join('')}
             </div>
           </div>
-        ` : ''}
+        ` : ''}`;
 
-        ${isGestor() && window.SCONT_SILOMS_HUB && typeof window.SCONT_SILOMS_HUB.renderOverviewAssinaturasGestor === 'function'
-          ? window.SCONT_SILOMS_HUB.renderOverviewAssinaturasGestor()
-          : ''}
+      const assinaturasHtml = isGestor() && window.SCONT_SILOMS_HUB && typeof window.SCONT_SILOMS_HUB.renderOverviewAssinaturasGestor === 'function'
+        ? window.SCONT_SILOMS_HUB.renderOverviewAssinaturasGestor()
+        : '';
 
+      const movementsCardHtml = `
         <section id="overview-movements-card" class="glass-card section-block">
           <div class="card-header">
             <h2 class="card-heading">Últimas movimentações</h2>
             ${scopedMovs.length > 0 ? `
               <button type="button" class="text-action-btn" aria-expanded="${ui.overviewMovementsExpanded ? 'true' : 'false'}" onclick="toggleOverviewMovements()">
-                <span>${ui.overviewMovementsExpanded ? 'Recolher' : `Ver todas as movimentações (${scopedMovs.length})`}</span>
+                <span>${ui.overviewMovementsExpanded ? 'Recolher' : `Ver todas (${scopedMovs.length})`}</span>
                 <svg class="mo-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
               </button>
             ` : ''}
@@ -6767,8 +6772,9 @@
               <button type="button" class="mov-expand-btn" onclick="toggleOverviewMovements(true)">Ver todas as movimentações (${scopedMovs.length})</button>
             </div>
           ` : ''}
-        </section>
+        </section>`;
 
+      const analyticsHtml = `
         <div class="analytics-grid">
           <section class="glass-card">
             <div class="card-header">
@@ -6824,71 +6830,169 @@
               </div>
             ` : `<div class="empty-state"><span>Nenhum processo fora da SCONT neste filtro.</span></div>`}
           </section>
+        </div>`;
+
+      const teamCardHtml = isGestor() && teamStats.length ? `
+        <section id="card-distribuicao" class="glass-card section-block">
+          <div class="card-header">
+            <div>
+              <h2 class="card-heading">Equipe e prazos de andamento</h2>
+              <div class="row-meta" style="margin-top:2px;">Rotina: até 2d úteis · Jurídico/complexo: até 5d úteis · Urgências sobrepõem</div>
+            </div>
+            <button type="button" class="text-action-btn" onclick="openTeamSheet()">Limites</button>
+          </div>
+          <div class="ios-list">
+            ${teamStats.map(({ member, stats }) => {
+              const maxTeamCount = Math.max(1, ...teamStats.map(t => t.stats.count));
+              const pct = Math.max(6, Math.round((stats.count / maxTeamCount) * 100));
+              const isRedistTarget = loadAssessment.redistributable.some(r => r.member.id === member.id);
+              const barColor = (stats.leaveConflict || isRedistTarget) ? 'var(--red)' : (loadAssessment.sectionHighVolume ? '#1E64B7' : member.color);
+              const speedStr = stats.avgDays !== null ? ` · <span class="avg-pill" title="Tempo médio entre despachos">⌀ ${formatDaysInt(stats.avgDays)}</span>` : '';
+              const isQueueOpen = ui.expandedTeamQueueId === member.id;
+              return `
+                <div class="member-row" style="cursor:default;">
+                  <div class="member-row-top" style="cursor:pointer;" onclick="switchTab('kanban',{clearFilters:true,col:0,member:'${member.id}'})" title="Abrir Quadro filtrado por ${esc(member.shortName)}">
+                    <span class="member-identity">
+                      ${renderAvatar(member, 22)}
+                      <span>${esc(member.name)}</span>
+                      ${member.onLeave ? `<span class="leave-tag">Férias</span>` : ''}
+                    </span>
+                    <span class="member-stats" style="${(stats.leaveConflict || isRedistTarget) ? 'color:var(--red);font-weight:500;' : ''}">
+                      ${stats.count} ${stats.count === 1 ? 'processo' : 'processos'} · ${stats.points} pts${speedStr}
+                    </span>
+                  </div>
+                  <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${barColor};"></div></div>
+                  <div class="member-sla-strip">
+                    ${stats.priorityCount ? `<span class="member-sla-pill err">${stats.priorityCount} prioridade máx.</span>` : ''}
+                    <span class="member-sla-pill ${stats.staleCount ? 'warn' : 'ok'}">${stats.staleCount ? `${stats.staleCount} fora da janela` : 'Andamento em dia'}</span>
+                    <span class="member-sla-pill" title="Capacidade estimada de atualizações por dia útil">Giro ~${stats.dailyTurnover}/dia${stats.estDaysToClearStale ? ` (~${stats.estDaysToClearStale}d p/ parados)` : ''}</span>
+                    ${stats.prioritizedQueue.length ? `
+                      <button type="button" class="member-queue-toggle" onclick="event.stopPropagation(); toggleMemberQueue('${member.id}')">
+                        ${isQueueOpen ? 'Recolher fila ▴' : `Fila priorizada (${stats.prioritizedQueue.length}) ▾`}
+                      </button>` : ''}
+                  </div>
+                  ${isQueueOpen ? `
+                    <div class="member-queue-list">
+                      ${stats.prioritizedQueue.slice(0, 12).map(({ p, sla }) => `
+                        <div class="member-queue-item" onclick="openDetailSheet('${esc(p.doc)}')">
+                          <div class="member-queue-main">
+                            <div class="member-queue-title">#${esc(p.doc)} · ${esc((p.nome || '').split(' — ')[0])}</div>
+                            <div class="member-queue-meta">${esc(sla.label)} · ${p.diasParado}d úteis sem atualização${p.despachoData ? ` · últ. ${esc(p.despachoData)}` : ''}</div>
+                          </div>
+                          <span class="member-sla-pill ${sla.priorityOverride ? 'err' : (sla.overdue ? 'warn' : 'ok')}">
+                            ${sla.priorityOverride ? 'Prioridade' : (sla.overdue ? `+${Math.max(1, p.diasParado - sla.windowDays)}d` : 'Em dia')}
+                          </span>
+                        </div>
+                      `).join('')}
+                      ${stats.prioritizedQueue.length > 12 ? `
+                        <button type="button" class="text-action-btn" style="align-self:flex-start;font-size:11.5px;" onclick="switchTab('kanban',{clearFilters:true,col:0,member:'${member.id}'})">Ver todos os ${stats.prioritizedQueue.length} no Quadro ›</button>
+                      ` : ''}
+                    </div>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <p class="team-escalation-note">Chefia/supervisão (1T Int Dornas) não entra no escalonamento, balanceamento de carga nem no ranking de volume de rotina.</p>
+        </section>` : '';
+
+      if (isMobOv) {
+        if (!ui.overviewMobileSection) {
+          return `
+            <div class="ov-mob-home">
+              <div class="intraer-strip">
+                <span>${esc(scanStamp)}</span>
+                <button type="button" class="filter-chip ${ui.showEmpenhos ? 'active' : ''}" style="padding:4px 10px;font-size:11.5px;" onclick="toggleEmpenhos()">
+                  ${ui.showEmpenhos ? `Ocultar empenhos (${totalEmp})` : `Incluir empenhos (${totalEmp})`}
+                </button>
+              </div>
+              ${renderSuggestionsBarHTML()}
+              ${kpiSectionHtml}
+
+              <div class="sh-rem-group-title">Acompanhamento da Seção</div>
+              <div class="sh-rem-list">
+                <button type="button" class="sh-rem-row" onclick="ui.overviewKpiFilter='all';ui.overviewOriginFilter='all';ui.overviewMobileSection='queue';renderAll();">
+                  <span class="sh-rem-row-ico blue">${ovIc('zap', 15)}</span>
+                  <span class="sh-rem-row-label">Atenção imediata (todos)</span>
+                  <span class="sh-rem-row-count tabular">${actionQueueAll.length}</span>
+                  <span class="sh-rem-row-chev" aria-hidden="true">${ovIc('chevron-right', 16)}</span>
+                </button>
+                <button type="button" class="sh-rem-row" onclick="ui.overviewMobileSection='movements';renderAll();">
+                  <span class="sh-rem-row-ico indigo">${ovIc('clock', 15)}</span>
+                  <span class="sh-rem-row-label">Últimas movimentações</span>
+                  <span class="sh-rem-row-count tabular">${scopedMovs.length}</span>
+                  <span class="sh-rem-row-chev" aria-hidden="true">${ovIc('chevron-right', 16)}</span>
+                </button>
+                ${isGestor() && teamStats.length ? `
+                  <button type="button" class="sh-rem-row" onclick="ui.overviewMobileSection='team';renderAll();">
+                    <span class="sh-rem-row-ico green">${ovIc('users', 15)}</span>
+                    <span class="sh-rem-row-label">Equipe e prazos de andamento</span>
+                    <span class="sh-rem-row-count tabular">${teamStats.length}</span>
+                    <span class="sh-rem-row-chev" aria-hidden="true">${ovIc('chevron-right', 16)}</span>
+                  </button>` : ''}
+                <button type="button" class="sh-rem-row" onclick="ui.overviewMobileSection='analytics';renderAll();">
+                  <span class="sh-rem-row-ico amber">${ovIc('activity', 15)}</span>
+                  <span class="sh-rem-row-label">Tipos e inércia fora da SCONT</span>
+                  <span class="sh-rem-row-count tabular">${scoped.length}</span>
+                  <span class="sh-rem-row-chev" aria-hidden="true">${ovIc('chevron-right', 16)}</span>
+                </button>
+              </div>
+              ${teamBannersHtml}
+            </div>`;
+        }
+
+        const secTitleMap = {
+          queue: activeKpi !== 'all' ? (kpiLabelMap[activeKpi] || 'Atenção imediata') : 'Atenção imediata',
+          movements: 'Últimas movimentações',
+          team: 'Equipe e prazos',
+          analytics: 'Análises da Seção',
+        };
+        const secBody = ui.overviewMobileSection === 'movements'
+          ? movementsCardHtml
+          : ui.overviewMobileSection === 'team'
+            ? `${teamBannersHtml}${assinaturasHtml}${teamCardHtml}`
+            : ui.overviewMobileSection === 'analytics'
+              ? analyticsHtml
+              : immediateCardHtml;
+
+        return `
+          <div class="ov-mob-l2">
+            <div class="sh-rem-l2-bar">
+              <button type="button" class="sh-rem-back-btn" onclick="ui.overviewMobileSection=null;ui.overviewKpiFilter='all';renderAll();">
+                <span aria-hidden="true">‹</span>
+                <span>Início</span>
+              </button>
+              <div class="sh-rem-l2-title-wrap">
+                <h1 class="sh-rem-l2-title">${esc(secTitleMap[ui.overviewMobileSection] || 'Visão Geral')}</h1>
+              </div>
+              <span style="width:36px;"></span>
+            </div>
+            ${secBody}
+          </div>`;
+      }
+
+      return `
+        <div class="intraer-strip">
+          <span>${esc(scanStamp)}</span>
+          <button type="button" class="filter-chip ${ui.showEmpenhos ? 'active' : ''}" style="padding:4px 10px;font-size:11.5px;" onclick="toggleEmpenhos()">
+            ${ui.showEmpenhos ? `Ocultar empenhos (${totalEmp})` : `Incluir empenhos (${totalEmp})`}
+          </button>
         </div>
 
-        ${isGestor() && teamStats.length ? `
-          <section id="card-distribuicao" class="glass-card section-block">
-            <div class="card-header">
-              <div>
-                <h2 class="card-heading">Equipe e prazos de andamento</h2>
-                <div class="row-meta" style="margin-top:2px;">Rotina: atualizar em até 2d úteis · Jurídico/complexo: até 5d úteis · Urgências sobrepõem</div>
-              </div>
-              <button type="button" class="text-action-btn" onclick="openTeamSheet()">Limites</button>
-            </div>
-            <div class="ios-list">
-              ${teamStats.map(({ member, stats }) => {
-                const maxTeamCount = Math.max(1, ...teamStats.map(t => t.stats.count));
-                const pct = Math.max(6, Math.round((stats.count / maxTeamCount) * 100));
-                const isRedistTarget = loadAssessment.redistributable.some(r => r.member.id === member.id);
-                const barColor = (stats.leaveConflict || isRedistTarget) ? 'var(--red)' : (loadAssessment.sectionHighVolume ? '#1E64B7' : member.color);
-                const speedStr = stats.avgDays !== null ? ` · <span class="avg-pill" title="Tempo médio entre despachos">⌀ ${formatDaysInt(stats.avgDays)}</span>` : '';
-                const isQueueOpen = ui.expandedTeamQueueId === member.id;
-                return `
-                  <div class="member-row" style="cursor:default;">
-                    <div class="member-row-top" style="cursor:pointer;" onclick="switchTab('kanban',{clearFilters:true,col:0,member:'${member.id}'})" title="Abrir Quadro filtrado por ${esc(member.shortName)}">
-                      <span class="member-identity">
-                        ${renderAvatar(member, 22)}
-                        <span>${esc(member.name)}</span>
-                        ${member.onLeave ? `<span class="leave-tag">Férias</span>` : ''}
-                      </span>
-                      <span class="member-stats" style="${(stats.leaveConflict || isRedistTarget) ? 'color:var(--red);font-weight:500;' : ''}">
-                        ${stats.count} ${stats.count === 1 ? 'processo' : 'processos'} · ${stats.points} pts${speedStr}
-                      </span>
-                    </div>
-                    <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${barColor};"></div></div>
-                    <div class="member-sla-strip">
-                      ${stats.priorityCount ? `<span class="member-sla-pill err">${stats.priorityCount} prioridade máx.</span>` : ''}
-                      <span class="member-sla-pill ${stats.staleCount ? 'warn' : 'ok'}">${stats.staleCount ? `${stats.staleCount} fora da janela de andamento` : 'Andamento em dia'}</span>
-                      <span class="member-sla-pill" title="Capacidade estimada de atualizações por dia útil">Giro ~${stats.dailyTurnover}/dia${stats.estDaysToClearStale ? ` (~${stats.estDaysToClearStale}d p/ atualizar parados)` : ''}</span>
-                      ${stats.prioritizedQueue.length ? `
-                        <button type="button" class="member-queue-toggle" onclick="event.stopPropagation(); toggleMemberQueue('${member.id}')">
-                          ${isQueueOpen ? 'Recolher fila ▴' : `Fila priorizada (${stats.prioritizedQueue.length}) ▾`}
-                        </button>` : ''}
-                    </div>
-                    ${isQueueOpen ? `
-                      <div class="member-queue-list">
-                        ${stats.prioritizedQueue.slice(0, 12).map(({ p, sla }) => `
-                          <div class="member-queue-item" onclick="openDetailSheet('${esc(p.doc)}')">
-                            <div class="member-queue-main">
-                              <div class="member-queue-title">#${esc(p.doc)} · ${esc((p.nome || '').split(' — ')[0])}</div>
-                              <div class="member-queue-meta">${esc(sla.label)} · ${p.diasParado}d úteis sem atualização${p.despachoData ? ` · últ. ${esc(p.despachoData)}` : ''}</div>
-                            </div>
-                            <span class="member-sla-pill ${sla.priorityOverride ? 'err' : (sla.overdue ? 'warn' : 'ok')}">
-                              ${sla.priorityOverride ? 'Prioridade' : (sla.overdue ? `+${Math.max(1, p.diasParado - sla.windowDays)}d` : 'Em dia')}
-                            </span>
-                          </div>
-                        `).join('')}
-                        ${stats.prioritizedQueue.length > 12 ? `
-                          <button type="button" class="text-action-btn" style="align-self:flex-start;font-size:11.5px;" onclick="switchTab('kanban',{clearFilters:true,col:0,member:'${member.id}'})">Ver todos os ${stats.prioritizedQueue.length} no Quadro ›</button>
-                        ` : ''}
-                      </div>` : ''}
-                  </div>
-                `;
-              }).join('')}
-            </div>
-            <p class="team-escalation-note">Chefia/supervisão (1T Int Dornas) não entra no escalonamento, balanceamento de carga nem no ranking de volume de rotina.</p>
-          </section>
-        ` : ''}
+        ${renderSuggestionsBarHTML()}
+        ${kpiSectionHtml}
+
+        <div class="ov-desktop-grid">
+          <div class="ov-desktop-main">
+            ${immediateCardHtml}
+            ${movementsCardHtml}
+          </div>
+          <div class="ov-desktop-side">
+            ${teamBannersHtml}
+            ${assinaturasHtml}
+            ${teamCardHtml}
+            ${analyticsHtml}
+          </div>
+        </div>
       `;
     }
 
@@ -7135,23 +7239,139 @@
       }
     }
 
+    function openKanbanMobileCol(colIdx, extra = {}) {
+      if (typeof colIdx === 'number') ui.kanbanCol = colIdx;
+      if (extra.clear) {
+        ui.kanbanMember = 'all';
+        ui.kanbanPriority = 'all';
+        ui.kanbanType = 'all';
+        ui.kanbanSector = 'all';
+        ui.kanbanSearch = '';
+      }
+      if (extra.member !== undefined) ui.kanbanMember = extra.member;
+      if (extra.priority !== undefined) ui.kanbanPriority = extra.priority;
+      ui.kanbanMobileColOpen = true;
+      renderAll();
+    }
+
     function renderKanban() {
       const built = buildKanbanColumnsHTML();
       const base = getBaseProcesses();
       const totalEmp = state.processes.filter(isEmpenho).length;
+      const isMob = typeof window !== 'undefined' && window.innerWidth < 1024;
+      const kIc = (name, size = 16) => (window.SCONT_ICONS ? window.SCONT_ICONS.icon(name, { size }) : '');
 
       const urgentCount = base.filter(p => p.prioridade === 'urgente').length;
       const prioCount = base.filter(p => p.prioridade !== 'normal').length;
+
+      if (isMob && !ui.kanbanMobileColOpen) {
+        const scCnt = getScopedProcesses().filter(p => p.coluna === 'scont').length;
+        const baCnt = getScopedProcesses().filter(p => p.coluna === 'basm').length;
+        const exCnt = getScopedProcesses().filter(p => p.coluna === 'externo').length;
+        const unCnt = base.filter(p => !p.assigneeId).length;
+        return `
+          <div class="scroll-view">
+            <div class="view-inner kb-mob-home">
+              <div class="sh-rem-header">
+                <div>
+                  <h1 class="sh-rem-title">Quadro</h1>
+                  <div class="sh-rem-sub">Subprocessos em andamento · ${base.length} itens</div>
+                </div>
+                <button type="button" class="filter-chip ${ui.showEmpenhos ? 'active' : ''}" onclick="toggleEmpenhos()">
+                  ${ui.showEmpenhos ? 'Com empenhos' : `+Empenhos (${totalEmp})`}
+                </button>
+              </div>
+              ${renderSuggestionsBarHTML()}
+              <div class="sh-rem-grid">
+                <button type="button" class="sh-rem-tile" onclick="openKanbanMobileCol(0,{clear:true})">
+                  <div class="sh-rem-tile-top">
+                    <span class="sh-rem-ico blue">${kIc('inbox', 16)}</span>
+                    <strong class="sh-rem-count tabular">${scCnt}</strong>
+                  </div>
+                  <span class="sh-rem-label">Na SCONT</span>
+                </button>
+                <button type="button" class="sh-rem-tile" onclick="openKanbanMobileCol(1,{clear:true})">
+                  <div class="sh-rem-tile-top">
+                    <span class="sh-rem-ico indigo">${kIc('building', 16)}</span>
+                    <strong class="sh-rem-count tabular">${baCnt}</strong>
+                  </div>
+                  <span class="sh-rem-label">Na BASM</span>
+                </button>
+                <button type="button" class="sh-rem-tile" onclick="openKanbanMobileCol(2,{clear:true})">
+                  <div class="sh-rem-tile-top">
+                    <span class="sh-rem-ico amber">${kIc('external-link', 16)}</span>
+                    <strong class="sh-rem-count tabular">${exCnt}</strong>
+                  </div>
+                  <span class="sh-rem-label">Externos</span>
+                </button>
+                <button type="button" class="sh-rem-tile" onclick="openKanbanMobileCol(0,{clear:true,priority:'urgente'})">
+                  <div class="sh-rem-tile-top">
+                    <span class="sh-rem-ico red">${kIc('flag', 16)}</span>
+                    <strong class="sh-rem-count tabular">${urgentCount}</strong>
+                  </div>
+                  <span class="sh-rem-label">Urgentes</span>
+                </button>
+              </div>
+
+              ${ui.scope === 'all' ? `
+                <div class="sh-rem-group-title">Por Responsável</div>
+                <div class="sh-rem-list">
+                  <button type="button" class="sh-rem-row" onclick="openKanbanMobileCol(0,{clear:true,member:'unassigned'})">
+                    <span class="sh-rem-row-ico amber">${kIc('alert-circle', 15)}</span>
+                    <span class="sh-rem-row-label">Sem responsável</span>
+                    <span class="sh-rem-row-count tabular">${unCnt}</span>
+                    <span class="sh-rem-row-chev" aria-hidden="true">${kIc('chevron-right', 16)}</span>
+                  </button>
+                  ${state.team.map(m => {
+                    const cnt = base.filter(p => p.assigneeId === m.id).length;
+                    return `
+                      <button type="button" class="sh-rem-row" onclick="openKanbanMobileCol(0,{clear:true,member:'${m.id}'})">
+                        ${renderAvatar(m, 26)}
+                        <span class="sh-rem-row-label">${esc(m.name)}</span>
+                        <span class="sh-rem-row-count tabular">${cnt}</span>
+                        <span class="sh-rem-row-chev" aria-hidden="true">${kIc('chevron-right', 16)}</span>
+                      </button>`;
+                  }).join('')}
+                </div>` : ''}
+            </div>
+          </div>
+        `;
+      }
+
       const activeFilterParts = [];
       if (ui.kanbanPriority === 'urgente') activeFilterParts.push('Urgentes');
       if (ui.kanbanPriority === 'prioritarias') activeFilterParts.push('Prioritárias');
       if (ui.kanbanSector !== 'all') activeFilterParts.push(ui.kanbanSector);
       if (ui.kanbanType !== 'all') activeFilterParts.push(ui.kanbanType);
 
+      const colTitles = ['Na SCONT', 'Na BASM', 'Externos'];
+      const mobL2Title = ui.kanbanPriority === 'urgente'
+        ? 'Urgentes'
+        : (ui.kanbanMember !== 'all'
+          ? (ui.kanbanMember === 'unassigned' ? 'Sem responsável' : (getMember(ui.kanbanMember)?.shortName || colTitles[ui.kanbanCol]))
+          : (colTitles[ui.kanbanCol] || 'Na SCONT'));
+
       return `
         <div class="kanban-shell">
           <div class="kanban-top-bar">
-            ${renderSuggestionsBarHTML()}
+            ${isMob ? `
+              <div class="sh-rem-l2-bar kb-mob-l2-bar">
+                <button type="button" class="sh-rem-back-btn" onclick="ui.kanbanMobileColOpen=false;renderAll();">
+                  <span aria-hidden="true">‹</span>
+                  <span>Quadro</span>
+                </button>
+                <div class="sh-rem-l2-title-wrap">
+                  <h1 class="sh-rem-l2-title">${esc(mobL2Title)}</h1>
+                </div>
+                <span class="row-meta tabular">${built.counts[ui.kanbanCol] ?? 0}</span>
+              </div>
+              <div class="segmented-control" role="tablist" aria-label="Colunas do Quadro">
+                <div class="segmented-thumb" style="transform:translateX(${Math.min(2, ui.kanbanCol) * 100}%);"></div>
+                <button type="button" role="tab" class="segmented-btn ${ui.kanbanCol === 0 ? 'active' : ''}" onclick="jumpToColumn(0,true);ui.kanbanCol=0;renderAll();">Na SCONT (${built.counts[0] || 0})</button>
+                <button type="button" role="tab" class="segmented-btn ${ui.kanbanCol === 1 ? 'active' : ''}" onclick="jumpToColumn(1,true);ui.kanbanCol=1;renderAll();">Na BASM (${built.counts[1] || 0})</button>
+                <button type="button" role="tab" class="segmented-btn ${ui.kanbanCol === 2 ? 'active' : ''}" onclick="jumpToColumn(2,true);ui.kanbanCol=2;renderAll();">Externos (${built.counts[2] || 0})</button>
+              </div>
+            ` : renderSuggestionsBarHTML()}
             <div class="mo-search-row" style="display:flex;align-items:center;gap:8px;">
               ${window.SCONT_MOTION
                 ? window.SCONT_MOTION.renderMorphSearch({
@@ -7177,7 +7397,9 @@
               <button type="button" class="filter-chip ${ui.showEmpenhos ? 'active' : ''}" onclick="toggleEmpenhos()">
                 ${ui.showEmpenhos ? `Com empenhos (${totalEmp})` : `Sem empenhos (${totalEmp})`}
               </button>
-              ${ui.scope === 'all' ? `
+              <button type="button" class="filter-chip urgent-chip ${ui.kanbanPriority === 'urgente' ? 'active' : ''}" onclick="ui.kanbanPriority=ui.kanbanPriority==='urgente'?'all':'urgente';renderAll()">Urgentes (${urgentCount})</button>
+              <button type="button" class="filter-chip ${ui.kanbanPriority === 'prioritarias' ? 'active' : ''}" onclick="ui.kanbanPriority=ui.kanbanPriority==='prioritarias'?'all':'prioritarias';renderAll()">Prioritárias (${prioCount})</button>
+              ${!isMob && ui.scope === 'all' ? `
                 <button type="button" class="filter-chip ${ui.kanbanMember === 'all' ? 'active' : ''}" onclick="ui.kanbanMember='all';renderAll()">Todos (${base.length})</button>
                 <button type="button" class="filter-chip ${ui.kanbanMember === 'unassigned' ? 'active' : ''}" onclick="ui.kanbanMember='unassigned';renderAll()">Sem responsável (${base.filter(p => !p.assigneeId).length})</button>
                 ${state.team.map(m => {
@@ -7185,11 +7407,6 @@
                   return `<button type="button" class="filter-chip ${ui.kanbanMember === m.id ? 'active' : ''}" onclick="ui.kanbanMember='${m.id}';renderAll()">${esc(m.shortName)} (${cnt})</button>`;
                 }).join('')}
               ` : ''}
-            </div>
-
-            <div class="chips-scroller">
-              <button type="button" class="filter-chip urgent-chip ${ui.kanbanPriority === 'urgente' ? 'active' : ''}" onclick="ui.kanbanPriority=ui.kanbanPriority==='urgente'?'all':'urgente';renderAll()">Urgentes (${urgentCount})</button>
-              <button type="button" class="filter-chip ${ui.kanbanPriority === 'prioritarias' ? 'active' : ''}" onclick="ui.kanbanPriority=ui.kanbanPriority==='prioritarias'?'all':'prioritarias';renderAll()">Prioritárias (${prioCount})</button>
               ${TYPE_LIST.map(t => `<button type="button" class="filter-chip ${ui.kanbanType === t ? 'active' : ''}" onclick="ui.kanbanType=ui.kanbanType==='${t}'?'all':'${t}';renderAll()">${esc(t)}</button>`).join('')}
             </div>
           </div>
@@ -7208,7 +7425,7 @@
       const maxCol = track ? Math.max(0, track.querySelectorAll('.kanban-col').length - 1) : 1;
       const clamped = Math.max(0, Math.min(maxCol, idx));
       updateSegmentedUI(clamped);
-      if (!track || window.innerWidth >= 980) return;
+      if (!track || window.innerWidth >= 1024) return;
       isProgrammaticScroll = true;
       clearTimeout(progTimer);
       progTimer = setTimeout(() => { isProgrammaticScroll = false; }, 420);
@@ -7217,7 +7434,7 @@
 
     function syncFromScroll() {
       const track = document.getElementById('kanban-track');
-      if (!track || window.innerWidth >= 980 || track.clientWidth === 0 || isProgrammaticScroll) return;
+      if (!track || window.innerWidth >= 1024 || track.clientWidth === 0 || isProgrammaticScroll) return;
       const idx = Math.max(0, Math.min(2, Math.round(track.scrollLeft / track.clientWidth)));
       if (idx !== ui.kanbanCol) updateSegmentedUI(idx);
     }
