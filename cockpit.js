@@ -781,7 +781,11 @@
     }
     if (j.plugin === "zimbra") {
       if (j.action === "sync" || j.action === "sync_zimbra_now") return "Sincronização de e-mails Zimbra";
-      if (j.action === "create_draft" || j.action === "create_zimbra_draft" || j.action === "draft_send") return "Rascunho/envio no Zimbra";
+      if (j.action === "send_email") return `Envio de e-mail · ${j.params?.subject || "Zimbra"}`;
+      if (j.action === "save_draft" || j.action === "create_draft" || j.action === "create_zimbra_draft") return "Rascunho salvo no Zimbra";
+      if (j.action === "mark_read") return j.params?.read === false ? "Marcar e-mail não lido" : "Marcar e-mail lido";
+      if (j.action === "archive") return "Arquivar e-mail no Zimbra";
+      if (j.action === "delete") return "Excluir e-mail no Zimbra";
       if (j.action === "triage_inbox" || j.action === "analyze_message") return "Triagem IA de e-mails Zimbra";
       return "Operação no Zimbra";
     }
@@ -6929,6 +6933,7 @@
     natureza: "",
     subelemento: "",
     creditoDisponivel: "",
+    linkedZeroCredito: null, // IL vinculado ao contrato que está zerado (referência, NÃO disponível)
     valor: "", // SEMPRE em branco ao trocar contrato ou tipo para evitar erro humano
     quantidadeAjuste: "",
     modoAjuste: "valor", // valor | quantidade (Reforço e Anulação)
@@ -7532,7 +7537,18 @@
   const EMPENHO_PROJECTS = [
     { codigo: "TU", sigla: "GEST CRT", nome: "Gestão de Contratos" },
     { codigo: "SA", sigla: "SAUDE", nome: "Área de Saúde" },
+    { codigo: "SP", sigla: "SERV PUB", nome: "Serviço Público" },
   ];
+
+  function empParseBRLInput(v) {
+    const raw = String(v || "").trim().replace(/R\$/gi, "").replace(/\s+/g, "");
+    if (!raw) return 0;
+    const normalized = raw.includes(",")
+      ? raw.replace(/\./g, "").replace(",", ".")
+      : raw;
+    const n = Number(normalized);
+    return Number.isFinite(n) ? n : 0;
+  }
 
   function empNormDigits(v) {
     return String(v || "").replace(/\D+/g, "");
@@ -7833,6 +7849,7 @@
   function empApplySmartPrefill(c) {
     empModalState.valor = "";
     empModalState.quantidadeAjuste = "";
+    empModalState.linkedZeroCredito = null;
     empModalState.prefillSource = null;
     empModalState.obsAutoMeta = null;
     empModalState.manualNeOpen = false;
@@ -7848,7 +7865,13 @@
       : (lastEmp || lastAr || lastSol);
 
     const tipoCtt = normSearchText(`${c.meta_gestao?.tipo_contrato || ""} ${c.objeto || ""} ${empGetContratoEmpresa(c)}`);
-    empModalState.projeto = /(gsau|saude|medic|hospital|clinic|laborator|credenciamento)/.test(tipoCtt) ? "SA" : "TU";
+    if (/(gsau|saude|medic|hospital|clinic|laborator|credenciamento)/.test(tipoCtt)) {
+      empModalState.projeto = "SA";
+    } else if (/(servico publico|energia eletrica|agua e esgoto|corsan|rge|correios)/.test(tipoCtt)) {
+      empModalState.projeto = "SP";
+    } else {
+      empModalState.projeto = "TU";
+    }
     empModalState.ugRequisitante = String(primary?.lotacao_ug_exec || primary?.raw?.["UG Exec"] || c.ug_exec || "BASM").trim().toUpperCase() || "BASM";
 
     // Busca em cascata por todos os registros do contrato para ND, Subelemento e Crédito Disponível
@@ -7874,12 +7897,31 @@
     empModalState.natureza = bestNd || "339039";
     empModalState.subelemento = bestSub || "";
 
-    // Cruza Crédito Disponível real (priorizando IL com saldo > 0 para Empenho novo)
+    // Cruza Crédito Disponível real — NUNCA pré-seleciona indicador zerado (saldo <= 0) como crédito disponível para empenhar!
     const { credit: matchedCred, altCredit } = empFindCompatibleCredit(bestCred, empModalState.natureza, empModalState.ugRequisitante);
-    if (empModalState.tipo === "empenho" && matchedCred && Number(matchedCred.saldo || 0) <= 0 && altCredit) {
+    const matchedSaldo = matchedCred ? Number(matchedCred.saldo || 0) : 0;
+    const altSaldo = altCredit ? Number(altCredit.saldo || 0) : 0;
+    if (matchedCred && matchedSaldo > 0) {
+      empModalState.creditoDisponivel = String(matchedCred.indicador || "").trim().toUpperCase();
+    } else if (empModalState.tipo === "empenho" && altCredit && altSaldo > 0) {
       empModalState.creditoDisponivel = String(altCredit.indicador || "").trim().toUpperCase();
+      if (bestCred) {
+        empModalState.linkedZeroCredito = {
+          indicador: String(matchedCred?.indicador || bestCred).trim().toUpperCase(),
+          saldo: matchedSaldo,
+          natureza: String(matchedCred?.natureza || empModalState.natureza || "").trim(),
+        };
+      }
     } else {
-      empModalState.creditoDisponivel = String(matchedCred?.indicador || bestCred || "").trim().toUpperCase();
+      // Contrato possui IL vinculado mas zerado (ou sem saldo livre): mantém apenas referência visual, sem marcar como crédito disponível
+      empModalState.creditoDisponivel = "";
+      if (matchedCred || bestCred) {
+        empModalState.linkedZeroCredito = {
+          indicador: String(matchedCred?.indicador || bestCred).trim().toUpperCase(),
+          saldo: matchedSaldo,
+          natureza: String(matchedCred?.natureza || empModalState.natureza || "").trim(),
+        };
+      }
     }
 
     // REGRA OFICIAL 1: Descrição (Solicitação de Empenho) = objeto da contratação do contrato selecionado (limpo e legível)
@@ -7916,7 +7958,17 @@
         : (nes.find((x) => x.saldoLiquidar > 0) || nes[0]);
       empModalState.empenhoOrigem = bestNe.ne;
       empModalState.identificadorOrigem = bestNe.identificador;
-      if (empModalState.tipo !== "empenho" && bestNe.credito) {
+      if (empModalState.tipo === "reforco") {
+        if (bestNe.elegivelReforco && bestNe.credito) {
+          empModalState.creditoDisponivel = bestNe.credito;
+          empModalState.linkedZeroCredito = null;
+        } else {
+          empModalState.creditoDisponivel = "";
+          empModalState.linkedZeroCredito = bestNe.credito
+            ? { indicador: bestNe.credito, saldo: Number(bestNe.saldoReforco || 0), natureza: bestNe.nd || "" }
+            : null;
+        }
+      } else if (empModalState.tipo === "anulacao" && bestNe.credito) {
         empModalState.creditoDisponivel = bestNe.credito;
       }
     } else {
@@ -8054,17 +8106,35 @@
         <div class="emp-col-full">
           <div class="emp-field-lbl">
             <span>Crédito Disponível <span class="emp-req-dot">*</span></span>
-            <span class="emp-field-hint">${selectedCred ? `Saldo livre: ${esc(empFmtBRL(selectedCred.saldo))}` : "Selecione o crédito correspondente"}</span>
+            <span class="emp-field-hint">${selectedCred
+              ? (Number(selectedCred.saldo || 0) > 0
+                ? `Saldo livre: ${esc(empFmtBRL(selectedCred.saldo))}`
+                : `Sem crédito disponível (IL zerado · ${esc(empFmtBRL(0))})`)
+              : (empModalState.linkedZeroCredito
+                ? `IL ${esc(empModalState.linkedZeroCredito.indicador)} vinculado está zerado (R$ 0,00)`
+                : "Selecione um crédito com saldo livre")}</span>
           </div>
           <button type="button" id="emp-cred-trigger" class="emp-combo-trigger" aria-expanded="${empModalState.creditoOpen ? "true" : "false"}">
             <span class="emp-combo-main">
               <span class="emp-combo-title">${empModalState.creditoDisponivel ? esc(empModalState.creditoDisponivel) : "Selecionar Crédito Disponível"}</span>
               <span class="emp-combo-sub">${selectedCred
-                ? `Natureza ${esc(selectedCred.natureza || "não informada")} · PTRES ${esc(selectedCred.ptres || "não informado")} · Saldo ${esc(empFmtBRL(selectedCred.saldo))}`
-                : "Escolha um crédito da unidade ou digite o código"}</span>
+                ? (Number(selectedCred.saldo || 0) > 0
+                  ? `Natureza ${esc(selectedCred.natureza || "não informada")} · PTRES ${esc(selectedCred.ptres || "não informado")} · Saldo livre ${esc(empFmtBRL(selectedCred.saldo))}`
+                  : `Indicador zerado (R$ 0,00) · Sem crédito disponível para empenhar`)
+                : (empModalState.linkedZeroCredito
+                  ? `IL vinculado ao contrato (${esc(empModalState.linkedZeroCredito.indicador)}) está zerado — escolha um indicador com saldo livre`
+                  : "Escolha um indicador com saldo livre ou digite o código")}</span>
             </span>
             <svg class="mo-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
+          ${(!empModalState.creditoDisponivel && empModalState.linkedZeroCredito) ? `
+            <div class="emp-credit-zero-warn" role="status">
+              <strong>Sem crédito disponível no indicador vinculado (${esc(empModalState.linkedZeroCredito.indicador)}):</strong> saldo atual R$ 0,00. O indicador continua vinculado ao histórico do contrato, mas é necessário selecionar um crédito com saldo livre para empenhar.
+            </div>` : ""}
+          ${(selectedCred && Number(selectedCred.saldo || 0) <= 0) ? `
+            <div class="emp-credit-zero-warn is-error" role="alert">
+              <strong>Indicador ${esc(selectedCred.indicador)} sem saldo (R$ 0,00):</strong> não há crédito disponível para empenhar neste indicador.
+            </div>` : ""}
           ${empModalState.creditoOpen ? `
             <div class="emp-combo-panel" id="emp-cred-panel">
               <input id="emp-cred-search" type="text" class="emp-combo-search" placeholder="Filtrar por código, natureza, plano interno ou PTRES..." value="${esc(empModalState.creditoQuery)}" />
@@ -8112,7 +8182,9 @@
                   ? `${esc(selectedNe.ne || selectedNe.identificador)}${selectedNe.identificador && selectedNe.ne ? ` · ${esc(selectedNe.identificador)}` : ""}`
                   : "Selecionar Nota de Empenho"}</span>
                 <span class="emp-combo-sub">${selectedNe
-                  ? `${selectedNe.credito ? `Crédito Disponível ${esc(selectedNe.credito)} · ` : ""}${empModalState.tipo === "reforco" ? `Saldo p/ reforço: ${esc(empFmtBRL(selectedNe.saldoReforco))}` : `A liquidar: ${esc(empFmtBRL(selectedNe.saldoLiquidar))}`} · Atual ${esc(empFmtBRL(selectedNe.valorAtual))}`
+                  ? `${selectedNe.credito ? `${(empModalState.tipo === "reforco" && selectedNe.saldoReforco > 0) ? "Crédito Disponível" : "IL vinculado"} ${esc(selectedNe.credito)} · ` : ""}${empModalState.tipo === "reforco"
+                    ? (selectedNe.saldoReforco > 0 ? `Saldo livre p/ reforço: ${esc(empFmtBRL(selectedNe.saldoReforco))}` : "Sem crédito disponível p/ reforço (R$ 0,00)")
+                    : `A liquidar: ${esc(empFmtBRL(selectedNe.saldoLiquidar))}`} · Atual ${esc(empFmtBRL(selectedNe.valorAtual))}`
                   : "Escolha o empenho do contrato que receberá o ajuste"}</span>
               </span>
               <svg class="mo-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
@@ -8121,29 +8193,33 @@
               <div class="emp-ne-cross-strip">
                 <span class="emp-ctt-chip"><strong>NE:</strong> ${esc(selectedNe.ne || "—")}</span>
                 ${selectedNe.identificador ? `<span class="emp-ctt-chip"><strong>ID:</strong> ${esc(selectedNe.identificador)}</span>` : ""}
-                ${selectedNe.credito ? `<span class="emp-ctt-chip"><strong>Crédito Disponível:</strong> ${esc(selectedNe.credito)}</span>` : ""}
+                ${selectedNe.credito ? `<span class="emp-ctt-chip"><strong>${(empModalState.tipo === "reforco" && selectedNe.saldoReforco > 0) ? "Crédito Disponível:" : "IL vinculado:"}</strong> ${esc(selectedNe.credito)}</span>` : ""}
                 ${selectedNe.pi ? `<span class="emp-ctt-chip"><strong>PI:</strong> ${esc(selectedNe.pi)}</span>` : ""}
                 ${selectedNe.ptres ? `<span class="emp-ctt-chip"><strong>PTRES:</strong> ${esc(selectedNe.ptres)}</span>` : ""}
-                <span class="emp-ctt-chip ${selectedNe.saldoReforco > 0 ? "saldo-ok" : ""}">
-                  <strong>${empModalState.tipo === "reforco" ? "Saldo p/ reforço:" : "A liquidar:"}</strong> ${esc(empFmtBRL(empModalState.tipo === "reforco" ? selectedNe.saldoReforco : selectedNe.saldoLiquidar))}
+                <span class="emp-ctt-chip ${empModalState.tipo === "reforco" ? (selectedNe.saldoReforco > 0 ? "saldo-ok" : "saldo-zero-warn") : (selectedNe.saldoLiquidar > 0 ? "saldo-ok" : "saldo-zero-warn")}">
+                  <strong>${empModalState.tipo === "reforco" ? (selectedNe.saldoReforco > 0 ? "Saldo p/ reforço:" : "Crédito p/ reforço:") : "A liquidar:"}</strong> ${esc(empModalState.tipo === "reforco" ? (selectedNe.saldoReforco > 0 ? empFmtBRL(selectedNe.saldoReforco) : "Zerado (R$ 0,00)") : empFmtBRL(selectedNe.saldoLiquidar))}
                 </span>
-              </div>` : ""}
+              </div>
+              ${(empModalState.tipo === "reforco" && selectedNe.saldoReforco <= 0) ? `
+                <div class="emp-credit-zero-warn" role="status">
+                  <strong>Sem crédito disponível para reforço:</strong> o indicador de lotação ${esc(selectedNe.credito || "deste empenho")} está zerado (R$ 0,00). Ele segue vinculado ao contrato apenas como referência histórica.
+                </div>` : ""}` : ""}
             ${empModalState.neOpen ? `
               <div class="emp-combo-panel" id="emp-ne-panel">
                 <div class="emp-combo-list">
                   ${nes.map((item) => {
                     const active = item.ne === empModalState.empenhoOrigem && item.identificador === empModalState.identificadorOrigem;
                     return `
-                      <button type="button" class="mo-dd-opt ${active ? "active" : ""}" data-emp-ne="${esc(item.ne)}" data-emp-ident="${esc(item.identificador)}" data-emp-ne-cred="${esc(item.credito || "")}">
+                      <button type="button" class="mo-dd-opt ${active ? "active" : ""}" data-emp-ne="${esc(item.ne)}" data-emp-ident="${esc(item.identificador)}" data-emp-ne-cred="${esc(item.credito || "")}" data-emp-ne-saldo="${esc(String(item.saldoReforco || 0))}">
                         <span class="mo-dd-opt-body">
                           <span>${esc(item.ne || item.identificador)}${item.identificador && item.ne ? ` · ${esc(item.identificador)}` : ""}</span>
                           <span class="mo-dd-opt-sub">${[
-                            item.credito ? `Crédito ${item.credito}` : "Sem crédito vinculado",
-                            empModalState.tipo === "reforco" ? `Saldo livre: ${empFmtBRL(item.saldoReforco)}` : `A liquidar: ${empFmtBRL(item.saldoLiquidar)}`,
+                            item.credito ? `${(empModalState.tipo === "reforco" && item.saldoReforco > 0) ? "Crédito" : "IL"} ${item.credito}` : "Sem IL vinculado",
+                            empModalState.tipo === "reforco" ? (item.saldoReforco > 0 ? `Saldo livre: ${empFmtBRL(item.saldoReforco)}` : "Sem saldo p/ reforço (R$ 0,00)") : `A liquidar: ${empFmtBRL(item.saldoLiquidar)}`,
                             item.data,
                           ].filter(Boolean).join(" · ")}</span>
                         </span>
-                        <span class="emp-saldo-badge ${(empModalState.tipo === "reforco" ? item.saldoReforco : item.saldoLiquidar) > 0 ? "" : "zero"}">${esc(empFmtBRL(empModalState.tipo === "reforco" ? item.saldoReforco : item.valorAtual))}</span>
+                        <span class="emp-saldo-badge ${(empModalState.tipo === "reforco" ? item.saldoReforco : item.saldoLiquidar) > 0 ? "" : "zero"}">${esc(empModalState.tipo === "reforco" ? (item.saldoReforco > 0 ? empFmtBRL(item.saldoReforco) : "Zerado") : empFmtBRL(item.valorAtual))}</span>
                       </button>`;
                   }).join("")}
                 </div>
@@ -8211,25 +8287,42 @@
       if (!q) return true;
       return normSearchText(`${il.indicador} ${il.natureza} ${il.subelemento} ${il.ptres} ${il.plano_interno} ${il.acao} ${il.notas_credito}`).includes(q);
     });
-    const parts = list.slice(0, 60).map((il) => {
+    const comSaldo = list
+      .filter((il) => Number(il.saldo || 0) > 0)
+      .sort((a, b) => Number(b.saldo || 0) - Number(a.saldo || 0));
+    const zerados = list.filter((il) => Number(il.saldo || 0) <= 0);
+
+    const renderOpt = (il, isZero) => {
       const code = String(il.indicador || "").trim().toUpperCase();
       const active = code === String(empModalState.creditoDisponivel || "").toUpperCase();
       const saldo = Number(il.saldo || 0);
       return `
-        <button type="button" class="mo-dd-opt ${active ? "active" : ""}" data-emp-cred="${esc(code)}">
+        <button type="button" class="mo-dd-opt ${active ? "active" : ""} ${isZero ? "is-zero-disabled" : ""}" ${isZero ? `disabled aria-disabled="true" title="Indicador zerado (R$ 0,00) — sem crédito disponível para empenhar"` : `data-emp-cred="${esc(code)}"`}>
           <span class="mo-dd-opt-body">
             <span>${esc(code)}${il.plano_interno ? ` · PI ${esc(il.plano_interno)}` : ""}</span>
-            <span class="mo-dd-opt-sub">${[il.natureza ? `ND ${il.natureza}` : "", il.ptres ? `PTRES ${il.ptres}` : "", il.acao ? `Ação ${il.acao}` : ""].filter(Boolean).join(" · ")}</span>
+            <span class="mo-dd-opt-sub">${[il.natureza ? `ND ${il.natureza}` : "", il.ptres ? `PTRES ${il.ptres}` : "", il.acao ? `Ação ${il.acao}` : "", isZero ? "Sem saldo para empenhar" : ""].filter(Boolean).join(" · ")}</span>
           </span>
-          <span class="emp-saldo-badge ${saldo > 0 ? "" : "zero"}">${esc(empFmtBRL(saldo))}</span>
+          <span class="emp-saldo-badge ${isZero ? "zero" : ""}">${esc(isZero ? "Zerado" : empFmtBRL(saldo))}</span>
         </button>`;
-    });
+    };
+
+    const parts = [];
+    if (comSaldo.length) {
+      parts.push(`<div class="emp-dd-group-lbl">Com saldo disponível (${comSaldo.length})</div>`);
+      parts.push(...comSaldo.slice(0, 50).map((il) => renderOpt(il, false)));
+    } else {
+      parts.push(`<div class="ck-ns-resp-empty">Nenhum indicador com saldo disponível corresponde à busca.</div>`);
+    }
+    if (zerados.length && (q || !comSaldo.length)) {
+      parts.push(`<div class="emp-dd-group-lbl is-muted">Indicadores vinculados sem saldo (indisponíveis para empenho · ${zerados.length})</div>`);
+      parts.push(...zerados.slice(0, 20).map((il) => renderOpt(il, true)));
+    }
     if (qUp && !list.some((il) => String(il.indicador || "").toUpperCase() === qUp)) {
       parts.push(`
         <button type="button" class="mo-dd-opt" style="border-style:dashed;" data-emp-cred="${esc(qUp)}">
           <span class="mo-dd-opt-body">
             <span>Usar código “${esc(qUp)}”</span>
-            <span class="mo-dd-opt-sub">Selecionar este Crédito Disponível diretamente no SILOMS</span>
+            <span class="mo-dd-opt-sub">Consultar este Crédito Disponível diretamente no SILOMS</span>
           </span>
         </button>`);
     }
@@ -8468,7 +8561,14 @@
       opt.onclick = () => {
         empModalState.empenhoOrigem = opt.dataset.empNe || "";
         empModalState.identificadorOrigem = opt.dataset.empIdent || "";
-        if (opt.dataset.empNeCred) empModalState.creditoDisponivel = opt.dataset.empNeCred;
+        const neCred = String(opt.dataset.empNeCred || "").trim().toUpperCase();
+        const neSaldo = Number(opt.dataset.empNeSaldo || 0);
+        if (empModalState.tipo === "reforco") {
+          empModalState.creditoDisponivel = neSaldo > 0 ? neCred : "";
+          empModalState.linkedZeroCredito = neSaldo <= 0 && neCred ? { indicador: neCred, saldo: 0 } : null;
+        } else if (neCred) {
+          empModalState.creditoDisponivel = neCred;
+        }
         empModalState.neOpen = false;
         empModalState.valor = "";
         empModalState.quantidadeAjuste = "";
@@ -8619,14 +8719,36 @@
         empFocusValorInput();
         return;
       }
+      const valorNum = empParseBRLInput(valorLimpo);
+      if (valorNum <= 0) {
+        empModalState.error = "Informe um Valor Total maior que zero.";
+        renderEmpenhoModal();
+        empFocusValorInput();
+        return;
+      }
       if (!String(empModalState.natureza || "").trim() || !String(empModalState.subelemento || "").trim()) {
         empModalState.error = "Informe a Natureza de Despesa e o Subelemento.";
         renderEmpenhoModal();
         return;
       }
-      if (!String(empModalState.creditoDisponivel || "").trim()) {
-        empModalState.error = "Selecione o Crédito Disponível antes de continuar.";
+      const credCode = String(empModalState.creditoDisponivel || "").trim().toUpperCase();
+      if (!credCode) {
+        empModalState.error = empModalState.linkedZeroCredito
+          ? `O indicador vinculado (${empModalState.linkedZeroCredito.indicador}) está zerado (R$ 0,00). Selecione um Crédito Disponível com saldo livre para empenhar.`
+          : "Selecione um Crédito Disponível com saldo livre antes de continuar.";
         renderEmpenhoModal();
+        return;
+      }
+      const credObj = (empModalState.creditos || []).find((x) => String(x.indicador || "").trim().toUpperCase() === credCode);
+      if (credObj && Number(credObj.saldo || 0) <= 0) {
+        empModalState.error = `O indicador ${credCode} está com saldo zerado (R$ 0,00) e não possui crédito disponível para empenhar.`;
+        renderEmpenhoModal();
+        return;
+      }
+      if (credObj && valorNum > Number(credObj.saldo || 0) + 0.001) {
+        empModalState.error = `O valor informado (${empFmtBRL(valorNum)}) excede o saldo disponível (${empFmtBRL(credObj.saldo)}) no indicador ${credCode}.`;
+        renderEmpenhoModal();
+        empFocusValorInput();
         return;
       }
       if (!String(empModalState.descricao || "").trim()) {
@@ -8640,6 +8762,18 @@
         renderEmpenhoModal();
         return;
       }
+      const nes = empGetLinkedNEs(c);
+      const selectedNe = nes.find((x) => x.ne === empModalState.empenhoOrigem || x.identificador === empModalState.identificadorOrigem) || null;
+      if (empModalState.tipo === "reforco" && selectedNe && !selectedNe.elegivelReforco) {
+        empModalState.error = `O indicador de lotação ${selectedNe.credito ? `${selectedNe.credito} vinculado` : "vinculado"} à NE ${selectedNe.ne || selectedNe.identificador} está zerado (R$ 0,00). Não há crédito disponível para reforço.`;
+        renderEmpenhoModal();
+        return;
+      }
+      if (empModalState.tipo === "anulacao" && selectedNe && Number(selectedNe.saldoLiquidar || 0) <= 0) {
+        empModalState.error = `A NE ${selectedNe.ne || selectedNe.identificador} não possui saldo a liquidar disponível para anulação.`;
+        renderEmpenhoModal();
+        return;
+      }
       if (empModalState.modoAjuste === "quantidade" && !qtdLimpa) {
         empModalState.error = "Informe a quantidade para o ajuste.";
         renderEmpenhoModal();
@@ -8647,10 +8781,20 @@
         return;
       }
       if (empModalState.modoAjuste !== "quantidade" && !valorLimpo) {
-        empModalState.error = `Informe o valor do ${empTipoLabel(empModalState.tipo).toLowerCase()}.`;
+        const prep = empModalState.tipo === "anulacao" ? "da" : "do";
+        empModalState.error = `Informe o valor ${prep} ${empTipoLabel(empModalState.tipo).toLowerCase()}.`;
         renderEmpenhoModal();
         empFocusValorInput();
         return;
+      }
+      if (empModalState.tipo === "reforco" && empModalState.modoAjuste !== "quantidade" && selectedNe) {
+        const valorNum = empParseBRLInput(valorLimpo);
+        if (valorNum > Number(selectedNe.saldoReforco || 0) + 0.001) {
+          empModalState.error = `O valor do reforço (${empFmtBRL(valorNum)}) excede o saldo disponível (${empFmtBRL(selectedNe.saldoReforco)}) no indicador ${selectedNe.credito}.`;
+          renderEmpenhoModal();
+          empFocusValorInput();
+          return;
+        }
       }
     }
 
