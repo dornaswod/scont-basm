@@ -18,3 +18,7 @@
 
 ## Fase 3 — Operação
 [Crítica e fila](critica-ux-e-kanban.md). Cmd+K pesquisa processos, contratos, entrada SIGADAER e mensagens visíveis em memória. Empenho em reais, ajustes com quatro casas e quantidade com seis. Conferência perde validade após edição. Corrigidos filtros, rodapés e ação cortada em 1440×900. Removida chamada inexistente a ensureToastStack que interrompia dois canais. Próximo passo — rodada integrada e publicação.
+
+## Validação da entrega 472c1e4
+- Chrome local com Supabase simulado, 7 abas × 3 larguras × 3 resoluções. Sem erro de console e sem overflow horizontal. No celular a barra inferior cobre parte da lista durante rolagem, com as 12 linhas alcançáveis. Testes de formulário, payload de simulação, prévia obsoleta, fila, busca, corpo HTML e texto, canal interrompido e retorno online. A medição local de 12–13 ms cobre o tratamento síncrono de duas entregas do mesmo evento, sem transporte de rede.
+- Shell v68 validado com versão estrita, sintaxe JS e ICM. Agente 89 testes e 31 subtestes, CLI 12 testes. Sem executar mutações corporativas. Validar no iMac a versão carregada, intervalos efetivos e latências ponta a ponta da primeira novidade por fonte.
