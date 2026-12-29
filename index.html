@@ -5456,7 +5456,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=53';
+          s.src = 'pag-pdf.js?v=54';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -7508,7 +7508,7 @@
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=53';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=54';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -7516,7 +7516,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=53';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=54';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
