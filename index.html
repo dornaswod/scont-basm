@@ -15,7 +15,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=60"></script>
+  <script defer src="motion.js?v=61"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -591,6 +591,38 @@
       cursor: pointer;
       white-space: nowrap;
     }
+
+    .team-volume-banner {
+      padding: 13px 15px;
+      margin-bottom: 14px;
+      background: rgba(245, 248, 253, 0.92);
+      border: 1px solid rgba(30, 100, 183, 0.18);
+      border-radius: var(--radius-card);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .team-volume-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .team-volume-title { font-size: 13.5px; font-weight: 600; color: var(--text-title); }
+    .team-volume-badge { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: var(--radius-pill); background: rgba(166, 99, 8, 0.11); color: #A66308; }
+    .team-volume-desc { font-size: 12.5px; color: var(--text-body); line-height: 1.4; }
+    .team-volume-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+    .team-volume-chip { padding: 8px 10px; border-radius: 11px; background: rgba(255, 255, 255, 0.85); border: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 2px; }
+    .team-volume-chip strong { font-size: 12.5px; color: var(--text-title); }
+    .team-volume-chip span { font-size: 11.5px; color: var(--text-meta); }
+    .member-sla-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
+    .member-sla-pill { font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 999px; background: rgba(11, 42, 82, 0.06); color: var(--text-body); }
+    .member-sla-pill.err { background: rgba(184, 50, 39, 0.10); color: #B83227; font-weight: 600; }
+    .member-sla-pill.warn { background: rgba(166, 99, 8, 0.11); color: #A66308; font-weight: 600; }
+    .member-sla-pill.ok { background: rgba(27, 122, 80, 0.10); color: #1B7A50; }
+    .member-queue-toggle { margin-left: auto; border: none; background: transparent; color: var(--accent-text); font-size: 11.5px; font-weight: 600; cursor: pointer; padding: 2px 6px; border-radius: 8px; }
+    .member-queue-toggle:hover { background: var(--accent-soft); }
+    .member-queue-list { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 6px; }
+    .member-queue-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; border-radius: 10px; background: rgba(248, 250, 253, 0.9); border: 1px solid rgba(15, 35, 65, 0.07); cursor: pointer; transition: background 0.14s ease; }
+    .member-queue-item:hover { background: #fff; border-color: rgba(30, 100, 183, 0.22); }
+    .member-queue-main { min-width: 0; flex: 1; }
+    .member-queue-title { font-size: 12px; font-weight: 600; color: var(--text-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .member-queue-meta { font-size: 11px; color: var(--text-meta); margin-top: 1px; }
 
     .ios-list { display: flex; flex-direction: column; }
 
@@ -3164,7 +3196,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="motion.css?v=60" />
+  <link rel="stylesheet" href="motion.css?v=61" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -4724,13 +4756,66 @@
       return p.pauseUntil >= toISO(new Date());
     }
 
+    function getProgressSlaInfo(p) {
+      const days = Math.max(0, Number(p?.diasParado || 0));
+      const prioGestor = String(p?.prioridadeGestor || '').toLowerCase();
+      const rawTxt = `${p?.nome || ''} ${p?.tipo || ''} ${p?.prioridadeMotivo || ''}`
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const isUrgencyOverride = prioGestor === 'urgente'
+        || prioGestor === 'critica'
+        || /\b(urgente|vigencia vencid|vence em|prazo legal vencid|imediato)\b/.test(rawTxt);
+
+      const isComplexLegal = p?.tipo === 'Termo Aditivo'
+        || p?.tipo === 'Prazo Legal / CJU'
+        || (typeof LEGAL_ASSIGNEE_RULES !== 'undefined' && LEGAL_ASSIGNEE_RULES.some(r => r.re.test(rawTxt)));
+
+      if (isUrgencyOverride) {
+        return {
+          category: 'prioridade_maxima',
+          label: 'Prioridade máxima',
+          windowDays: 1,
+          daysWithoutUpdate: days,
+          overdue: days >= 1,
+          dueSoon: days === 0,
+          priorityOverride: true,
+          urgencyScore: 1000 + days * 20,
+        };
+      }
+      if (isComplexLegal) {
+        return {
+          category: 'juridico_complexo',
+          label: 'Jurídico / complexo (5d úteis)',
+          windowDays: 5,
+          daysWithoutUpdate: days,
+          overdue: days > 5,
+          dueSoon: days >= 4 && days <= 5,
+          priorityOverride: false,
+          urgencyScore: (days > 5 ? 400 : 100) + (days - 5) * 15 + days * 4,
+        };
+      }
+      return {
+        category: 'rotina',
+        label: 'Rotina (2d úteis)',
+        windowDays: 2,
+        daysWithoutUpdate: days,
+        overdue: days > 2,
+        dueSoon: days === 2,
+        priorityOverride: false,
+        urgencyScore: (days > 2 ? 350 : 80) + (days - 2) * 18 + days * 4,
+      };
+    }
+
     function getProcessStatus(p) {
       if (isSnoozed(p)) {
         return { key: 'snoozed', label: `Pausado até ${fmtShortDateBR(p.pauseUntil)}`, color: '#56687E' };
       }
-      const sla = p.coluna === 'scont'
-        ? (TYPE_META[p.tipo]?.sla || 5)
-        : (p.coluna === 'basm' ? Number(state.settings.sla_basm_dias || 5) : Number(state.settings.sla_externo_dias || 15));
+      if (p.coluna === 'scont') {
+        const info = getProgressSlaInfo(p);
+        if (info.overdue) return { key: 'overdue', label: `Sem andamento > ${info.windowDays}d`, color: '#B83227' };
+        if (info.dueSoon || info.priorityOverride) return { key: 'attention', label: info.priorityOverride ? 'Prioridade máxima' : 'Atualizar em breve', color: '#A66308' };
+        return { key: 'ontrack', label: 'Andamento em dia', color: '#1B7A50' };
+      }
+      const sla = p.coluna === 'basm' ? Number(state.settings.sla_basm_dias || 5) : Number(state.settings.sla_externo_dias || 15);
       if (p.diasParado >= sla) return { key: 'overdue', label: 'Atrasado', color: '#B83227' };
       if (p.diasParado >= Math.max(1, Math.ceil(sla * 0.7))) return { key: 'attention', label: 'Atenção', color: '#A66308' };
       return { key: 'ontrack', label: 'No prazo', color: '#1B7A50' };
@@ -4763,7 +4848,88 @@
       const excluded = isExcludedFromEscalation(member);
       const overloaded = !excluded && (count > Number(state.settings.limite_processos || 3) || points > Number(state.settings.limite_pontos || 8));
       const leaveConflict = !excluded && Boolean(member.onLeave && count > 0);
-      return { assignedAll, count, points, overloaded, leaveConflict, excluded, avgDays: getMemberAvgInt(member) };
+      const prioritizedQueue = assignedAll
+        .map(p => ({ p, sla: getProgressSlaInfo(p) }))
+        .sort((a, b) => b.sla.urgencyScore - a.sla.urgencyScore || b.p.diasParado - a.p.diasParado);
+      const staleCount = prioritizedQueue.filter(x => x.sla.overdue).length;
+      const priorityCount = prioritizedQueue.filter(x => x.sla.priorityOverride).length;
+      const rotinaOverdue = prioritizedQueue.filter(x => x.sla.category === 'rotina' && x.sla.overdue).length;
+      const legalOverdue = prioritizedQueue.filter(x => x.sla.category === 'juridico_complexo' && x.sla.overdue).length;
+      // Capacidade estimada de giro diário (atualizações/dia útil) dimensionada à fila real do militar
+      const avgDays = getMemberAvgInt(member);
+      const dailyTurnover = Math.max(4, Math.min(12, avgDays ? Math.round(14 / Math.max(1.5, avgDays)) : 6));
+      const estDaysToClearStale = staleCount > 0 ? Math.max(1, Math.ceil(staleCount / dailyTurnover)) : 0;
+      return {
+        assignedAll,
+        prioritizedQueue,
+        count,
+        points,
+        overloaded,
+        leaveConflict,
+        excluded,
+        avgDays,
+        staleCount,
+        priorityCount,
+        rotinaOverdue,
+        legalOverdue,
+        dailyTurnover,
+        estDaysToClearStale,
+      };
+    }
+
+    function computeTeamLoadAssessment(teamStats) {
+      const leaveConflicts = (teamStats || []).filter(t => t.stats.leaveConflict);
+      const active = (teamStats || []).filter(t => !t.member.onLeave && !t.stats.excluded);
+      const limProc = Math.max(1, Number(state.settings.limite_processos || 3));
+      const limPts = Math.max(1, Number(state.settings.limite_pontos || 8));
+
+      if (!active.length) {
+        return { mode: 'normal', leaveConflicts, redistributable: [], sectionHighVolume: false, active };
+      }
+
+      const sortedByLoad = [...active].sort((a, b) => b.stats.points - a.stats.points || b.stats.count - a.stats.count);
+      const maxItem = sortedByLoad[0];
+      const minItem = sortedByLoad[sortedByLoad.length - 1];
+      const allHighVolume = active.every(t => t.stats.count > limProc || t.stats.points > limPts);
+
+      // Destinatário elegível precisa ter margem real (não estar ele próprio saturado)
+      const absorbCapCount = Math.max(limProc * 3, 12);
+      const absorbCapPts = Math.max(limPts * 3, 24);
+      const minHasHeadroom = minItem && minItem.stats.count <= absorbCapCount && minItem.stats.points <= absorbCapPts;
+
+      const redistributable = [];
+      if (active.length >= 2 && minHasHeadroom) {
+        sortedByLoad.forEach(t => {
+          if (t.member.id === minItem.member.id) return;
+          const diffCount = t.stats.count - minItem.stats.count;
+          const diffPts = t.stats.points - minItem.stats.points;
+          const ratio = t.stats.count / Math.max(1, minItem.stats.count);
+          if ((t.stats.overloaded && (diffCount >= 4 || diffPts >= 8) && ratio >= 1.35)) {
+            redistributable.push({
+              ...t,
+              suggestedTarget: minItem.member,
+              diffCount,
+              diffPts,
+            });
+          }
+        });
+      }
+
+      const sectionHighVolume = allHighVolume && redistributable.length === 0;
+      return {
+        mode: redistributable.length ? 'imbalance' : (sectionHighVolume ? 'section_high_volume' : 'normal'),
+        leaveConflicts,
+        redistributable,
+        sectionHighVolume,
+        active,
+        maxItem,
+        minItem,
+      };
+    }
+
+    function toggleMemberQueue(memberId) {
+      ui.expandedTeamQueueId = ui.expandedTeamQueueId === memberId ? null : memberId;
+      renderAll();
     }
 
     /* ==========================================================================
@@ -5286,7 +5452,9 @@
       isExcludedFromEscalation,
       getOperationalTeam,
       suggestAssigneeForProcess,
-      getMemberStats
+      getMemberStats,
+      getProgressSlaInfo,
+      computeTeamLoadAssessment,
     };
 
     function getGreeting() {
@@ -5426,7 +5594,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=60';
+          s.src = 'pag-pdf.js?v=61';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -5961,7 +6129,7 @@
       const teamStats = operationalTeam
         .map(m => ({ member: m, stats: getMemberStats(m) }))
         .sort((a, b) => b.stats.points - a.stats.points || b.stats.count - a.stats.count);
-      const overloaded = teamStats.filter(t => t.stats.overloaded || t.stats.leaveConflict);
+      const loadAssessment = computeTeamLoadAssessment(teamStats);
 
       const actionQueueAll = buildOverviewActionQueue(scoped);
       const activeKpi = ui.overviewKpiFilter || 'all';
@@ -6180,17 +6348,48 @@
           `}
         </section>
 
-        ${isGestor() && ui.scope === 'all' && overloaded.length ? overloaded.map(o => `
+        ${isGestor() && ui.scope === 'all' && loadAssessment.leaveConflicts.length ? loadAssessment.leaveConflicts.map(o => `
           <div class="overload-banner">
             <div>
-              <div class="overload-title">${o.stats.leaveConflict ? 'Militar em férias com demanda ativa' : 'Sobrecarga detectada na seção'}</div>
-              <div class="overload-desc">${esc(o.member.name)} acumula ${o.stats.count} processos e ${o.stats.points} pontos de esforço.</div>
+              <div class="overload-title">Militar em férias com demanda ativa</div>
+              <div class="overload-desc">${esc(o.member.name)} está em férias com ${o.stats.count} ${o.stats.count === 1 ? 'processo atribuído' : 'processos atribuídos'}.</div>
+            </div>
+            ${loadAssessment.active.length ? `
+              <div class="overload-actions">
+                <button type="button" class="overload-btn" onclick="openRedistSheet('${o.member.id}')">Redistribuir</button>
+              </div>` : ''}
+          </div>
+        `).join('') : ''}
+
+        ${isGestor() && ui.scope === 'all' && loadAssessment.redistributable.length ? loadAssessment.redistributable.map(o => `
+          <div class="overload-banner">
+            <div>
+              <div class="overload-title">Desequilíbrio relevante na distribuição</div>
+              <div class="overload-desc">${esc(o.member.name)} está com ${o.stats.count} processos (${o.stats.points} pts), ${o.diffCount} acima de ${esc(o.suggestedTarget.shortName)} (${loadAssessment.minItem.stats.count} processos).</div>
             </div>
             <div class="overload-actions">
               <button type="button" class="overload-btn" onclick="openRedistSheet('${o.member.id}')">Redistribuir</button>
             </div>
           </div>
         `).join('') : ''}
+
+        ${isGestor() && ui.scope === 'all' && loadAssessment.sectionHighVolume ? `
+          <div class="team-volume-banner" role="status">
+            <div class="team-volume-head">
+              <div class="team-volume-title">Volume elevado na seção</div>
+              <span class="team-volume-badge">Efetivo ativo integralmente ocupado (${loadAssessment.active.length})</span>
+            </div>
+            <div class="team-volume-desc">Toda a equipe operacional ativa está com fila acima do limite nominal; acompanhe o giro de andamento (rotina ≤ 2d úteis · jurídico ≤ 5d úteis) pela fila priorizada abaixo.</div>
+            <div class="team-volume-compare">
+              ${loadAssessment.active.map(t => `
+                <div class="team-volume-chip">
+                  <strong>${esc(t.member.name)}</strong>
+                  <span>${t.stats.count} processos · ${t.stats.staleCount} fora da janela · giro ~${t.stats.dailyTurnover}/dia</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
 
         ${isGestor() && window.SCONT_SILOMS_HUB && typeof window.SCONT_SILOMS_HUB.renderOverviewAssinaturasGestor === 'function'
           ? window.SCONT_SILOMS_HUB.renderOverviewAssinaturasGestor()
@@ -6277,28 +6476,59 @@
         ${isGestor() && teamStats.length ? `
           <section id="card-distribuicao" class="glass-card section-block">
             <div class="card-header">
-              <h2 class="card-heading">Distribuição da equipe</h2>
+              <div>
+                <h2 class="card-heading">Equipe e prazos de andamento</h2>
+                <div class="row-meta" style="margin-top:2px;">Rotina: atualizar em até 2d úteis · Jurídico/complexo: até 5d úteis · Urgências sobrepõem</div>
+              </div>
               <button type="button" class="text-action-btn" onclick="openTeamSheet()">Limites</button>
             </div>
             <div class="ios-list">
               ${teamStats.map(({ member, stats }) => {
-                const maxPts = Math.max(Number(state.settings.limite_pontos || 8), 1);
-                const pct = Math.min(Math.round((stats.points / maxPts) * 100), 100);
-                const barColor = (stats.overloaded || stats.leaveConflict) ? 'var(--red)' : member.color;
-                const speedStr = stats.avgDays !== null ? ` · <span class="avg-pill" title="Tempo médio de despacho">⌀ ${formatDaysInt(stats.avgDays)}</span>` : '';
+                const maxTeamCount = Math.max(1, ...teamStats.map(t => t.stats.count));
+                const pct = Math.max(6, Math.round((stats.count / maxTeamCount) * 100));
+                const isRedistTarget = loadAssessment.redistributable.some(r => r.member.id === member.id);
+                const barColor = (stats.leaveConflict || isRedistTarget) ? 'var(--red)' : (loadAssessment.sectionHighVolume ? '#1E64B7' : member.color);
+                const speedStr = stats.avgDays !== null ? ` · <span class="avg-pill" title="Tempo médio entre despachos">⌀ ${formatDaysInt(stats.avgDays)}</span>` : '';
+                const isQueueOpen = ui.expandedTeamQueueId === member.id;
                 return `
-                  <div class="member-row" onclick="switchTab('kanban',{clearFilters:true,col:0,member:'${member.id}'})">
-                    <div class="member-row-top">
+                  <div class="member-row" style="cursor:default;">
+                    <div class="member-row-top" style="cursor:pointer;" onclick="switchTab('kanban',{clearFilters:true,col:0,member:'${member.id}'})" title="Abrir Quadro filtrado por ${esc(member.shortName)}">
                       <span class="member-identity">
                         ${renderAvatar(member, 22)}
                         <span>${esc(member.name)}</span>
                         ${member.onLeave ? `<span class="leave-tag">Férias</span>` : ''}
                       </span>
-                      <span class="member-stats" style="${(stats.overloaded || stats.leaveConflict) ? 'color:var(--red);font-weight:500;' : ''}">
+                      <span class="member-stats" style="${(stats.leaveConflict || isRedistTarget) ? 'color:var(--red);font-weight:500;' : ''}">
                         ${stats.count} ${stats.count === 1 ? 'processo' : 'processos'} · ${stats.points} pts${speedStr}
                       </span>
                     </div>
                     <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${barColor};"></div></div>
+                    <div class="member-sla-strip">
+                      ${stats.priorityCount ? `<span class="member-sla-pill err">${stats.priorityCount} prioridade máx.</span>` : ''}
+                      <span class="member-sla-pill ${stats.staleCount ? 'warn' : 'ok'}">${stats.staleCount ? `${stats.staleCount} fora da janela de andamento` : 'Andamento em dia'}</span>
+                      <span class="member-sla-pill" title="Capacidade estimada de atualizações por dia útil">Giro ~${stats.dailyTurnover}/dia${stats.estDaysToClearStale ? ` (~${stats.estDaysToClearStale}d p/ atualizar parados)` : ''}</span>
+                      ${stats.prioritizedQueue.length ? `
+                        <button type="button" class="member-queue-toggle" onclick="event.stopPropagation(); toggleMemberQueue('${member.id}')">
+                          ${isQueueOpen ? 'Recolher fila ▴' : `Fila priorizada (${stats.prioritizedQueue.length}) ▾`}
+                        </button>` : ''}
+                    </div>
+                    ${isQueueOpen ? `
+                      <div class="member-queue-list">
+                        ${stats.prioritizedQueue.slice(0, 12).map(({ p, sla }) => `
+                          <div class="member-queue-item" onclick="openDetailSheet('${esc(p.doc)}')">
+                            <div class="member-queue-main">
+                              <div class="member-queue-title">#${esc(p.doc)} · ${esc((p.nome || '').split(' — ')[0])}</div>
+                              <div class="member-queue-meta">${esc(sla.label)} · ${p.diasParado}d úteis sem atualização${p.despachoData ? ` · últ. ${esc(p.despachoData)}` : ''}</div>
+                            </div>
+                            <span class="member-sla-pill ${sla.priorityOverride ? 'err' : (sla.overdue ? 'warn' : 'ok')}">
+                              ${sla.priorityOverride ? 'Prioridade' : (sla.overdue ? `+${Math.max(1, p.diasParado - sla.windowDays)}d` : 'Em dia')}
+                            </span>
+                          </div>
+                        `).join('')}
+                        ${stats.prioritizedQueue.length > 12 ? `
+                          <button type="button" class="text-action-btn" style="align-self:flex-start;font-size:11.5px;" onclick="switchTab('kanban',{clearFilters:true,col:0,member:'${member.id}'})">Ver todos os ${stats.prioritizedQueue.length} no Quadro ›</button>
+                        ` : ''}
+                      </div>` : ''}
                   </div>
                 `;
               }).join('')}
@@ -7963,13 +8193,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=60';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=61';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=60';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=61';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -7977,7 +8207,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=60';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=61';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -7985,7 +8215,7 @@
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
-            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=60';
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=61';
             s4.onload = resolve; s4.onerror = reject;
             document.body.appendChild(s4);
           });
@@ -7993,7 +8223,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=60';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=61';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });

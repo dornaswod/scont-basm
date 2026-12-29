@@ -2426,6 +2426,17 @@
     const isSensitive = Boolean(msg.is_sensitive);
     const refsBridge = renderRefsBridgeHTML(msg);
 
+    const actionMetaMap = {
+      responder: { label: "Responder", tone: "info" },
+      encaminhar: { label: "Encaminhar", tone: "warn" },
+      acompanhar: { label: "Acompanhar", tone: "muted" },
+      arquivar: { label: "Arquivar", tone: "ok" },
+    };
+    const actKey = String(msg.ai_action_type || "").trim().toLowerCase();
+    const actMeta = actionMetaMap[actKey] || null;
+    const prioKey = String(msg.ai_priority || "").trim().toLowerCase();
+    const prioLabel = prioKey === "alta" ? "Prioridade alta" : (prioKey === "media" ? "Prioridade média" : "");
+
     return `
       <div class="zm-detail-toolbar">
         <div class="zm-detail-actions-primary">
@@ -2484,40 +2495,62 @@
         </div>
       </div>
 
-      <header class="zm-detail-header">
-        <div class="zm-detail-subject-row">
-          <h2 class="zm-detail-subject">${esc(msg.subject || "Sem assunto")}</h2>
+      ${(summaryText || actMeta) ? `
+        <section class="zm-summary-card zm-summary-top" aria-label="Resumo de IA">
+          <div class="zm-summary-card-head">
+            <div class="zm-summary-title-row">
+              <span class="zm-summary-badge-ico" aria-hidden="true">✦</span>
+              <span>Resumo de IA</span>
+              ${(isSensitive || msg.ai_provider_used === "local") ? `<span class="zm-local-pill">IA Local</span>` : ""}
+            </div>
+            <div class="zm-summary-pills">
+              ${prioLabel ? `<span class="zm-ai-pill ${prioKey === "alta" ? "err" : "warn"}">${esc(prioLabel)}</span>` : ""}
+              ${actMeta ? `<span class="zm-ai-pill ${esc(actMeta.tone)}">Ação sugerida: ${esc(actMeta.label)}</span>` : ""}
+            </div>
+          </div>
+          ${summaryText ? `<p class="zm-summary">${esc(summaryText)}</p>` : ""}
+        </section>` : ""}
+
+      <section class="zm-original-section" aria-label="Mensagem original">
+        <div class="zm-original-label-bar">
+          <span>Mensagem original</span>
           <span class="zm-acct-badge ${badge.cls}" title="${esc(badge.title)}">${esc(badge.shortAcct || badge.label)}</span>
         </div>
-        <div class="zm-detail-meta">
-          <div><strong>De:</strong> ${esc(formatSenderDisplay(msg))}${msg.from_email ? ` &lt;${esc(msg.from_email)}&gt;` : ""}</div>
-          ${toStr ? `<div><strong>Para:</strong> ${esc(toStr)}</div>` : ""}
-          ${ccStr ? `<div><strong>Cc:</strong> ${esc(ccStr)}</div>` : ""}
-          <div><strong>Data:</strong> <span class="tabular">${esc(formatFullDateTime(msg.received_at))}</span> · <strong>Conta:</strong> ${esc(badge.shortAcct || targetShort)}</div>
+
+        <header class="zm-detail-header">
+          <div class="zm-detail-subject-row">
+            <h2 class="zm-detail-subject">${esc(msg.subject || "Sem assunto")}</h2>
+          </div>
+          <div class="zm-detail-meta">
+            <div><strong>De:</strong> ${esc(formatSenderDisplay(msg))}${msg.from_email ? ` &lt;${esc(msg.from_email)}&gt;` : ""}</div>
+            ${toStr ? `<div><strong>Para:</strong> ${esc(toStr)}</div>` : ""}
+            ${ccStr ? `<div><strong>Cc:</strong> ${esc(ccStr)}</div>` : ""}
+            <div><strong>Data:</strong> <span class="tabular">${esc(formatFullDateTime(msg.received_at))}</span> · <strong>Conta:</strong> ${esc(badge.shortAcct || targetShort)}</div>
+          </div>
+          ${refsBridge ? `
+            <div class="zm-refs-inline-bar" aria-label="Vínculos detectados">
+              <span class="zm-refs-label">Vínculos:</span>
+              ${refsBridge}
+            </div>` : ""}
+          ${lbls.length ? `
+            <div class="zm-detail-labels">
+              ${lbls.map((lk) => {
+                const meta = AVAILABLE_LABELS.find((l) => l.key === lk);
+                return meta ? `<span class="zm-label-chip tone-${meta.tone}">${esc(meta.label)}</span>` : "";
+              }).join("")}
+            </div>` : ""}
+        </header>
+
+        ${renderComposerHTML(msg)}
+
+        ${renderAttachmentsRowHTML(msg)}
+
+        <div class="zm-body-card">
+          ${useHtmlFrame
+            ? `<iframe class="zm-email-iframe" sandbox="allow-same-origin" title="Corpo do e-mail" srcdoc="${esc(buildEmailSrcDoc(htmlSource))}" onload="window.SCONT_ZIMBRA_HUB.resizeEmailFrame(this)"></iframe>`
+            : formatPlainEmailBodyHtml(bodyText)}
         </div>
-        ${refsBridge ? `
-          <div class="zm-refs-inline-bar" aria-label="Vínculos detectados">
-            <span class="zm-refs-label">Vínculos:</span>
-            ${refsBridge}
-          </div>` : ""}
-        ${lbls.length ? `
-          <div class="zm-detail-labels">
-            ${lbls.map((lk) => {
-              const meta = AVAILABLE_LABELS.find((l) => l.key === lk);
-              return meta ? `<span class="zm-label-chip tone-${meta.tone}">${esc(meta.label)}</span>` : "";
-            }).join("")}
-          </div>` : ""}
-      </header>
-
-      ${renderComposerHTML(msg)}
-
-      ${renderAttachmentsRowHTML(msg)}
-
-      <div class="zm-body-card">
-        ${useHtmlFrame
-          ? `<iframe class="zm-email-iframe" sandbox="allow-same-origin" title="Corpo do e-mail" srcdoc="${esc(buildEmailSrcDoc(htmlSource))}" onload="window.SCONT_ZIMBRA_HUB.resizeEmailFrame(this)"></iframe>`
-          : formatPlainEmailBodyHtml(bodyText)}
-      </div>
+      </section>
 
       ${hasSuggested && (!zm.composer || zm.composer.msgId !== id) ? `
         <section class="zm-suggested-draft-card" aria-label="Rascunho sugerido">
@@ -2542,15 +2575,6 @@
             <span class="sg-composer-hint">Salva apenas em Rascunhos (sem envio automático).</span>
           </div>
         </section>` : ""}
-
-      ${summaryText ? `
-        <div class="zm-summary-card">
-          <div class="zm-summary-card-head">
-            <span>Resumo rápido</span>
-            ${(isSensitive || msg.ai_provider_used === "local") ? `<span class="zm-local-pill">IA Local</span>` : ""}
-          </div>
-          <p class="zm-summary">${esc(summaryText)}</p>
-        </div>` : ""}
 
       <footer class="zm-detail-secondary-bar" aria-label="Ações secundárias">
         <div class="zm-bridge-group">
