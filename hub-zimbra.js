@@ -96,6 +96,8 @@
     hidePersonal: readHidePersonalPref(),
     q: "",
     selectedId: "", // mensagem aberta no painel direito (Master-Detail)
+    mobileDetailOpen: false,
+    mobileListScroll: 0,
     readIds: readJsonMap(READ_MAP_STORAGE_KEY), // id -> true (lido) / false (nao lido)
     labelsById: readJsonMap(LABELS_MAP_STORAGE_KEY), // id -> [labelKey, ...]
     labelPickerOpenFor: "",
@@ -149,6 +151,10 @@
 
   function isCurrentTab() {
     return host().ui?.tab === "zimbra_hub";
+  }
+
+  function isCompactMobile() {
+    return typeof window !== "undefined" && window.innerWidth < 900;
   }
 
   // ---- DIAGNOSTICO ESPECIFICO DE ERROS (ZERO ERRO GENERICO OPACO) ----
@@ -968,7 +974,12 @@
   function selectMessage(msgId) {
     const id = String(msgId || "");
     if (!id) return;
+    if (isCompactMobile() && !zm.mobileDetailOpen) {
+      const listEl = document.getElementById("zm-list-slot");
+      if (listEl) zm.mobileListScroll = listEl.scrollTop;
+    }
     zm.selectedId = id;
+    zm.mobileDetailOpen = true;
     zm.labelPickerOpenFor = "";
     zm.moveMenuOpenFor = "";
     if (zm.composer && zm.composer.msgId !== id) {
@@ -980,6 +991,18 @@
       updateTabBadge();
     }
     rerender();
+  }
+
+  function closeMobileDetail() {
+    zm.mobileDetailOpen = false;
+    if (zm.composer && zm.composer.mode === "new") {
+      zm.composer = null;
+    }
+    rerender();
+    requestAnimationFrame(() => {
+      const listEl = document.getElementById("zm-list-slot");
+      if (listEl && zm.mobileListScroll > 0) listEl.scrollTop = zm.mobileListScroll;
+    });
   }
 
   function toggleReadState(msgId) {
@@ -1166,6 +1189,11 @@
     };
     zm.labelPickerOpenFor = "";
     zm.moveMenuOpenFor = "";
+    if (isCompactMobile() && !zm.mobileDetailOpen) {
+      const listEl = document.getElementById("zm-list-slot");
+      if (listEl) zm.mobileListScroll = listEl.scrollTop;
+    }
+    zm.mobileDetailOpen = true;
     rerender();
     requestAnimationFrame(() => {
       const target = zm.composer?.toChips?.length ? document.getElementById("zm-composer-subject") : document.getElementById("zm-chip-inp-to");
@@ -1232,6 +1260,11 @@
     };
     zm.labelPickerOpenFor = "";
     zm.moveMenuOpenFor = "";
+    if (isCompactMobile() && !zm.mobileDetailOpen) {
+      const listEl = document.getElementById("zm-list-slot");
+      if (listEl) zm.mobileListScroll = listEl.scrollTop;
+    }
+    zm.mobileDetailOpen = true;
     rerender();
     requestAnimationFrame(() => {
       const target = isForward && !toChips.length
@@ -2565,10 +2598,15 @@
       listHtml = items.map((m) => renderListRowHTML(m, String(m.id) === activeId)).join("");
     }
 
+    const mobileOpen = Boolean(zm.mobileDetailOpen && (selected || (zm.composer && zm.composer.mode === "new")));
+    const mobileTitle = zm.composer && zm.composer.mode === "new"
+      ? "Novo E-mail"
+      : (selected?.subject || "Leitura do e-mail");
+
     return `
-      <div class="sg-wrap zm-standalone-wrap">
+      <div class="sg-wrap zm-standalone-wrap ${mobileOpen ? "is-mobile-detail-open" : ""}">
         ${renderHeaderHTML()}
-        <div class="sg-workspace zm-workspace">
+        <div class="sg-workspace zm-workspace ${mobileOpen ? "is-mobile-detail-open" : ""}">
           <div class="sg-master-col">
             <div class="sg-search-wrap">
               <div class="sg-search-field">
@@ -2595,6 +2633,10 @@
             </div>
           </div>
           <aside class="sg-detail-col zm-detail-col" id="zm-detail-slot" aria-label="Leitura do e-mail">
+            <div class="md-mobile-bar">
+              <button type="button" class="md-back-btn" onclick="window.SCONT_ZIMBRA_HUB.closeMobileDetail()">← Voltar</button>
+              <span class="md-bar-title">${esc(mobileTitle)}</span>
+            </div>
             ${renderDetailHTML(selected)}
           </aside>
         </div>
@@ -2780,6 +2822,7 @@
     formatSenderDisplay,
     formatRelativeTime,
     selectMessage,
+    closeMobileDetail,
     toggleReadState,
     toggleLabelPicker,
     toggleMoveMenu,

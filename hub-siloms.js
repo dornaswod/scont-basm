@@ -55,6 +55,8 @@
     lotMode: "contratos", // contratos | todos | omitidos
     dilFilter: "radar", // radar | pendentes | historico
     expandedCtt: "",
+    mobileDetailOpen: false,
+    mobileListScroll: 0,
     expandedIl: "",
     expandedEmp: "",
     expandedLiq: "",
@@ -1315,7 +1317,7 @@
         </div>
       ` : ""}
 
-      <div class="sg-workspace sh-workspace">
+      <div class="sg-workspace sh-workspace ${hs.mobileDetailOpen && hs.expandedCtt ? "is-mobile-detail-open" : ""}">
         <div class="sg-master-col">
           <div class="sg-search-wrap">
             <div class="sg-search-field">
@@ -1347,6 +1349,10 @@
           </div>
         </div>
         <aside class="sg-detail-col sh-detail-col" id="sh-detail-slot" aria-label="Detalhes e gestão do contrato">
+          <div class="md-mobile-bar">
+            <button type="button" class="md-back-btn" onclick="window.SCONT_SILOMS_HUB.closeMobileDetail()">← Voltar</button>
+            <span class="md-bar-title">${esc(hs.expandedCtt ? `Contrato ${hs.expandedCtt}` : "Detalhes do contrato")}</span>
+          </div>
           ${renderSelectedContratoPaneHTML(filteredList)}
         </aside>
       </div>
@@ -2554,6 +2560,7 @@
     const filteredLotacao = filterLotacao(hs.lotacao);
     const hasPositiveCredit = filteredLotacao.some((x) => Number(x.saldo || 0) > 0);
     const isContratosMaster = hs.subtab === "contratos";
+    const mobileCttOpen = Boolean(isContratosMaster && hs.cttView !== "pessoas" && hs.mobileDetailOpen && hs.expandedCtt);
     const rawContent = hs.subtab === "contratos" ? renderContratosTab()
       : hs.subtab === "diligencias" ? renderDiligenciasTab()
         : hs.subtab === "empenhos" ? renderEmpenhosTab()
@@ -2562,7 +2569,7 @@
     const content = isContratosMaster ? rawContent : `<div class="sh-subtab-scroll" id="sh-subtab-scroll">${rawContent}</div>`;
 
     return `
-      <div class="sg-wrap sh-apple-wrap">
+      <div class="sg-wrap sh-apple-wrap ${mobileCttOpen ? "is-mobile-detail-open" : ""}">
         <div class="sg-topbar">
           <div class="sg-topbar-left">
             <h1 class="sg-title">Contratos</h1>
@@ -2816,10 +2823,24 @@
     setLotMode(m) { hs.lotMode = m; rerender(); },
     setDilFilter(f) { hs.dilFilter = f; rerender(); },
     toggleCtt(num) {
-      if (hs.expandedCtt === num) return;
+      const compact = typeof window !== "undefined" && window.innerWidth < 900;
+      if (hs.expandedCtt === num && (!compact || hs.mobileDetailOpen)) return;
+      if (compact && !hs.mobileDetailOpen) {
+        const listEl = document.getElementById("sh-results-slot");
+        if (listEl) hs.mobileListScroll = listEl.scrollTop;
+      }
       hs.expandedCtt = num;
+      hs.mobileDetailOpen = true;
       hs.editingMetaCtt = "";
       rerender();
+    },
+    closeMobileDetail() {
+      hs.mobileDetailOpen = false;
+      rerender();
+      requestAnimationFrame(() => {
+        const listEl = document.getElementById("sh-results-slot");
+        if (listEl && hs.mobileListScroll > 0) listEl.scrollTop = hs.mobileListScroll;
+      });
     },
     toggleIl(ind) {
       const next = hs.expandedIl === ind ? "" : ind;
@@ -3117,6 +3138,7 @@
       hs.cttTipoOpen = false;
       hs.q = "";
       hs.expandedCtt = num;
+      hs.mobileDetailOpen = true;
       if (host().switchTab) host().switchTab("siloms_hub");
     },
     openDiligencias() {

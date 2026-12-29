@@ -207,10 +207,10 @@
     return host().ui?.tab === "sigadaer_hub";
   }
   function isDesktopMasterDetail() {
-    return typeof window !== "undefined" && window.innerWidth >= 1024;
+    return typeof window !== "undefined" && window.innerWidth >= 900;
   }
   function isMobileViewport() {
-    return typeof window !== "undefined" && window.innerWidth < 768;
+    return typeof window !== "undefined" && window.innerWidth < 900;
   }
 
   // ---- FORMATACAO LIMPA DE ROTULOS (SEM CHAVES TECNICAS) ----
@@ -2724,17 +2724,17 @@
     if (isDesktopMasterDetail()) return "";
     const sel = getSelectedItem();
     if (!sel) return "";
-    const caixaObj = CAIXAS.find((c) => c.key === sg.caixa);
-    const backLabel = caixaObj ? caixaObj.label : "Lista";
+    const titleLabel = sel.kind === "proc"
+      ? (sel.data.nup || "Processo")
+      : (sel.data.numero ? `${sel.data.tipo || "Ofício"} ${sel.data.numero}` : "Expediente SIGADAER");
     return `
-      <div class="sg-modal-backdrop is-detail-sheet" onclick="if(event.target===this)window.SCONT_SIGADAER_HUB.closeExpandedCard()">
-        <div class="sg-modal-sheet sg-detail-sheet" role="dialog" aria-modal="true" aria-label="Detalhes do expediente SIGADAER">
-          <div class="sg-sheet-grabber" aria-hidden="true"><span></span></div>
-          <div class="sg-modal-topbar">
-            <button type="button" class="sg-back-btn" onclick="window.SCONT_SIGADAER_HUB.closeExpandedCard()">
-              <span aria-hidden="true">‹</span> ${esc(backLabel)}
+      <div class="sg-modal-backdrop is-detail-sheet is-fullscreen-reader" onclick="if(event.target===this)window.SCONT_SIGADAER_HUB.closeExpandedCard()">
+        <div class="sg-modal-sheet sg-detail-sheet is-fullscreen-reader" role="dialog" aria-modal="true" aria-label="Detalhes do expediente SIGADAER">
+          <div class="sg-modal-topbar md-mobile-bar is-always-visible">
+            <button type="button" class="md-back-btn sg-back-btn" onclick="window.SCONT_SIGADAER_HUB.closeExpandedCard()">
+              ← Voltar
             </button>
-            <button type="button" class="sg-close-btn" aria-label="Fechar" onclick="window.SCONT_SIGADAER_HUB.closeExpandedCard()">×</button>
+            <span class="md-bar-title">${esc(titleLabel)}</span>
           </div>
           <div class="sg-modal-body" id="sg-expanded-body">
             ${renderSelectedDetailInnerHTML(sel)}
@@ -3473,6 +3473,10 @@
       updateListOnly();
     },
     selectItem(key) {
+      if (!isDesktopMasterDetail() && !sg.selectedKey) {
+        const listEl = document.getElementById("sg-list-slot");
+        if (listEl) sg.mobileListScroll = listEl.scrollTop;
+      }
       sg.selectedKey = key;
       sg.overflowOpen = false;
       if (String(key || "").startsWith("doc:")) {
@@ -3491,8 +3495,15 @@
       rerender();
     },
     closeExpandedCard() {
+      const savedScroll = Number(sg.mobileListScroll || 0);
       sg.selectedKey = "";
       rerender();
+      if (savedScroll > 0) {
+        requestAnimationFrame(() => {
+          const listEl = document.getElementById("sg-list-slot");
+          if (listEl) listEl.scrollTop = savedScroll;
+        });
+      }
     },
     openItemFromContract(key) {
       sg.selectedKey = key;
