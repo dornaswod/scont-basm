@@ -99,7 +99,7 @@
         radial-gradient(72% 52% at 50% 96%, var(--ambient-3) 0%, rgba(10, 46, 92, 0) 74%);
     }
 
-    /* Overlay de boot atômico (dot-matrix reveal formando o brasão SCONT) */
+    /* Overlay de boot com brasão oficial da BASM (60fps GPU: apenas transform e opacity) */
     .boot-overlay {
       position: fixed;
       inset: 0;
@@ -108,7 +108,7 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 18px;
+      gap: 16px;
       background:
         radial-gradient(64% 48% at 10% 4%, var(--ambient-1) 0%, rgba(10, 46, 92, 0) 70%),
         radial-gradient(48% 40% at 92% 6%, var(--ambient-2) 0%, rgba(138, 90, 0, 0) 68%),
@@ -124,36 +124,50 @@
       pointer-events: none;
       transition: opacity 0.34s var(--motion-glide), visibility 0s linear 0.34s;
     }
-    .boot-dot-stage {
+    .boot-crest-stage {
       width: 112px;
       height: 112px;
       display: flex;
       align-items: center;
       justify-content: center;
+      position: relative;
     }
-    .boot-dot-svg {
-      width: 108px;
-      height: 108px;
-      overflow: visible;
-    }
-    .boot-dot {
-      transform-box: fill-box;
-      transform-origin: center;
+    .boot-crest-halo {
+      position: absolute;
+      inset: 8px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(0, 122, 255, 0.14) 0%, rgba(10, 46, 92, 0.04) 55%, rgba(10, 46, 92, 0) 75%);
       opacity: 0;
-      transform: scale(0.2);
-      animation: bootDotReveal 0.56s var(--motion-glide) forwards;
+      transform: scale(0.84);
+      will-change: transform, opacity;
+      animation: bootHaloBreathe 2.6s ease-in-out 0.2s infinite;
     }
-    .boot-dot.is-accent {
-      animation: bootDotReveal 0.56s var(--motion-glide) forwards, bootDotPulse 1.8s ease-in-out 0.7s infinite;
+    .boot-crest-img {
+      width: 88px;
+      height: 88px;
+      object-fit: contain;
+      display: block;
+      position: relative;
+      z-index: 1;
+      opacity: 0;
+      transform: translate3d(0, 10px, 0) scale(0.9);
+      will-change: transform, opacity;
+      animation:
+        bootCrestIn 0.54s var(--motion-glide) forwards,
+        bootCrestFloat 2.6s ease-in-out 0.54s infinite;
     }
-    @keyframes bootDotReveal {
-      0%   { opacity: 0; transform: scale(0.2); }
-      70%  { opacity: 1; transform: scale(1.12); }
-      100% { opacity: 1; transform: scale(1); }
+    @keyframes bootCrestIn {
+      0%   { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.9); }
+      70%  { opacity: 1; transform: translate3d(0, -2px, 0) scale(1.02); }
+      100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
     }
-    @keyframes bootDotPulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50%      { opacity: 0.72; transform: scale(0.92); }
+    @keyframes bootCrestFloat {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+      50%      { transform: translate3d(0, -4px, 0) scale(1.025); opacity: 0.94; }
+    }
+    @keyframes bootHaloBreathe {
+      0%, 100% { opacity: 0.55; transform: scale(0.92); }
+      50%      { opacity: 0.95; transform: scale(1.08); }
     }
     .boot-brand-label {
       font-size: 13px;
@@ -162,14 +176,14 @@
       color: var(--text-title);
       opacity: 0;
       transform: translate3d(0, 6px, 0);
-      animation: bootLabelIn 0.42s var(--motion-glide) 0.18s forwards;
+      animation: bootLabelIn 0.42s var(--motion-glide) 0.16s forwards;
     }
     .boot-brand-sub {
       font-size: 11.5px;
       color: var(--text-meta);
-      margin-top: -12px;
+      margin-top: -10px;
       opacity: 0;
-      animation: bootLabelIn 0.42s var(--motion-glide) 0.28s forwards;
+      animation: bootLabelIn 0.42s var(--motion-glide) 0.24s forwards;
     }
     @keyframes bootLabelIn {
       to { opacity: 1; transform: translate3d(0, 0, 0); }
@@ -183,7 +197,7 @@
       transition: opacity 0.28s var(--motion-glide);
     }
     @media (prefers-reduced-motion: reduce) {
-      .boot-dot, .boot-dot.is-accent, .boot-brand-label, .boot-brand-sub {
+      .boot-crest-img, .boot-crest-halo, .boot-brand-label, .boot-brand-sub {
         animation: none !important;
         opacity: 1 !important;
         transform: none !important;
@@ -3155,9 +3169,12 @@
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
 
-  <!-- Overlay de abertura atômica (dot-matrix reveal) -->
+  <!-- Overlay de abertura com brasão oficial da BASM -->
   <div id="scont-boot-overlay" class="boot-overlay is-hidden" aria-live="polite" aria-label="Carregando Subseção de Contratos">
-    <div id="scont-boot-dot-stage" class="boot-dot-stage" aria-hidden="true"></div>
+    <div id="scont-boot-crest-stage" class="boot-crest-stage" aria-hidden="true">
+      <span class="boot-crest-halo" aria-hidden="true"></span>
+      <img src="basm-brasao.png?v=4" alt="" class="boot-crest-img" onerror="this.style.display='none'" />
+    </div>
     <div class="boot-brand-label">Subseção de Contratos</div>
     <div class="boot-brand-sub">BASM · Preparando painel</div>
   </div>
@@ -3571,55 +3588,9 @@
     }
 
     /* ==========================================================================
-       BOOT ATÔMICO (HYDRATION GATE + DOT-MATRIX REVEAL)
+       BOOT ATÔMICO (HYDRATION GATE + BRASÃO OFICIAL BASM)
        ========================================================================== */
-    const BOOT_CREST_MATRIX = [
-      '....1111111....',
-      '..11111111111..',
-      '.1111122211111.',
-      '.1111222221111.',
-      '.1112211122111.',
-      '.1112212122111.',
-      '.1111222221111.',
-      '.1111122211111.',
-      '..11111111111..',
-      '..11112221111..',
-      '...111111111...',
-      '....1111111....',
-      '.....11111.....',
-      '......111......',
-      '.......1.......'
-    ];
-
-    function buildBootDotMatrix() {
-      const stage = document.getElementById('scont-boot-dot-stage');
-      if (!stage || stage.dataset.built === '1') return;
-      stage.dataset.built = '1';
-      const rows = BOOT_CREST_MATRIX.length;
-      const cols = BOOT_CREST_MATRIX[0].length;
-      const cx = (cols - 1) / 2;
-      const cy = (rows - 1) / 2;
-      const step = 7;
-      const dots = [];
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const ch = BOOT_CREST_MATRIX[r][c];
-          if (ch === '.') continue;
-          const dist = Math.hypot(c - cx, r - cy);
-          const delayMs = Math.round(dist * 34);
-          const isGold = ch === '2';
-          const fill = isGold ? '#A66308' : '#0A2E5C';
-          const rad = isGold ? 2.45 : 2.15;
-          dots.push(
-            `<circle class="boot-dot${isGold ? ' is-accent' : ''}" cx="${(c * step + 5).toFixed(1)}" cy="${(r * step + 5).toFixed(1)}" r="${rad}" fill="${fill}" style="animation-delay:${delayMs}ms" />`
-          );
-        }
-      }
-      stage.innerHTML = `<svg class="boot-dot-svg" viewBox="0 0 ${cols * step + 10} ${rows * step + 10}" aria-hidden="true">${dots.join('')}</svg>`;
-    }
-
     function showBootOverlay() {
-      buildBootDotMatrix();
       const ov = document.getElementById('scont-boot-overlay');
       if (ov) ov.classList.remove('is-hidden');
     }
@@ -5479,7 +5450,7 @@
       });
     }
 
-    const TAB_ORDER = ['overview', 'kanban', 'pdf', 'siloms_hub', 'sigadaer_hub', 'cockpit'];
+    const TAB_ORDER = ['overview', 'kanban', 'pdf', 'siloms_hub', 'sigadaer_hub', 'zimbra_hub', 'cockpit'];
 
     function getTabAnimClass(prevTab, nextTab) {
       if (!prevTab || prevTab === nextTab) return '';
@@ -5520,17 +5491,20 @@
 
       saveCurrentTabScroll();
       if (window.SCONT_MOTION) window.SCONT_MOTION.revertAll();
+      if (ui.tab !== 'zimbra_hub' && window.SCONT_ZIMBRA_HUB && typeof window.SCONT_ZIMBRA_HUB.syncBatchBarPortal === 'function') {
+        window.SCONT_ZIMBRA_HUB.syncBatchBarPortal();
+      }
       _renderedTab = ui.tab;
       if (ui.tab === 'overview') {
         container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${renderOverview()}</div></div>`;
         restoreCurrentTabScroll();
         if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(container.querySelector('.view-inner'), { scope: 'overview' });
       } else if (ui.tab === 'siloms_hub' && window.SCONT_SILOMS_HUB) {
-        container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${window.SCONT_SILOMS_HUB.render()}</div></div>`;
-        restoreCurrentTabScroll();
-        if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(container.querySelector('#siloms-hub-root'), { scope: 'siloms-hub' });
+        container.innerHTML = `<div class="sg-viewport-shell ${animCls}">${window.SCONT_SILOMS_HUB.render()}</div>`;
       } else if (ui.tab === 'sigadaer_hub' && window.SCONT_SIGADAER_HUB) {
         container.innerHTML = `<div class="sg-viewport-shell ${animCls}">${window.SCONT_SIGADAER_HUB.render()}</div>`;
+      } else if (ui.tab === 'zimbra_hub' && window.SCONT_ZIMBRA_HUB) {
+        container.innerHTML = `<div class="sg-viewport-shell ${animCls}">${window.SCONT_ZIMBRA_HUB.render()}</div>`;
       } else if (ui.tab === 'cockpit' && window.SCONT_COCKPIT && window.SCONT_COCKPIT.isAuthorized()) {
         container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${window.SCONT_COCKPIT.render()}</div></div>`;
         requestAnimationFrame(() => { window.SCONT_COCKPIT.afterRender(); restoreCurrentTabScroll(); });
@@ -7501,13 +7475,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=56';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=57';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=56';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=57';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -7515,7 +7489,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=56';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=57';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -7523,7 +7497,7 @@
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
-            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=56';
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=57';
             s4.onload = resolve; s4.onerror = reject;
             document.body.appendChild(s4);
           });
@@ -7531,7 +7505,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=56';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=57';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });

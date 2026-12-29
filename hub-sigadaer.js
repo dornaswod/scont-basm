@@ -3018,39 +3018,23 @@
 
   function renderBody() {
     syncModalPortal();
-    const zmHub = window.SCONT_ZIMBRA_HUB || null;
-    const zmOrigin = zmHub && typeof zmHub.getOrigin === "function" ? zmHub.getOrigin() : "sigadaer";
-    const showSigadaer = zmOrigin === "all" || zmOrigin === "sigadaer";
-    const showZimbra = Boolean(zmHub) && (zmOrigin === "all" || zmOrigin === "zimbra_inst" || zmOrigin === "zimbra_pessoal");
-    if (zmHub && typeof zmHub.syncBatchBarPortal === "function") {
-      zmHub.syncBatchBarPortal();
-    }
     const sel = getSelectedItem();
     return `
       <div class="sg-wrap">
         ${renderCompactHeaderHTML()}
-        ${zmHub ? zmHub.renderOriginFilterBarHTML(getCaixaCount("CAIXA_ENTRADA")) : ""}
-        ${showZimbra && !showSigadaer ? `
-          <div class="sg-zimbra-scroll-pane">
-            ${zmHub.renderSyncStatusStripHTML()}
-            ${zmHub.renderZimbraSectionHTML({ unified: false, query: undefined })}
-          </div>` : ""}
-        ${showSigadaer ? `
-          ${showZimbra ? zmHub.renderSyncStatusStripHTML() : ""}
-          ${renderRemindersGridHTML()}
-          ${renderSegmentedControlHTML()}
-          <div class="sg-workspace">
-            <div class="sg-master-col">
-              ${renderUnifiedSearchHTML()}
-              <div class="sg-mail-list" id="sg-list-slot">
-                ${showZimbra ? zmHub.renderZimbraSectionHTML({ unified: true, query: sg.q }) : ""}
-                ${renderListHTML()}
-              </div>
+        ${renderRemindersGridHTML()}
+        ${renderSegmentedControlHTML()}
+        <div class="sg-workspace">
+          <div class="sg-master-col">
+            ${renderUnifiedSearchHTML()}
+            <div class="sg-mail-list" id="sg-list-slot">
+              ${renderListHTML()}
             </div>
-            <aside class="sg-detail-col" id="sg-desktop-detail-slot" aria-label="Leitura e ações do expediente">
-              ${renderSelectedDetailInnerHTML(sel)}
-            </aside>
-          </div>` : ""}
+          </div>
+          <aside class="sg-detail-col" id="sg-desktop-detail-slot" aria-label="Leitura e ações do expediente">
+            ${renderSelectedDetailInnerHTML(sel)}
+          </aside>
+        </div>
       </div>
     `;
   }
@@ -3064,15 +3048,6 @@
     if (!isCurrentTab()) return;
     const listSlot = document.getElementById("sg-list-slot");
     if (listSlot) listSlot.innerHTML = renderListHTML();
-    const zmHub = window.SCONT_ZIMBRA_HUB;
-    if (zmHub && zmHub.getOrigin() === "all") {
-      const zmSection = document.querySelector("#sigadaer-hub-root .zm-section.is-unified");
-      if (zmSection) {
-        const tmp = document.createElement("div");
-        tmp.innerHTML = zmHub.renderZimbraSectionHTML({ unified: true, query: sg.q });
-        if (tmp.firstElementChild) zmSection.replaceWith(tmp.firstElementChild);
-      }
-    }
     const inlineSlot = document.getElementById("sg-search-inline-slot");
     if (inlineSlot) {
       const hasQuery = String(sg.q || "").trim().length > 0;
@@ -3086,9 +3061,6 @@
   function rerender() {
     if (!isCurrentTab()) {
       syncModalPortal();
-      if (window.SCONT_ZIMBRA_HUB && typeof window.SCONT_ZIMBRA_HUB.syncBatchBarPortal === "function") {
-        window.SCONT_ZIMBRA_HUB.syncBatchBarPortal();
-      }
       return;
     }
     const root = document.getElementById("sigadaer-hub-root");

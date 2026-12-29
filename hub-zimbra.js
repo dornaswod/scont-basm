@@ -1,24 +1,25 @@
 /* ============================================================================
- * SCONT HUB — MODULO ZIMBRA (FASE 4 · PROPOSTA 2 NATIVA APPLE)
- * - Caixa de Triagem Unificada com SIGADAER (Tudo / SIGADAER / Institucional / Pessoal)
- * - Toggle rapido de privacidade ("Ocultar pessoais") para compartilhamento de tela
- * - Cards limpos com resumo IA, prioridade, chips clicaveis de PAG/Contrato e anexos PDF
- * - Acoes inline no card (sem modal): resposta sugerida colapsavel, editar inline,
- *   criar rascunho na conta exata, concluir/ignorar otimista e toggle "Sensivel (IA Local)"
- * - Selecao em lote com barra flutuante inferior estilo Apple
- * - Status de sincronizacao do agente (zimbra_sync_state + Keychain + offline)
+ * SCONT HUB — MODULO E-MAIL (ZIMBRA · PADRAO APPLE MAIL)
+ * - Modulo de primeiro nivel separado do SIGADAER (aba irmã "E-mail")
+ * - Seletor de caixas: contratos.basm@fab.mil.br e dornaswod@fab.mil.br
+ * - Acoes leves de cliente de e-mail: Responder, Responder a todos, Encaminhar,
+ *   Salvar rascunho, Marcar lido/nao lido, Arquivar/Mover e Etiquetas
+ * - Pontes discretas secundarias: Vincular a Contrato e Criar tarefa
+ * - Diagnostico especifico de sincronizacao (daemon, Keychain, IMAP 993, Supabase)
  * ========================================================================== */
 (function () {
   "use strict";
 
   const HIDE_PERSONAL_STORAGE_KEY = "scont_zimbra_hide_personal";
+  const READ_MAP_STORAGE_KEY = "scont_zimbra_read_ids_v1";
+  const LABELS_MAP_STORAGE_KEY = "scont_zimbra_labels_v1";
 
   const STATUS_LABELS = {
-    pending_filter: "Em triagem",
-    pending_ai: "Aguardando IA",
-    triaged: "Triado",
+    pending_filter: "Caixa de Entrada",
+    pending_ai: "Caixa de Entrada",
+    triaged: "Caixa de Entrada",
     draft_created: "Rascunho salvo",
-    done: "Concluído",
+    done: "Arquivado",
     ignored: "Ignorado",
   };
 
@@ -29,12 +30,20 @@
     P3: { label: "Informativo", short: "P3", cls: "p3" },
   };
 
-  const STATUS_FILTERS = [
-    { key: "inbox", label: "A triar" },
+  const FOLDER_FILTERS = [
+    { key: "inbox", label: "Caixa de Entrada" },
     { key: "draft_created", label: "Rascunhos" },
-    { key: "done", label: "Concluídos" },
+    { key: "done", label: "Arquivados" },
     { key: "ignored", label: "Ignorados" },
     { key: "all", label: "Todos" },
+  ];
+
+  const AVAILABLE_LABELS = [
+    { key: "urgente", label: "Urgente", tone: "red" },
+    { key: "aguardando", label: "Aguardando", tone: "amber" },
+    { key: "faturamento", label: "Faturamento", tone: "blue" },
+    { key: "comissao", label: "Comissão", tone: "green" },
+    { key: "acompanhar", label: "Acompanhar", tone: "slate" },
   ];
 
   function readHidePersonalPref() {
@@ -51,27 +60,51 @@
     } catch (_) {}
   }
 
+  function readJsonMap(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveJsonMap(key, obj) {
+    try {
+      localStorage.setItem(key, JSON.stringify(obj || {}));
+    } catch (_) {}
+  }
+
   const zm = {
     loaded: false,
     loading: false,
     messages: [],
     syncStates: [],
-    origin: "all", // 'all' | 'sigadaer' | 'zimbra_inst' | 'zimbra_pessoal'
+    mailboxFilter: "all", // 'all' | 'institucional' | 'pessoal'
     statusFilter: "inbox", // 'inbox' | 'draft_created' | 'done' | 'ignored' | 'all'
+    onlyUnread: false,
+    activeLabelFilter: "", // '' | label key
     hidePersonal: readHidePersonalPref(),
     q: "",
-    expandedReplies: {}, // id -> boolean
-    editingDrafts: {}, // id -> string (texto em edicao inline)
+    selectedId: "", // mensagem aberta no painel direito (Master-Detail)
+    readIds: readJsonMap(READ_MAP_STORAGE_KEY), // id -> true (lido) / false (nao lido)
+    labelsById: readJsonMap(LABELS_MAP_STORAGE_KEY), // id -> [labelKey, ...]
+    labelPickerOpenFor: "",
+    moveMenuOpenFor: "",
+    composer: null, // { msgId, mode: 'reply'|'reply_all'|'forward', to, cc, subject, body }
     busyIds: {}, // id -> 'draft' | 'status' | 'local_ai' | 'save_text'
-    selectedIds: {}, // id -> true
+    selectedIds: {}, // id -> true (lote)
     batchBusy: false,
     syncBusy: false,
     syncJobId: "",
+    lastSyncDiagError: "",
     agentOnline: true,
     agentChecked: false,
-    zimbraHealth: null, // session_health.zimbra
+    zimbraHealth: null,
     localAi: null,
-    pendingJobs: {}, // jobId -> { type, msgId, targetLabel }
+    pendingJobs: {},
     jobPollTimers: {},
     channel: null,
     reloadTimer: null,
@@ -106,18 +139,38 @@
   }
 
   function isCurrentTab() {
-    return host().ui?.tab === "sigadaer_hub";
+    return host().ui?.tab === "zimbra_hub";
   }
 
-  function notifyHostRerender() {
-    if (window.SCONT_SIGADAER_HUB && typeof window.SCONT_SIGADAER_HUB.rerender === "function") {
-      window.SCONT_SIGADAER_HUB.rerender();
-    } else {
-      syncBatchBarPortal();
+  // ---- DIAGNOSTICO ESPECIFICO DE ERROS (ZERO ERRO GENERICO OPACO) ----
+
+  function diagnoseSyncError(rawErr) {
+    const s = String(rawErr || "").trim();
+    if (!s) return "";
+    const low = s.toLowerCase();
+
+    if (/ativado na fase 4|desatualizado|plugin desconhecido/i.test(s)) {
+      return "Daemon local (scont-agent) desatualizado em execução neste Mac. Reinicie o scont-agent para ativar o coletor IMAP do Zimbra.";
     }
+    if (/daemon_offline|agente local offline|não respondeu à fila|sem responder/i.test(low)) {
+      return "Daemon local (scont-agent) offline ou sem responder à fila de comandos.";
+    }
+    if (/keychain_missing|zimbracredentialerror|keychain|security find-generic-password|scont-zimbra|hub-scont/i.test(low)) {
+      return "Senha de aplicativo (hub-scont / serviço scont-zimbra) ausente no Keychain deste Mac.";
+    }
+    if (/imap_auth_error|authenticationfailed|login failed|invalid credentials|imap4\.error|credencial|password|senha|auth/i.test(low)) {
+      return "Falha de autenticação em imap.fab.mil.br:993. Verifique a senha de aplicativo hub-scont no Keychain.";
+    }
+    if (/imap_conn_error|timeout|timed out|eof|connection|socket|gaierror|ssl|network|offline|vpn|intraer|unreachable/i.test(low)) {
+      return "Falha de conexão com imap.fab.mil.br:993. Verifique a rede, firewall ou VPN.";
+    }
+    if (/supabase_error|42501|row-level security|permission denied|pgrst|postgrest|jwt|supabase/i.test(low)) {
+      return `Erro de permissão/RLS ou escrita no Supabase: ${s.slice(0, 160)}`;
+    }
+    return `Erro na sincronização do Zimbra: ${s.slice(0, 180)}`;
   }
 
-  // ---- FORMATACAO SEGURA (ZERO CHAVES TECNICAS NA UI) ----
+  // ---- FORMATACAO E HELPERS DE DOMINIO ----
 
   function getMailboxes(msg) {
     const raw = Array.isArray(msg?.mailboxes) ? msg.mailboxes : [];
@@ -133,18 +186,19 @@
     return mbs.length === 1 && mbs[0] === "pessoal";
   }
 
-  function isBothMailboxes(msg) {
-    const mbs = getMailboxes(msg);
-    return mbs.includes("institucional") && mbs.includes("pessoal");
-  }
-
   function formatTargetAccountShort(accountEmail) {
     const raw = String(accountEmail || "").trim().toLowerCase();
-    if (!raw) return "contratos.basm";
+    if (!raw) return "contratos.basm@fab.mil.br";
+    if (raw.includes("contratos.basm")) return "contratos.basm@fab.mil.br";
+    if (raw.includes("dornaswod")) return "dornaswod@fab.mil.br";
+    return raw;
+  }
+
+  function formatTargetAccountChip(accountEmail) {
+    const raw = String(accountEmail || "").trim().toLowerCase();
     if (raw.includes("contratos.basm")) return "contratos.basm";
     if (raw.includes("dornaswod")) return "dornaswod";
-    const localPart = raw.split("@")[0];
-    return localPart || "conta padrão";
+    return raw.split("@")[0] || "conta padrão";
   }
 
   function getTargetAccountForMsg(msg) {
@@ -159,16 +213,29 @@
     const hasPers = mbs.includes("pessoal");
     if (hasInst && hasPers) {
       if (zm.hidePersonal) {
-        return { label: "Institucional", cls: "inst", title: "Caixa Institucional" };
+        return { label: "contratos.basm", cls: "inst", title: "Caixa contratos.basm@fab.mil.br" };
       }
-      return { label: "Ambas", cls: "both", title: "Presente nas caixas Institucional e Pessoal (resposta via contratos.basm)" };
+      return { label: "Ambas", cls: "both", title: "Recebido em contratos.basm@fab.mil.br e dornaswod@fab.mil.br" };
     }
-    if (hasInst) return { label: "Institucional", cls: "inst", title: "Caixa Institucional" };
-    return { label: "Pessoal", cls: "pers", title: "Caixa Pessoal" };
+    if (hasInst) return { label: "contratos.basm", cls: "inst", title: "Caixa contratos.basm@fab.mil.br" };
+    return { label: "dornaswod", cls: "pers", title: "Caixa dornaswod@fab.mil.br" };
+  }
+
+  function isMessageRead(msg) {
+    if (!msg) return true;
+    const id = String(msg.id);
+    if (typeof zm.readIds[id] === "boolean") return zm.readIds[id];
+    const st = String(msg.triage_status || "").toLowerCase();
+    return st === "done" || st === "ignored" || st === "draft_created";
+  }
+
+  function getMessageLabels(msgId) {
+    const arr = zm.labelsById[String(msgId)];
+    return Array.isArray(arr) ? arr : [];
   }
 
   function formatStatusLabel(status) {
-    return STATUS_LABELS[String(status || "").toLowerCase()] || "Em triagem";
+    return STATUS_LABELS[String(status || "").toLowerCase()] || "Caixa de Entrada";
   }
 
   function formatRelativeTime(isoStr) {
@@ -178,24 +245,36 @@
     if (!Number.isFinite(ts) || ts <= 0) return "";
     const diffSec = Math.floor((Date.now() - ts) / 1000);
     if (diffSec < 45) return "agora";
-    if (diffSec < 3600) {
-      const m = Math.max(1, Math.floor(diffSec / 60));
-      return `há ${m} min`;
-    }
-    if (diffSec < 86400) {
-      const h = Math.floor(diffSec / 3600);
-      return `há ${h} h`;
-    }
+    if (diffSec < 3600) return `há ${Math.max(1, Math.floor(diffSec / 60))} min`;
+    if (diffSec < 86400) return `há ${Math.floor(diffSec / 3600)} h`;
     const now = new Date();
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-    const sameYesterday =
+    if (
       dt.getFullYear() === yesterday.getFullYear() &&
       dt.getMonth() === yesterday.getMonth() &&
-      dt.getDate() === yesterday.getDate();
-    if (sameYesterday) return "ontem";
+      dt.getDate() === yesterday.getDate()
+    ) {
+      return "ontem";
+    }
     const meses = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-    const d = String(dt.getDate()).padStart(2, "0");
-    return `${d} ${meses[dt.getMonth()] || ""}`;
+    return `${String(dt.getDate()).padStart(2, "0")} ${meses[dt.getMonth()] || ""}`;
+  }
+
+  function formatFullDateTime(isoStr) {
+    if (!isoStr) return "";
+    const dt = new Date(isoStr);
+    if (!Number.isFinite(dt.getTime())) return "";
+    try {
+      return dt.toLocaleString("pt-BR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch (_) {
+      return formatRelativeTime(isoStr);
+    }
   }
 
   function formatSyncTimestamp(isoStr) {
@@ -210,14 +289,21 @@
   function formatSenderDisplay(msg) {
     const name = String(msg?.from_name || "").trim();
     const email = String(msg?.from_email || "").trim();
-    if (name && name.toLowerCase() !== email.toLowerCase()) {
-      return name;
-    }
-    if (email) {
-      const local = email.split("@")[0] || email;
-      return local;
-    }
+    if (name && name.toLowerCase() !== email.toLowerCase()) return name;
+    if (email) return email.split("@")[0] || email;
     return "Remetente não informado";
+  }
+
+  function formatAddressList(arr) {
+    if (!Array.isArray(arr) || !arr.length) return "";
+    return arr
+      .map((item) => {
+        if (typeof item === "string") return item.trim();
+        if (item && typeof item === "object") return item.email || item.address || item.name || "";
+        return "";
+      })
+      .filter(Boolean)
+      .join(", ");
   }
 
   function formatFileSize(bytes) {
@@ -226,18 +312,6 @@
     if (n < 1024) return `${n} B`;
     if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
     return `${(n / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
-  }
-
-  function sanitizeErrorForUi(rawErr) {
-    const s = String(rawErr || "").trim();
-    if (!s) return "";
-    if (/keychain|security find-generic-password|credencial|password|senha|auth/i.test(s)) {
-      return "Credencial ausente ou inválida no Keychain do Mac ativo.";
-    }
-    if (/timeout|timed out|eof|connection|socket|network|offline|vpn|intraer/i.test(s)) {
-      return "Sem conexão com o servidor de e-mail. Verifique a rede ou VPN.";
-    }
-    return "Não foi possível sincronizar esta caixa no momento.";
   }
 
   // ---- RESOLUCAO DE CONTRATOS / PAGS E ANEXOS PDF ----
@@ -317,12 +391,27 @@
     return { online, zimbraHealth: zh, localAi: lai };
   }
 
+  function getVisibleSyncStates() {
+    return (zm.syncStates || [])
+      .filter((s) => !(zm.hidePersonal && s.mailbox === "pessoal"))
+      .slice()
+      .sort((a, b) => (a.mailbox === "institucional" ? -1 : 1) - (b.mailbox === "institucional" ? -1 : 1));
+  }
+
   function getSyncAlertInfo() {
+    if (zm.lastSyncDiagError) {
+      return {
+        tone: "err",
+        title: "Diagnóstico da sincronização",
+        detail: zm.lastSyncDiagError,
+      };
+    }
+
     if (zm.agentChecked && !zm.agentOnline) {
       return {
         tone: "warn",
-        title: "Agente local offline",
-        detail: "A estação da Base não reportou atividade recente. Rascunhos e sincronizações ficam na fila até o agente reconectar.",
+        title: "Daemon local (scont-agent) offline",
+        detail: "Nenhum agente respondeu nos últimos 90s. Inicie ou reinicie o scont-agent no Mac para sincronizar ou salvar rascunhos.",
       };
     }
 
@@ -333,36 +422,73 @@
         if (!info || info.keychain_ok === true) return;
         const isPers = String(info.mailbox || "").toLowerCase() === "pessoal" || email.includes("dornaswod");
         if (zm.hidePersonal && isPers) return;
-        missingAccounts.push(formatTargetAccountShort(email));
+        missingAccounts.push(email);
       });
     }
     if (missingAccounts.length > 0) {
       return {
         tone: "err",
-        title: "Credencial ausente no Keychain do Mac ativo",
-        detail: `Configure o acesso no Keychain para ${missingAccounts.join(" e ")} antes de sincronizar ou criar rascunhos.`,
+        title: "Senha hub-scont ausente no Keychain deste Mac",
+        detail: `Cadastre a senha de aplicativo (serviço scont-zimbra) no Keychain para ${missingAccounts.join(" e ")}.`,
       };
     }
 
     const visibleStates = getVisibleSyncStates();
     const errRow = visibleStates.find((s) => String(s.last_error || "").trim().length > 0);
     if (errRow) {
-      const boxLabel = errRow.mailbox === "pessoal" ? "Pessoal" : "Institucional";
+      const boxLabel = errRow.mailbox === "pessoal" ? "dornaswod@fab.mil.br" : "contratos.basm@fab.mil.br";
       return {
         tone: "warn",
         title: `Atenção na caixa ${boxLabel}`,
-        detail: sanitizeErrorForUi(errRow.last_error),
+        detail: diagnoseSyncError(errRow.last_error),
       };
     }
 
     return null;
   }
 
-  function getVisibleSyncStates() {
-    return (zm.syncStates || [])
-      .filter((s) => !(zm.hidePersonal && s.mailbox === "pessoal"))
-      .slice()
-      .sort((a, b) => (a.mailbox === "institucional" ? -1 : 1) - (b.mailbox === "institucional" ? -1 : 1));
+  // ---- MONTAGEM DA ABA DE PRIMEIRO NIVEL ("E-mail") ----
+
+  function updateTabBadge() {
+    const btn = document.querySelector('.tab-btn[data-tab="zimbra_hub"]');
+    if (!btn) return;
+    const unreadCount = getVisibleBaseMessages().filter(
+      (m) => isActionableStatus(m.triage_status) && !isMessageRead(m)
+    ).length;
+    let badge = btn.querySelector(".zimbra-tab-badge");
+    if (unreadCount > 0) {
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "sigadaer-tab-badge zimbra-tab-badge";
+        btn.appendChild(badge);
+      }
+      badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
+    } else if (badge) {
+      badge.remove();
+    }
+  }
+
+  function ensureTabMounted() {
+    const inner = document.querySelector(".tab-bar-inner");
+    if (!inner) return;
+    let btn = inner.querySelector('.tab-btn[data-tab="zimbra_hub"]');
+    if (!btn) {
+      btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "tab-btn zimbra-tab-btn";
+      btn.dataset.tab = "zimbra_hub";
+      btn.setAttribute("onclick", "switchTab('zimbra_hub')");
+      btn.innerHTML = `
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+        <span class="dock-label">E-mail</span>`;
+      const sigBtn = inner.querySelector('.tab-btn[data-tab="sigadaer_hub"]');
+      const cockpitBtn = inner.querySelector('.tab-btn[data-tab="cockpit"]');
+      if (sigBtn && sigBtn.nextSibling) inner.insertBefore(btn, sigBtn.nextSibling);
+      else if (cockpitBtn) inner.insertBefore(btn, cockpitBtn);
+      else inner.appendChild(btn);
+    }
+    if (host().ui) btn.classList.toggle("active", host().ui.tab === "zimbra_hub");
+    updateTabBadge();
   }
 
   // ---- CARREGAMENTO E REALTIME ----
@@ -373,6 +499,26 @@
       zm.reloadTimer = null;
       loadAll(true);
     }, delayMs);
+  }
+
+  async function refreshAgentHealth() {
+    if (!sb()) return { online: zm.agentOnline };
+    try {
+      const agentRes = await sb()
+        .from("cockpit_agent_status")
+        .select("agent_id,status,last_heartbeat_at,session_health")
+        .order("last_heartbeat_at", { ascending: false })
+        .limit(6);
+      if (!agentRes.error && Array.isArray(agentRes.data)) {
+        const tel = extractZimbraTelemetry(agentRes.data);
+        zm.agentOnline = tel.online;
+        zm.agentChecked = true;
+        if (tel.zimbraHealth) zm.zimbraHealth = tel.zimbraHealth;
+        if (tel.localAi) zm.localAi = tel.localAi;
+        return tel;
+      }
+    } catch (_) {}
+    return { online: zm.agentOnline };
   }
 
   async function loadAll(force = false) {
@@ -386,13 +532,17 @@
         sb().from("cockpit_agent_status").select("agent_id,status,last_heartbeat_at,session_health").order("last_heartbeat_at", { ascending: false }).limit(6),
       ]);
 
-      if (!msgRes.error && Array.isArray(msgRes.data)) {
+      if (msgRes.error) {
+        zm.lastSyncDiagError = diagnoseSyncError(`SUPABASE_ERROR: ${msgRes.error.code || ""} ${msgRes.error.message || ""}`);
+      } else if (Array.isArray(msgRes.data)) {
         zm.messages = msgRes.data;
-        // Limpa selecao de IDs que nao existem mais
         const existing = new Set(zm.messages.map((m) => String(m.id)));
         Object.keys(zm.selectedIds).forEach((id) => {
           if (!existing.has(id)) delete zm.selectedIds[id];
         });
+        if (zm.selectedId && !existing.has(zm.selectedId)) {
+          zm.selectedId = "";
+        }
       }
       if (!syncRes.error && Array.isArray(syncRes.data)) {
         zm.syncStates = syncRes.data;
@@ -406,8 +556,9 @@
       }
 
       zm.loaded = true;
+      updateTabBadge();
       if (!window.__SCONT_HYDRATING) {
-        notifyHostRerender();
+        rerender();
       }
     } catch (err) {
       console.error("[hub-zimbra] loadAll:", err);
@@ -426,7 +577,9 @@
           const delId = String(payload.old.id);
           zm.messages = zm.messages.filter((m) => String(m.id) !== delId);
           delete zm.selectedIds[delId];
-          notifyHostRerender();
+          if (zm.selectedId === delId) zm.selectedId = "";
+          updateTabBadge();
+          rerender();
           return;
         }
         if (rec && rec.id) {
@@ -434,7 +587,8 @@
           if (idx >= 0) zm.messages[idx] = rec;
           else zm.messages.unshift(rec);
           zm.messages.sort((a, b) => String(b.received_at || "").localeCompare(String(a.received_at || "")));
-          notifyHostRerender();
+          updateTabBadge();
+          rerender();
         } else {
           scheduleReload(300);
         }
@@ -459,7 +613,7 @@
           zm.localAi = lai;
           changed = true;
         }
-        if (changed) notifyHostRerender();
+        if (changed) rerender();
       })
       .subscribe();
   }
@@ -485,7 +639,8 @@
       ? 0
       : base.filter((m) => getMailboxes(m).includes("pessoal") && isActionableStatus(m.triage_status)).length;
     const totalZimbra = base.filter((m) => isActionableStatus(m.triage_status)).length;
-    return { inst, pers, totalZimbra };
+    const unread = base.filter((m) => isActionableStatus(m.triage_status) && !isMessageRead(m)).length;
+    return { inst, pers, totalZimbra, unread };
   }
 
   function getFilteredMessages(externalQuery) {
@@ -494,18 +649,20 @@
 
     return getVisibleBaseMessages().filter((m) => {
       const mbs = getMailboxes(m);
-      if (zm.origin === "zimbra_inst" && !mbs.includes("institucional")) return false;
-      if (zm.origin === "zimbra_pessoal" && !mbs.includes("pessoal")) return false;
+      if (zm.mailboxFilter === "institucional" && !mbs.includes("institucional")) return false;
+      if (zm.mailboxFilter === "pessoal" && !mbs.includes("pessoal")) return false;
 
       const st = String(m.triage_status || "pending_filter").toLowerCase();
-      if (zm.origin === "all") {
-        // Na visao unificada Tudo, prioriza itens acionaveis (ocultando concluidos/ignorados para manter foco)
-        if (st === "done" || st === "ignored") return false;
-      } else {
-        if (zm.statusFilter === "inbox" && (st === "done" || st === "ignored")) return false;
-        if (zm.statusFilter === "draft_created" && st !== "draft_created") return false;
-        if (zm.statusFilter === "done" && st !== "done") return false;
-        if (zm.statusFilter === "ignored" && st !== "ignored") return false;
+      if (zm.statusFilter === "inbox" && (st === "done" || st === "ignored")) return false;
+      if (zm.statusFilter === "draft_created" && st !== "draft_created") return false;
+      if (zm.statusFilter === "done" && st !== "done") return false;
+      if (zm.statusFilter === "ignored" && st !== "ignored") return false;
+
+      if (zm.onlyUnread && isMessageRead(m)) return false;
+
+      if (zm.activeLabelFilter) {
+        const lbls = getMessageLabels(m.id);
+        if (!lbls.includes(zm.activeLabelFilter)) return false;
       }
 
       if (qNorm) {
@@ -532,19 +689,29 @@
     });
   }
 
+  function getSelectedMessage(list) {
+    const items = Array.isArray(list) ? list : getFilteredMessages();
+    if (!items.length) return null;
+    if (zm.selectedId) {
+      const found = items.find((m) => String(m.id) === zm.selectedId);
+      if (found) return found;
+    }
+    return items[0];
+  }
+
   // ---- FILA DE COMANDOS NO SUPABASE ----
 
   async function enqueueZimbraJob(action, params, opts = {}) {
     const mode = opts.mode || "read_only";
     if (!sb()) {
-      toast("Sessão não inicializada.");
+      toast("Sessão Supabase não inicializada.");
       return null;
     }
     try {
       const userRes = await sb().auth.getUser();
       const uid = userRes?.data?.user?.id;
       if (!uid) {
-        toast("Faça login para enviar comandos ao Zimbra.");
+        toast("Faça login para sincronizar ou enviar comandos ao Zimbra.");
         return null;
       }
       const { data, error } = await sb()
@@ -561,7 +728,9 @@
       if (error) throw error;
       return data;
     } catch (err) {
-      toast("Não foi possível enviar o comando ao agente.");
+      const diag = diagnoseSyncError(`SUPABASE_ERROR: ${err?.code || ""} ${err?.message || err}`);
+      zm.lastSyncDiagError = diag;
+      toast(diag);
       console.error("[hub-zimbra] enqueueZimbraJob:", err);
       return null;
     }
@@ -571,23 +740,47 @@
     if (!jobId || !sb()) return;
     zm.pendingJobs[jobId] = meta;
     let attempts = 0;
+    let pendingPolls = 0;
     const poll = async () => {
       if (!zm.pendingJobs[jobId]) return;
       attempts += 1;
       try {
         const { data, error } = await sb().from("cockpit_jobs").select("*").eq("id", jobId).single();
-        if (!error && data) {
+        if (error) {
+          const diag = diagnoseSyncError(`SUPABASE_ERROR: ${error.code || ""} ${error.message || ""}`);
+          finishWatchedJob({ id: jobId, status: "failed", error_message: diag });
+          return;
+        }
+        if (data) {
           const st = String(data.status || "").toLowerCase();
-          if (st === "completed" || st === "failed" || st === "cancelled") {
+          if (st === "completed" || st === "failed" || st === "cancelled" || st === "expired") {
             finishWatchedJob(data);
             return;
           }
+          if (st === "pending") {
+            pendingPolls += 1;
+            // Se ficou > 15s em "pending", nenhum scont-agent ativo consumiu a fila
+            if (pendingPolls >= 12) {
+              finishWatchedJob({
+                id: jobId,
+                status: "failed",
+                error_message: "DAEMON_OFFLINE: Daemon local (scont-agent) offline ou sem responder à fila de comandos.",
+              });
+              return;
+            }
+          } else {
+            pendingPolls = 0;
+          }
         }
       } catch (_) {}
-      if (attempts < 90 && zm.pendingJobs[jobId]) {
-        zm.jobPollTimers[jobId] = setTimeout(poll, attempts < 10 ? 1200 : 2500);
-      } else {
-        delete zm.pendingJobs[jobId];
+      if (attempts < 70 && zm.pendingJobs[jobId]) {
+        zm.jobPollTimers[jobId] = setTimeout(poll, attempts < 10 ? 1200 : 2200);
+      } else if (zm.pendingJobs[jobId]) {
+        finishWatchedJob({
+          id: jobId,
+          status: "failed",
+          error_message: "DAEMON_OFFLINE: Tempo esgotado aguardando resposta do daemon local (scont-agent).",
+        });
       }
     };
     zm.jobPollTimers[jobId] = setTimeout(poll, 1000);
@@ -607,11 +800,19 @@
       zm.syncBusy = false;
       zm.syncJobId = "";
       if (ok) {
-        toast("Sincronização Zimbra concluída.");
+        const partialDiag = job?.preview_summary?.diagnostic_error || "";
+        zm.lastSyncDiagError = partialDiag ? diagnoseSyncError(partialDiag) : "";
+        if (partialDiag) {
+          toast(`Sincronização parcial: ${zm.lastSyncDiagError}`);
+        } else {
+          toast("E-mails sincronizados com sucesso via imap.fab.mil.br:993.");
+        }
         loadAll(true);
       } else {
-        toast(sanitizeErrorForUi(job.error_message) || "Falha ao sincronizar Zimbra.");
-        notifyHostRerender();
+        const diag = diagnoseSyncError(job.error_message || job?.preview_summary?.diagnostic_error || "Falha ao sincronizar Zimbra.");
+        zm.lastSyncDiagError = diag;
+        toast(diag);
+        rerender();
       }
       return;
     }
@@ -619,11 +820,12 @@
     if (meta.type === "draft") {
       if (meta.msgId) delete zm.busyIds[meta.msgId];
       if (ok) {
-        toast(`Rascunho criado com sucesso (${meta.targetLabel || "Zimbra"}).`);
+        zm.composer = null;
+        toast(`Rascunho salvo em ${meta.targetLabel || "Zimbra"}.`);
         loadAll(true);
       } else {
-        toast(sanitizeErrorForUi(job.error_message) || "Não foi possível criar o rascunho.");
-        notifyHostRerender();
+        toast(diagnoseSyncError(job.error_message) || "Não foi possível salvar o rascunho.");
+        rerender();
       }
       return;
     }
@@ -635,118 +837,193 @@
         loadAll(true);
       } else {
         toast("IA Local indisponível no Mac ativo. Nenhum dado sensível foi enviado à nuvem.");
-        notifyHostRerender();
+        rerender();
       }
     }
   }
 
-  // ---- ACOES DO USUARIO ----
+  // ---- ACOES DO CLIENTE DE E-MAIL ----
 
-  function setOrigin(nextOrigin) {
-    const valid = ["all", "sigadaer", "zimbra_inst", "zimbra_pessoal"];
-    if (!valid.includes(nextOrigin)) return;
-    if (nextOrigin === "zimbra_pessoal" && zm.hidePersonal) {
-      toast('Desative "Ocultar pessoais" para visualizar a caixa Pessoal.');
+  function selectMessage(msgId) {
+    const id = String(msgId || "");
+    if (!id) return;
+    zm.selectedId = id;
+    zm.labelPickerOpenFor = "";
+    zm.moveMenuOpenFor = "";
+    if (zm.composer && zm.composer.msgId !== id) {
+      zm.composer = null;
+    }
+    if (zm.readIds[id] !== true) {
+      zm.readIds[id] = true;
+      saveJsonMap(READ_MAP_STORAGE_KEY, zm.readIds);
+      updateTabBadge();
+    }
+    rerender();
+  }
+
+  function toggleReadState(msgId) {
+    const id = String(msgId || "");
+    const msg = zm.messages.find((m) => String(m.id) === id);
+    if (!msg) return;
+    const nextRead = !isMessageRead(msg);
+    zm.readIds[id] = nextRead;
+    saveJsonMap(READ_MAP_STORAGE_KEY, zm.readIds);
+    updateTabBadge();
+    toast(nextRead ? "Marcado como lido." : "Marcado como não lido.");
+    rerender();
+  }
+
+  function toggleLabelPicker(msgId) {
+    const id = String(msgId || "");
+    zm.moveMenuOpenFor = "";
+    zm.labelPickerOpenFor = zm.labelPickerOpenFor === id ? "" : id;
+    rerender();
+  }
+
+  function toggleMoveMenu(msgId) {
+    const id = String(msgId || "");
+    zm.labelPickerOpenFor = "";
+    zm.moveMenuOpenFor = zm.moveMenuOpenFor === id ? "" : id;
+    rerender();
+  }
+
+  function toggleMessageLabel(msgId, labelKey) {
+    const id = String(msgId || "");
+    if (!id || !labelKey) return;
+    const cur = getMessageLabels(id).slice();
+    const idx = cur.indexOf(labelKey);
+    if (idx >= 0) cur.splice(idx, 1);
+    else cur.push(labelKey);
+    zm.labelsById[id] = cur;
+    saveJsonMap(LABELS_MAP_STORAGE_KEY, zm.labelsById);
+    rerender();
+  }
+
+  function setMailboxFilter(nextBox) {
+    const valid = ["all", "institucional", "pessoal"];
+    if (!valid.includes(nextBox)) return;
+    if (nextBox === "pessoal" && zm.hidePersonal) {
+      toast('Desative "Ocultar pessoais" para visualizar dornaswod@fab.mil.br.');
       return;
     }
-    zm.origin = nextOrigin;
-    // Limpa selecao fora da visao atual
-    if (nextOrigin === "sigadaer") {
-      zm.selectedIds = {};
-    }
-    notifyHostRerender();
+    zm.mailboxFilter = nextBox;
+    rerender();
   }
 
   function setStatusFilter(st) {
     zm.statusFilter = st || "inbox";
-    notifyHostRerender();
+    rerender();
+  }
+
+  function toggleOnlyUnread() {
+    zm.onlyUnread = !zm.onlyUnread;
+    rerender();
+  }
+
+  function setActiveLabelFilter(labelKey) {
+    zm.activeLabelFilter = zm.activeLabelFilter === labelKey ? "" : labelKey;
+    rerender();
   }
 
   function toggleHidePersonal() {
     zm.hidePersonal = !zm.hidePersonal;
     saveHidePersonalPref(zm.hidePersonal);
     if (zm.hidePersonal) {
-      if (zm.origin === "zimbra_pessoal") zm.origin = "all";
-      // Remove da selecao em lote qualquer mensagem estritamente pessoal
+      if (zm.mailboxFilter === "pessoal") zm.mailboxFilter = "all";
       Object.keys(zm.selectedIds).forEach((id) => {
         const msg = zm.messages.find((m) => String(m.id) === id);
         if (msg && isPersonalOnly(msg)) delete zm.selectedIds[id];
       });
-      toast("E-mails pessoais ocultados para compartilhamento de tela.");
+      toast("Caixa pessoal ocultada para compartilhamento de tela.");
     } else {
-      toast("Exibindo e-mails pessoais e institucionais.");
+      toast("Exibindo contratos.basm@fab.mil.br e dornaswod@fab.mil.br.");
     }
-    notifyHostRerender();
+    updateTabBadge();
+    rerender();
   }
 
   function setQuery(val) {
     zm.q = String(val || "");
-    notifyHostRerender();
+    rerender();
   }
 
-  function toggleReplyPreview(msgId) {
-    const id = String(msgId || "");
-    if (!id) return;
-    zm.expandedReplies[id] = !zm.expandedReplies[id];
-    notifyHostRerender();
-  }
-
-  function startEditDraft(msgId) {
+  function openComposer(msgId, mode) {
     const id = String(msgId || "");
     const msg = zm.messages.find((m) => String(m.id) === id);
     if (!msg) return;
-    zm.expandedReplies[id] = true;
-    zm.editingDrafts[id] = String(msg.ai_suggested_reply || "");
-    notifyHostRerender();
+    const replyMode = mode || "reply";
+    const targetAccount = getTargetAccountForMsg(msg);
+    const subjRaw = String(msg.subject || "Sem assunto").trim();
+    const prefix = replyMode === "forward" ? "Enc: " : "Re: ";
+    const subject = subjRaw.toLowerCase().startsWith(prefix.toLowerCase()) ? subjRaw : `${prefix}${subjRaw}`;
+
+    const toBase = replyMode === "forward" ? "" : String(msg.from_email || "").trim();
+    const ccAll = replyMode === "reply_all"
+      ? [formatAddressList(msg.to_list), formatAddressList(msg.cc_list)]
+          .filter(Boolean)
+          .join(", ")
+          .split(",")
+          .map((s) => s.trim())
+          .filter((s) => s && s.toLowerCase() !== targetAccount.toLowerCase() && s.toLowerCase() !== toBase.toLowerCase())
+          .join(", ")
+      : "";
+
+    let initialBody = "";
+    if (replyMode === "forward") {
+      const orig = String(msg.body_clean || msg.body_snippet || "").trim();
+      initialBody = `\n\n--- Mensagem encaminhada ---\nDe: ${formatSenderDisplay(msg)} <${msg.from_email || ""}>\nData: ${formatFullDateTime(msg.received_at)}\nAssunto: ${subjRaw}\n\n${orig}`;
+    } else {
+      initialBody = String(msg.ai_suggested_reply || "").trim();
+    }
+
+    zm.composer = {
+      msgId: id,
+      mode: replyMode,
+      to: toBase,
+      cc: ccAll,
+      subject,
+      body: initialBody,
+    };
+    zm.labelPickerOpenFor = "";
+    zm.moveMenuOpenFor = "";
+    rerender();
     requestAnimationFrame(() => {
-      const ta = document.getElementById(`zm-edit-ta-${id}`);
+      const ta = document.getElementById("zm-composer-body");
       if (ta) {
         ta.focus();
-        ta.selectionStart = ta.value.length;
+        if (replyMode !== "forward") {
+          ta.selectionStart = ta.value.length;
+        } else {
+          ta.selectionStart = 0;
+          ta.selectionEnd = 0;
+        }
       }
     });
   }
 
-  function updateEditDraftText(msgId, text) {
-    zm.editingDrafts[String(msgId)] = String(text || "");
+  function updateComposerField(field, value) {
+    if (!zm.composer) return;
+    zm.composer[field] = String(value || "");
   }
 
-  function cancelEditDraft(msgId) {
-    delete zm.editingDrafts[String(msgId)];
-    notifyHostRerender();
+  function closeComposer() {
+    zm.composer = null;
+    rerender();
   }
 
-  async function saveInlineDraftText(msgId) {
-    const id = String(msgId || "");
-    const msg = zm.messages.find((m) => String(m.id) === id);
-    if (!msg || zm.editingDrafts[id] === undefined) return false;
-    const nextText = String(zm.editingDrafts[id] || "").trim();
-    const prevText = msg.ai_suggested_reply;
-
-    msg.ai_suggested_reply = nextText;
-    delete zm.editingDrafts[id];
-    zm.busyIds[id] = "save_text";
-    notifyHostRerender();
-
-    try {
-      if (sb()) {
-        const { error } = await sb()
-          .from("zimbra_messages")
-          .update({ ai_suggested_reply: nextText })
-          .eq("id", id);
-        if (error) throw error;
-      }
-      toast("Texto do rascunho atualizado.");
-      return true;
-    } catch (err) {
-      msg.ai_suggested_reply = prevText;
-      toast("Não foi possível salvar a edição do rascunho.");
-      console.error("[hub-zimbra] saveInlineDraftText:", err);
+  async function saveDraftFromComposer() {
+    if (!zm.composer) return false;
+    const { msgId, body, mode, to, cc } = zm.composer;
+    const trimmed = String(body || "").trim();
+    if (!trimmed) {
+      toast("Escreva o texto da mensagem antes de salvar o rascunho.");
       return false;
-    } finally {
-      delete zm.busyIds[id];
-      notifyHostRerender();
     }
+    const headerNotes = [];
+    if (mode === "reply_all" && cc) headerNotes.push(`[CC: ${cc}]`);
+    if (mode === "forward" && to) headerNotes.push(`[Encaminhar para: ${to}]`);
+    const finalText = headerNotes.length ? `${headerNotes.join(" ")}\n\n${trimmed}` : trimmed;
+    return createDraft(msgId, { overrideText: finalText });
   }
 
   async function createDraft(msgId, opts = {}) {
@@ -754,30 +1031,30 @@
     const msg = zm.messages.find((m) => String(m.id) === id);
     if (!msg) return false;
 
-    const editingText = zm.editingDrafts[id];
-    const replyText = String(editingText !== undefined ? editingText : (msg.ai_suggested_reply || "")).trim();
+    const replyText = String(
+      opts.overrideText !== undefined
+        ? opts.overrideText
+        : (zm.composer && zm.composer.msgId === id ? zm.composer.body : (msg.ai_suggested_reply || ""))
+    ).trim();
+
     if (!replyText) {
-      startEditDraft(id);
-      toast("Escreva o texto da resposta antes de criar o rascunho.");
+      openComposer(id, "reply");
+      toast("Escreva o texto da resposta antes de salvar o rascunho.");
       return false;
     }
 
     const targetAccount = getTargetAccountForMsg(msg);
-    const targetShort = `via ${formatTargetAccountShort(targetAccount)}`;
+    const targetShort = formatTargetAccountShort(targetAccount);
 
-    // Salva texto editado se houve alteracao inline
-    if (editingText !== undefined) {
-      msg.ai_suggested_reply = replyText;
-      delete zm.editingDrafts[id];
-      if (sb()) {
-        try {
-          await sb().from("zimbra_messages").update({ ai_suggested_reply: replyText }).eq("id", id);
-        } catch (_) {}
-      }
+    msg.ai_suggested_reply = replyText;
+    if (sb()) {
+      try {
+        await sb().from("zimbra_messages").update({ ai_suggested_reply: replyText }).eq("id", id);
+      } catch (_) {}
     }
 
     zm.busyIds[id] = "draft";
-    if (!opts.silent) notifyHostRerender();
+    if (!opts.silent) rerender();
 
     const job = await enqueueZimbraJob(
       "create_zimbra_draft",
@@ -791,15 +1068,15 @@
 
     if (!job) {
       delete zm.busyIds[id];
-      if (!opts.silent) notifyHostRerender();
+      if (!opts.silent) rerender();
       return false;
     }
 
     if (!opts.silent) {
-      toast(`Rascunho enfileirado (${targetShort}).`);
+      toast(`Salvando rascunho em ${targetShort}…`);
     }
     watchJob(job.id, { type: "draft", msgId: id, targetLabel: targetShort });
-    if (!opts.silent) notifyHostRerender();
+    if (!opts.silent) rerender();
     return true;
   }
 
@@ -810,8 +1087,12 @@
 
     const prevStatus = msg.triage_status;
     msg.triage_status = nextStatus;
+    zm.moveMenuOpenFor = "";
     delete zm.selectedIds[id];
-    if (!opts.silent) notifyHostRerender();
+    if (!opts.silent) {
+      updateTabBadge();
+      rerender();
+    }
 
     try {
       if (sb()) {
@@ -823,16 +1104,18 @@
       }
       if (!opts.silent) {
         const msgText = nextStatus === "done"
-          ? "E-mail marcado como concluído."
-          : (nextStatus === "ignored" ? "E-mail ignorado." : "Status atualizado.");
+          ? "E-mail arquivado."
+          : (nextStatus === "ignored"
+            ? "E-mail movido para Ignorados."
+            : "E-mail movido para a Caixa de Entrada.");
         toast(msgText);
       }
       return true;
     } catch (err) {
       msg.triage_status = prevStatus;
       if (!opts.silent) {
-        toast("Não foi possível atualizar o status do e-mail.");
-        notifyHostRerender();
+        toast(diagnoseSyncError(`SUPABASE_ERROR: ${err?.code || ""} ${err?.message || err}`));
+        rerender();
       }
       console.error("[hub-zimbra] updateTriageStatus:", err);
       return false;
@@ -848,7 +1131,7 @@
     const nextVal = !prevVal;
     msg.is_sensitive = nextVal;
     zm.busyIds[id] = "local_ai";
-    notifyHostRerender();
+    rerender();
 
     try {
       if (sb()) {
@@ -871,16 +1154,16 @@
           return;
         }
       } else {
-        toast("Marcação de sensibilidade removida.");
+        toast("Marcação de IA Local removida.");
       }
     } catch (err) {
       msg.is_sensitive = prevVal;
-      toast("Não foi possível alterar o modo Sensível (IA Local).");
+      toast(diagnoseSyncError(`SUPABASE_ERROR: ${err?.code || ""} ${err?.message || err}`));
       console.error("[hub-zimbra] toggleSensitiveLocalAi:", err);
     }
 
     delete zm.busyIds[id];
-    notifyHostRerender();
+    rerender();
   }
 
   // ---- SELECAO EM LOTE ----
@@ -890,12 +1173,12 @@
     if (!id) return;
     if (zm.selectedIds[id]) delete zm.selectedIds[id];
     else zm.selectedIds[id] = true;
-    notifyHostRerender();
+    rerender();
   }
 
   function clearSelection() {
     zm.selectedIds = {};
-    notifyHostRerender();
+    rerender();
   }
 
   function getSelectedMessages() {
@@ -906,45 +1189,12 @@
       .filter(Boolean);
   }
 
-  async function batchCreateDrafts() {
-    const selected = getSelectedMessages();
-    if (!selected.length || zm.batchBusy) return;
-    const withReply = selected.filter((m) => {
-      const txt = zm.editingDrafts[m.id] !== undefined ? zm.editingDrafts[m.id] : m.ai_suggested_reply;
-      return String(txt || "").trim().length > 0;
-    });
-    if (!withReply.length) {
-      toast("Os e-mails selecionados ainda não possuem texto de rascunho sugerido.");
-      return;
-    }
-    zm.batchBusy = true;
-    notifyHostRerender();
-    let okCount = 0;
-    for (const msg of withReply) {
-      const ok = await createDraft(msg.id, { silent: true });
-      if (ok) {
-        okCount += 1;
-        delete zm.selectedIds[msg.id];
-      }
-    }
-    zm.batchBusy = false;
-    const skipped = selected.length - withReply.length;
-    if (okCount > 0) {
-      const extra = skipped > 0 ? ` (${skipped} sem sugestão de texto)` : "";
-      toast(`${okCount} rascunho(s) enfileirado(s) no Zimbra${extra}.`);
-    } else {
-      toast("Não foi possível enfileirar os rascunhos selecionados.");
-    }
-    notifyHostRerender();
-  }
-
-  async function batchMarkDone() {
+  async function batchArchive() {
     const selected = getSelectedMessages();
     if (!selected.length || zm.batchBusy) return;
     zm.batchBusy = true;
-    notifyHostRerender();
+    rerender();
 
-    // Atualizacao otimista em lote
     const prevMap = new Map();
     const ids = selected.map((m) => {
       prevMap.set(m.id, m.triage_status);
@@ -952,7 +1202,8 @@
       delete zm.selectedIds[m.id];
       return m.id;
     });
-    notifyHostRerender();
+    updateTabBadge();
+    rerender();
 
     try {
       if (sb()) {
@@ -962,43 +1213,69 @@
           .in("id", ids);
         if (error) throw error;
       }
-      toast(`${ids.length} e-mail(s) marcado(s) como concluído(s).`);
+      toast(`${ids.length} e-mail(s) arquivado(s).`);
     } catch (err) {
       selected.forEach((m) => {
         if (prevMap.has(m.id)) m.triage_status = prevMap.get(m.id);
       });
-      toast("Falha ao concluir e-mails em lote.");
-      console.error("[hub-zimbra] batchMarkDone:", err);
+      toast(diagnoseSyncError(`SUPABASE_ERROR: ${err?.code || ""} ${err?.message || err}`));
+      console.error("[hub-zimbra] batchArchive:", err);
     } finally {
       zm.batchBusy = false;
-      notifyHostRerender();
+      rerender();
     }
   }
 
-  // ---- SINCRONIZACAO AGORA ----
+  function batchMarkRead(readVal) {
+    const selected = getSelectedMessages();
+    if (!selected.length) return;
+    selected.forEach((m) => {
+      zm.readIds[String(m.id)] = Boolean(readVal);
+      delete zm.selectedIds[String(m.id)];
+    });
+    saveJsonMap(READ_MAP_STORAGE_KEY, zm.readIds);
+    updateTabBadge();
+    toast(`${selected.length} e-mail(s) marcado(s) como ${readVal ? "lido(s)" : "não lido(s)"}.`);
+    rerender();
+  }
+
+  // ---- SINCRONIZACAO AGORA (COM DIAGNOSTICO ESPECIFICO) ----
 
   async function triggerSyncNow() {
     if (zm.syncBusy) return;
     zm.syncBusy = true;
-    notifyHostRerender();
+    zm.lastSyncDiagError = "";
+    rerender();
+
+    const tel = await refreshAgentHealth();
+    if (zm.agentChecked && !tel.online) {
+      zm.syncBusy = false;
+      zm.lastSyncDiagError = "Daemon local (scont-agent) offline neste Mac. Inicie ou reinicie o agente para sincronizar via imap.fab.mil.br:993.";
+      toast(zm.lastSyncDiagError);
+      rerender();
+      return;
+    }
 
     const job = await enqueueZimbraJob("sync_zimbra_now", {}, { mode: "read_only" });
     if (!job) {
       zm.syncBusy = false;
-      notifyHostRerender();
+      rerender();
       return;
     }
     zm.syncJobId = job.id;
-    toast("Sincronização Zimbra solicitada ao agente.");
+    toast("Sincronização solicitada ao scont-agent (imap.fab.mil.br:993)…");
     watchJob(job.id, { type: "sync" });
-    notifyHostRerender();
+    rerender();
   }
 
-  // ---- NAVEGACAO PARA CONTRATO E PAG PDF NATIVO ----
+  // ---- PONTES DISCRETAS SECUNDARIAS ----
 
   function openRef(kind, value) {
     const val = String(value || "").trim();
-    if (!val) return;
+    if (!val) {
+      if (typeof window.switchTab === "function") window.switchTab("siloms_hub");
+      return;
+    }
     const ctt = kind === "contrato" ? findContratoByRef(val, "") : findContratoByRef("", val);
     if (ctt && window.SCONT_SILOMS_HUB && typeof window.SCONT_SILOMS_HUB.openContrato === "function") {
       if (typeof window.switchTab === "function") window.switchTab("siloms_hub");
@@ -1012,7 +1289,22 @@
     }
     if (typeof window.switchTab === "function") {
       window.switchTab("siloms_hub");
-      toast(`Abrindo Contratos para consultar ${kind === "pag" ? "PAG" : "referência"} ${val}.`);
+      toast(`Abrindo Contratos para consultar ${kind === "pag" ? "PAG" : "contrato"} ${val}.`);
+    }
+  }
+
+  function createTaskFromEmail(msgId) {
+    const msg = zm.messages.find((m) => String(m.id) === String(msgId || ""));
+    if (window.SCONT_NEW_MENU && typeof window.SCONT_NEW_MENU.openSubprocess === "function") {
+      window.SCONT_NEW_MENU.openSubprocess();
+      if (msg?.subject) {
+        toast(`Nova demanda a partir de "${String(msg.subject).slice(0, 48)}".`);
+      }
+      return;
+    }
+    if (typeof window.switchTab === "function") {
+      window.switchTab("kanban");
+      toast("Abrindo Quadro para registrar a demanda.");
     }
   }
 
@@ -1042,142 +1334,193 @@
           filename: att.filename,
           content: extracted || `Anexo PDF: ${att.filename}`,
           pagHint: firstPag,
-          sourceLabel: `Zimbra · ${formatSenderDisplay(msg)}`,
+          sourceLabel: `E-mail · ${formatSenderDisplay(msg)}`,
         });
       } else if (window.SCONT_PAG_PDF && firstPag) {
         window.SCONT_PAG_PDF.setPagHint(firstPag);
       }
     };
 
-    if (window.SCONT_PAG_PDF) {
-      deliver();
-    } else {
-      setTimeout(deliver, 260);
-    }
+    if (window.SCONT_PAG_PDF) deliver();
+    else setTimeout(deliver, 260);
   }
 
-  // ---- RENDERIZACAO: BARRA DE ORIGEM + PRIVACIDADE ----
+  // ---- RENDERIZACAO: TOPBAR + SELETOR DE CAIXAS + STATUS ----
 
-  function renderOriginFilterBarHTML(sigadaerCount = 0) {
+  function renderHeaderHTML() {
     const counts = getCounts();
-    const allCount = Number(sigadaerCount || 0) + counts.totalZimbra;
-
-    const pills = [
-      { key: "all", label: "Tudo", count: allCount },
-      { key: "sigadaer", label: "SIGADAER", count: Number(sigadaerCount || 0) },
-      { key: "zimbra_inst", label: "Zimbra Institucional", count: counts.inst },
-    ];
-    if (!zm.hidePersonal) {
-      pills.push({ key: "zimbra_pessoal", label: "Zimbra Pessoal", count: counts.pers });
-    }
-
-    return `
-      <div class="zm-origin-bar" role="region" aria-label="Filtro de origem e privacidade">
-        <div class="zm-origin-pills" role="tablist" aria-label="Origem dos expedientes">
-          ${pills.map((p) => {
-            const active = zm.origin === p.key;
-            return `
-              <button type="button" role="tab" aria-selected="${active ? "true" : "false"}" class="zm-origin-pill ${active ? "active" : ""}" onclick="window.SCONT_ZIMBRA_HUB.setOrigin('${p.key}')">
-                <span>${esc(p.label)}</span>
-                <span class="zm-origin-count tabular">${p.count}</span>
-              </button>`;
-          }).join("")}
-        </div>
-        <button
-          type="button"
-          class="zm-privacy-toggle ${zm.hidePersonal ? "is-on" : ""}"
-          aria-pressed="${zm.hidePersonal ? "true" : "false"}"
-          title="Ocultar e-mails exclusivamente pessoais ao compartilhar a tela"
-          onclick="window.SCONT_ZIMBRA_HUB.toggleHidePersonal()"
-        >
-          <span class="zm-privacy-ico" aria-hidden="true">
-            ${zm.hidePersonal
-              ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`
-              : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`}
-          </span>
-          <span>Ocultar pessoais</span>
-          <span class="zm-switch-track" aria-hidden="true"><span class="zm-switch-thumb"></span></span>
-        </button>
-      </div>
-    `;
-  }
-
-  // ---- RENDERIZACAO: STATUS DE SINCRONIZACAO DO AGENTE ----
-
-  function renderSyncStatusStripHTML() {
-    const states = getVisibleSyncStates();
-    const instRow = states.find((s) => s.mailbox === "institucional");
-    const persRow = states.find((s) => s.mailbox === "pessoal");
     const alertInfo = getSyncAlertInfo();
+    const states = getVisibleSyncStates();
+    const latestSync = states
+      .map((s) => s.last_sync_at)
+      .filter(Boolean)
+      .sort()
+      .pop();
 
-    const dotCls = !zm.agentChecked
+    const pillCls = !zm.agentChecked
       ? "neutral"
-      : (!zm.agentOnline ? "err" : (alertInfo?.tone === "err" ? "err" : (alertInfo ? "warn" : "ok")));
+      : (!zm.agentOnline || alertInfo?.tone === "err" ? "err" : "ok");
+    const pillText = !zm.agentChecked
+      ? "Verificando agente…"
+      : (!zm.agentOnline
+        ? "Agente offline"
+        : (latestSync ? `Sync ${formatRelativeTime(latestSync)}` : "IMAP pronto"));
 
     return `
-      <div class="zm-sync-strip" aria-label="Status de sincronização Zimbra">
-        <div class="zm-sync-info">
-          <span class="zm-sync-dot ${dotCls}" aria-hidden="true"></span>
-          <span class="zm-sync-label">Zimbra</span>
-          <span class="zm-sync-item">
-            <strong>Institucional:</strong>
-            <span class="tabular">${esc(formatSyncTimestamp(instRow?.last_sync_at))}</span>
+      <div class="sg-topbar">
+        <div class="sg-topbar-left">
+          <h1 class="sg-title">E-mail</h1>
+          <span class="sg-sess-dot-pill ${pillCls}" title="Status do coletor IMAP (imap.fab.mil.br:993)">
+            <span class="sg-dot" aria-hidden="true"></span>
+            <span>${esc(pillText)}</span>
           </span>
-          ${!zm.hidePersonal ? `
-            <span class="zm-sync-sep" aria-hidden="true">·</span>
-            <span class="zm-sync-item">
-              <strong>Pessoal:</strong>
-              <span class="tabular">${esc(formatSyncTimestamp(persRow?.last_sync_at))}</span>
-            </span>` : ""}
         </div>
-        <button
-          type="button"
-          class="zm-sync-btn ${zm.syncBusy ? "is-busy" : ""}"
-          ${zm.syncBusy ? "disabled" : ""}
-          onclick="window.SCONT_ZIMBRA_HUB.triggerSyncNow()"
-        >
-          <svg class="zm-sync-ico ${zm.syncBusy ? "is-spin" : ""}" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-          <span>${zm.syncBusy ? "Sincronizando…" : "Sincronizar agora"}</span>
-        </button>
+        <div class="sg-topbar-right">
+          <button
+            type="button"
+            class="zm-privacy-toggle ${zm.hidePersonal ? "is-on" : ""}"
+            aria-pressed="${zm.hidePersonal ? "true" : "false"}"
+            title="Ocultar e-mails de dornaswod@fab.mil.br ao compartilhar a tela"
+            onclick="window.SCONT_ZIMBRA_HUB.toggleHidePersonal()"
+          >
+            <span class="zm-privacy-ico" aria-hidden="true">
+              ${zm.hidePersonal
+                ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`
+                : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`}
+            </span>
+            <span>Ocultar pessoais</span>
+            <span class="zm-switch-track" aria-hidden="true"><span class="zm-switch-thumb"></span></span>
+          </button>
+
+          <button
+            type="button"
+            class="sg-primary-btn ${zm.syncBusy ? "is-busy" : ""}"
+            ${zm.syncBusy ? "disabled" : ""}
+            onclick="window.SCONT_ZIMBRA_HUB.triggerSyncNow()"
+          >
+            <svg class="zm-sync-ico ${zm.syncBusy ? "is-spin" : ""}" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            <span>${zm.syncBusy ? "Sincronizando…" : "Sincronizar"}</span>
+          </button>
+        </div>
       </div>
+
       ${alertInfo ? `
         <div class="zm-sync-alert tone-${alertInfo.tone}" role="alert">
           <strong>${esc(alertInfo.title)}:</strong> ${esc(alertInfo.detail)}
         </div>` : ""}
+
+      <div class="zm-mail-controls-bar">
+        <div class="zm-origin-pills" role="tablist" aria-label="Selecionar caixa de e-mail">
+          <button type="button" role="tab" aria-selected="${zm.mailboxFilter === "all" ? "true" : "false"}" class="zm-origin-pill ${zm.mailboxFilter === "all" ? "active" : ""}" onclick="window.SCONT_ZIMBRA_HUB.setMailboxFilter('all')">
+            <span>Todas as caixas</span>
+            <span class="zm-origin-count tabular">${counts.totalZimbra}</span>
+          </button>
+          <button type="button" role="tab" aria-selected="${zm.mailboxFilter === "institucional" ? "true" : "false"}" class="zm-origin-pill ${zm.mailboxFilter === "institucional" ? "active" : ""}" onclick="window.SCONT_ZIMBRA_HUB.setMailboxFilter('institucional')">
+            <span>contratos.basm@fab.mil.br</span>
+            <span class="zm-origin-count tabular">${counts.inst}</span>
+          </button>
+          ${!zm.hidePersonal ? `
+            <button type="button" role="tab" aria-selected="${zm.mailboxFilter === "pessoal" ? "true" : "false"}" class="zm-origin-pill ${zm.mailboxFilter === "pessoal" ? "active" : ""}" onclick="window.SCONT_ZIMBRA_HUB.setMailboxFilter('pessoal')">
+              <span>dornaswod@fab.mil.br</span>
+              <span class="zm-origin-count tabular">${counts.pers}</span>
+            </button>` : ""}
+        </div>
+
+        <div class="zm-status-pills" role="tablist" aria-label="Pastas de e-mail">
+          ${FOLDER_FILTERS.map((sf) => {
+            const active = zm.statusFilter === sf.key;
+            return `
+              <button type="button" role="tab" aria-selected="${active ? "true" : "false"}" class="zm-status-tab ${active ? "active" : ""}" onclick="window.SCONT_ZIMBRA_HUB.setStatusFilter('${sf.key}')">
+                ${esc(sf.label)}
+              </button>`;
+          }).join("")}
+          <button
+            type="button"
+            class="zm-status-tab ${zm.onlyUnread ? "active" : ""}"
+            aria-pressed="${zm.onlyUnread ? "true" : "false"}"
+            onclick="window.SCONT_ZIMBRA_HUB.toggleOnlyUnread()"
+          >
+            Não lidos${counts.unread ? ` (${counts.unread})` : ""}
+          </button>
+        </div>
+      </div>
     `;
   }
 
-  // ---- RENDERIZACAO: CARD DE E-MAIL ZIMBRA ----
+  // ---- RENDERIZACAO: LISTA ESQUERDA (MASTER) ----
 
-  function renderRefsChipsHTML(msg) {
-    const refs = msg?.detected_refs;
-    if (!refs || typeof refs !== "object") return "";
+  function renderListRowHTML(msg, isActive) {
+    const id = String(msg.id);
+    const badge = getAccountBadge(msg);
+    const read = isMessageRead(msg);
+    const isChecked = Boolean(zm.selectedIds[id]);
+    const relTime = formatRelativeTime(msg.received_at);
+    const snippet = String(msg.ai_summary || msg.body_snippet || "").trim();
+    const pdfs = extractPdfAttachments(msg);
+    const lbls = getMessageLabels(id);
+    const prio = msg.ai_priority ? (PRIORITY_META[msg.ai_priority] || null) : null;
+
+    return `
+      <div
+        class="zm-mail-row ${isActive ? "is-active" : ""} ${!read ? "is-unread" : ""} ${isChecked ? "is-checked" : ""}"
+        data-zm-id="${esc(id)}"
+        onclick="window.SCONT_ZIMBRA_HUB.selectMessage('${esc(id)}')"
+      >
+        <div class="zm-mail-row-gutter" onclick="event.stopPropagation()">
+          <span class="zm-unread-dot ${!read ? "is-visible" : ""}" aria-hidden="true"></span>
+          <label class="zm-check-wrap" title="Selecionar e-mail">
+            <input
+              type="checkbox"
+              class="zm-check"
+              aria-label="Selecionar ${esc(msg.subject || "e-mail")}"
+              ${isChecked ? "checked" : ""}
+              onchange="window.SCONT_ZIMBRA_HUB.toggleSelect('${esc(id)}')"
+            />
+            <span class="zm-check-box" aria-hidden="true"></span>
+          </label>
+        </div>
+        <div class="zm-mail-row-main">
+          <div class="zm-mail-row-top">
+            <span class="zm-mail-sender">${esc(formatSenderDisplay(msg))}</span>
+            <span class="zm-mail-time tabular">${esc(relTime)}</span>
+          </div>
+          <div class="zm-mail-subject">${esc(msg.subject || "Sem assunto")}</div>
+          ${snippet ? `<div class="zm-mail-snippet">${esc(snippet)}</div>` : ""}
+          <div class="zm-mail-row-tags">
+            <span class="zm-acct-badge ${badge.cls}" title="${esc(badge.title)}">${esc(badge.label)}</span>
+            ${prio && (prio.cls === "p0" || prio.cls === "p1") ? `<span class="sg-prio-pill ${prio.cls}">${esc(prio.label)}</span>` : ""}
+            ${pdfs.length ? `<span class="zm-mini-pill">PDF (${pdfs.length})</span>` : ""}
+            ${msg.triage_status === "draft_created" ? `<span class="zm-mini-pill is-draft">Rascunho</span>` : ""}
+            ${lbls.map((lk) => {
+              const meta = AVAILABLE_LABELS.find((l) => l.key === lk);
+              return meta ? `<span class="zm-label-chip tone-${meta.tone}">${esc(meta.label)}</span>` : "";
+            }).join("")}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ---- RENDERIZACAO: PAINEL DIREITO (DETAIL) ----
+
+  function renderRefsBridgeHTML(msg) {
+    const refs = msg?.detected_refs || {};
     const chips = [];
-
-    (refs.contratos || []).slice(0, 4).forEach((ct) => {
+    (refs.contratos || []).slice(0, 3).forEach((ct) => {
       chips.push(`
-        <button type="button" class="zm-ref-chip is-contract" onclick="window.SCONT_ZIMBRA_HUB.openRef('contrato','${esc(ct)}')">
-          <span>Contrato ${esc(ct)}</span>
-          <span aria-hidden="true">›</span>
+        <button type="button" class="zm-bridge-link" onclick="window.SCONT_ZIMBRA_HUB.openRef('contrato','${esc(ct)}')">
+          Vincular / Abrir Contrato ${esc(ct)} ›
         </button>`);
     });
-
-    (refs.pags || []).slice(0, 3).forEach((pag) => {
+    (refs.pags || []).slice(0, 2).forEach((pag) => {
       const matched = findContratoByRef("", pag);
-      const label = matched ? `PAG ${pag} · ${matched.numero_contrato}` : `PAG ${pag}`;
+      const label = matched ? `Contrato ${matched.numero_contrato} (PAG ${pag})` : `PAG ${pag}`;
       chips.push(`
-        <button type="button" class="zm-ref-chip is-pag" onclick="window.SCONT_ZIMBRA_HUB.openRef('pag','${esc(pag)}')">
-          <span>${esc(label)}</span>
-          <span aria-hidden="true">›</span>
+        <button type="button" class="zm-bridge-link" onclick="window.SCONT_ZIMBRA_HUB.openRef('pag','${esc(pag)}')">
+          ${esc(label)} ›
         </button>`);
     });
-
-    (refs.empenhos || []).slice(0, 2).forEach((ne) => {
-      chips.push(`<span class="zm-ref-chip is-meta">NE ${esc(ne)}</span>`);
-    });
-
-    if (!chips.length) return "";
-    return `<div class="zm-chips-row">${chips.join("")}</div>`;
+    return chips.join("");
   }
 
   function renderAttachmentsRowHTML(msg) {
@@ -1196,7 +1539,7 @@
               </button>`;
           }
           return `
-            <span class="zm-pdf-chip is-passive" title="Anexo PDF sem texto extraído">
+            <span class="zm-pdf-chip is-passive" title="Anexo PDF">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
               <span class="zm-pdf-name">${esc(att.filename)}</span>
               ${att.sizeLabel ? `<span class="zm-pdf-size tabular">${esc(att.sizeLabel)}</span>` : ""}
@@ -1206,228 +1549,295 @@
     `;
   }
 
-  function renderCardHTML(msg) {
-    const id = String(msg.id);
-    const badge = getAccountBadge(msg);
+  function renderComposerHTML(msg) {
+    if (!zm.composer || zm.composer.msgId !== String(msg.id)) return "";
+    const c = zm.composer;
     const targetShort = formatTargetAccountShort(getTargetAccountForMsg(msg));
-    const prio = msg.ai_priority ? (PRIORITY_META[msg.ai_priority] || PRIORITY_META.P3) : null;
-    const statusLabel = formatStatusLabel(msg.triage_status);
-    const stKey = String(msg.triage_status || "pending_filter").toLowerCase();
-    const relTime = formatRelativeTime(msg.received_at);
-    const summaryText = String(msg.ai_summary || msg.body_snippet || "").trim();
-    const suggestedReply = String(msg.ai_suggested_reply || "").trim();
-    const isExpanded = Boolean(zm.expandedReplies[id]);
-    const isEditing = zm.editingDrafts[id] !== undefined;
-    const isSelected = Boolean(zm.selectedIds[id]);
-    const busyState = zm.busyIds[id] || "";
-    const isSensitive = Boolean(msg.is_sensitive);
-    const usedLocal = msg.ai_provider_used === "local";
-
-    const previewShort = suggestedReply.length > 150
-      ? `${suggestedReply.slice(0, 148).trim()}…`
-      : suggestedReply;
+    const busy = zm.busyIds[String(msg.id)] === "draft";
+    const modeTitle = c.mode === "reply_all"
+      ? "Responder a todos"
+      : (c.mode === "forward" ? "Encaminhar e-mail" : "Responder");
 
     return `
-      <article class="zm-card ${isSelected ? "is-selected" : ""} ${stKey === "done" ? "is-done" : ""} ${stKey === "ignored" ? "is-ignored" : ""}" data-zm-id="${esc(id)}">
-        <div class="zm-card-head">
-          <label class="zm-check-wrap" title="Selecionar para ação em lote">
-            <input
-              type="checkbox"
-              class="zm-check"
-              aria-label="Selecionar e-mail ${esc(msg.subject || "sem assunto")}"
-              ${isSelected ? "checked" : ""}
-              onchange="window.SCONT_ZIMBRA_HUB.toggleSelect('${esc(id)}')"
-            />
-            <span class="zm-check-box" aria-hidden="true"></span>
-          </label>
-
-          <div class="zm-card-head-main">
-            <div class="zm-card-top-row">
-              <span class="zm-sender">${esc(formatSenderDisplay(msg))}</span>
-              <div class="zm-top-meta">
-                <span class="zm-acct-badge ${badge.cls}" title="${esc(badge.title)}">${esc(badge.label)}</span>
-                ${relTime ? `<span class="zm-time tabular">${esc(relTime)}</span>` : ""}
-              </div>
-            </div>
-            <div class="zm-subject">${esc(msg.subject || "Sem assunto")}</div>
+      <div class="zm-composer-card">
+        <div class="zm-composer-head">
+          <div>
+            <strong>${esc(modeTitle)}</strong>
+            <span class="zm-composer-from">via ${esc(targetShort)}</span>
           </div>
+          <button type="button" class="sg-ghost-link" onclick="window.SCONT_ZIMBRA_HUB.closeComposer()">Fechar</button>
         </div>
-
-        <div class="zm-card-body">
-          <div class="zm-meta-pills">
-            ${prio ? `<span class="sg-prio-pill ${prio.cls}">${esc(prio.short)} · ${esc(prio.label)}</span>` : ""}
-            <span class="zm-status-pill is-${esc(stKey)}">${esc(statusLabel)}</span>
-            ${(isSensitive || usedLocal) ? `<span class="zm-local-pill">IA Local</span>` : ""}
+        <div class="zm-composer-fields">
+          <div class="zm-composer-row">
+            <label>Para</label>
+            <input type="text" class="zm-composer-input" value="${esc(c.to)}" placeholder="destinatario@fab.mil.br" oninput="window.SCONT_ZIMBRA_HUB.updateComposerField('to', this.value)" />
           </div>
-
-          ${summaryText ? `<p class="zm-summary">${esc(summaryText)}</p>` : ""}
-
-          ${renderRefsChipsHTML(msg)}
-          ${renderAttachmentsRowHTML(msg)}
-
-          ${(suggestedReply || isEditing) ? `
-            <div class="zm-reply-box ${isExpanded || isEditing ? "is-open" : ""}">
-              <button
-                type="button"
-                class="zm-reply-toggle"
-                aria-expanded="${isExpanded || isEditing ? "true" : "false"}"
-                onclick="window.SCONT_ZIMBRA_HUB.toggleReplyPreview('${esc(id)}')"
-              >
-                <span class="zm-reply-toggle-left">
-                  <span class="zm-reply-label">Resposta sugerida</span>
-                  <span class="zm-reply-acct">via ${esc(targetShort)}</span>
-                </span>
-                <svg class="mo-chev zm-reply-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-              </button>
-
-              ${(!isExpanded && !isEditing && previewShort) ? `
-                <div class="zm-reply-preview-line" onclick="window.SCONT_ZIMBRA_HUB.toggleReplyPreview('${esc(id)}')">${esc(previewShort)}</div>` : ""}
-
-              <div class="zm-reply-collapse ${isExpanded || isEditing ? "is-open" : ""}">
-                <div class="zm-reply-collapse-inner">
-                  ${isEditing ? `
-                    <div class="zm-inline-editor">
-                      <textarea
-                        id="zm-edit-ta-${esc(id)}"
-                        class="zm-inline-ta"
-                        rows="5"
-                        placeholder="Escreva o texto do rascunho…"
-                        oninput="window.SCONT_ZIMBRA_HUB.updateEditDraftText('${esc(id)}', this.value)"
-                      >${esc(zm.editingDrafts[id])}</textarea>
-                      <div class="zm-inline-editor-actions">
-                        <button type="button" class="sg-primary-btn sm" ${busyState ? "disabled" : ""} onclick="window.SCONT_ZIMBRA_HUB.createDraft('${esc(id)}')">
-                          ${busyState === "draft" ? "Enfileirando…" : `Criar Rascunho · via ${esc(targetShort)}`}
-                        </button>
-                        <button type="button" class="sg-secondary-btn sm" ${busyState ? "disabled" : ""} onclick="window.SCONT_ZIMBRA_HUB.saveInlineDraftText('${esc(id)}')">
-                          Salvar edição
-                        </button>
-                        <button type="button" class="sg-ghost-link" onclick="window.SCONT_ZIMBRA_HUB.cancelEditDraft('${esc(id)}')">
-                          Cancelar
-                        </button>
-                      </div>
-                    </div>` : `
-                    <div class="zm-reply-full">${esc(suggestedReply)}</div>`}
-                </div>
-              </div>
+          ${c.mode === "reply_all" ? `
+            <div class="zm-composer-row">
+              <label>Cc</label>
+              <input type="text" class="zm-composer-input" value="${esc(c.cc)}" placeholder="copia@fab.mil.br" oninput="window.SCONT_ZIMBRA_HUB.updateComposerField('cc', this.value)" />
             </div>` : ""}
-
-          <div class="zm-card-actions">
-            <div class="zm-actions-left">
-              <button
-                type="button"
-                class="sg-primary-btn sm zm-draft-btn"
-                ${busyState === "draft" ? "disabled" : ""}
-                onclick="window.SCONT_ZIMBRA_HUB.createDraft('${esc(id)}')"
-              >
-                ${busyState === "draft" ? "Enfileirando…" : `Criar Rascunho (${esc(targetShort)})`}
-              </button>
-              <button
-                type="button"
-                class="sg-secondary-btn sm"
-                ${busyState ? "disabled" : ""}
-                onclick="window.SCONT_ZIMBRA_HUB.startEditDraft('${esc(id)}')"
-              >
-                ${suggestedReply ? "Editar rascunho" : "Redigir"}
-              </button>
-            </div>
-
-            <div class="zm-actions-right">
-              <button
-                type="button"
-                class="zm-sens-btn ${isSensitive ? "is-on" : ""}"
-                aria-pressed="${isSensitive ? "true" : "false"}"
-                ${busyState === "local_ai" ? "disabled" : ""}
-                title="Processar exclusivamente via IA Local (Ollama)"
-                onclick="window.SCONT_ZIMBRA_HUB.toggleSensitiveLocalAi('${esc(id)}')"
-              >
-                <span class="zm-sens-dot" aria-hidden="true"></span>
-                <span>${busyState === "local_ai" ? "Reprocessando…" : "Sensível (IA Local)"}</span>
-              </button>
-              ${stKey !== "done" ? `
-                <button type="button" class="zm-icon-action is-done" title="Marcar como concluído" onclick="window.SCONT_ZIMBRA_HUB.updateTriageStatus('${esc(id)}','done')">
-                  Concluir
-                </button>` : ""}
-              ${stKey !== "ignored" ? `
-                <button type="button" class="zm-icon-action is-ignore" title="Ignorar e-mail" onclick="window.SCONT_ZIMBRA_HUB.updateTriageStatus('${esc(id)}','ignored')">
-                  Ignorar
-                </button>` : ""}
-            </div>
+          <div class="zm-composer-row">
+            <label>Assunto</label>
+            <input type="text" class="zm-composer-input" value="${esc(c.subject)}" oninput="window.SCONT_ZIMBRA_HUB.updateComposerField('subject', this.value)" />
           </div>
         </div>
-      </article>
+        <textarea
+          id="zm-composer-body"
+          class="zm-inline-ta"
+          rows="7"
+          placeholder="Escreva sua mensagem…"
+          oninput="window.SCONT_ZIMBRA_HUB.updateComposerField('body', this.value)"
+        >${esc(c.body)}</textarea>
+        <div class="zm-inline-editor-actions">
+          <button type="button" class="sg-primary-btn sm" ${busy ? "disabled" : ""} onclick="window.SCONT_ZIMBRA_HUB.saveDraftFromComposer()">
+            ${busy ? "Salvando rascunho…" : `Salvar rascunho (${esc(formatTargetAccountChip(targetShort))})`}
+          </button>
+          <button type="button" class="sg-ghost-link" onclick="window.SCONT_ZIMBRA_HUB.closeComposer()">Descartar</button>
+        </div>
+      </div>
     `;
   }
 
-  // ---- RENDERIZACAO: SECAO ZIMBRA (MODO DEDICADO OU UNIFICADO) ----
-
-  function renderZimbraSectionHTML(opts = {}) {
-    const isUnified = Boolean(opts.unified);
-    const items = getFilteredMessages(opts.query);
-
-    const statusBar = !isUnified ? `
-      <div class="zm-toolbar">
-        <div class="zm-status-pills" role="tablist" aria-label="Status de triagem Zimbra">
-          ${STATUS_FILTERS.map((sf) => {
-            const active = zm.statusFilter === sf.key;
-            return `
-              <button type="button" role="tab" aria-selected="${active ? "true" : "false"}" class="zm-status-tab ${active ? "active" : ""}" onclick="window.SCONT_ZIMBRA_HUB.setStatusFilter('${sf.key}')">
-                ${esc(sf.label)}
-              </button>`;
-          }).join("")}
+  function renderDetailHTML(msg) {
+    if (!msg) {
+      return `
+        <div class="zm-detail-empty">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+          <div class="zm-empty-title">Selecione um e-mail para ler</div>
+          <div class="zm-empty-sub">Escolha uma mensagem na lista ao lado ou clique em Sincronizar.</div>
         </div>
-        <div class="zm-search-mini">
-          <svg class="sg-search-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input
-            id="zm-search-input"
-            type="search"
-            class="sg-search-input"
-            placeholder="Buscar remetente, assunto, PAG ou contrato…"
-            value="${esc(zm.q)}"
-            oninput="window.SCONT_ZIMBRA_HUB.setQuery(this.value)"
-          />
+      `;
+    }
+
+    const id = String(msg.id);
+    const badge = getAccountBadge(msg);
+    const read = isMessageRead(msg);
+    const stKey = String(msg.triage_status || "pending_filter").toLowerCase();
+    const targetShort = formatTargetAccountChip(getTargetAccountForMsg(msg));
+    const busy = zm.busyIds[id] || "";
+    const lbls = getMessageLabels(id);
+    const toStr = formatAddressList(msg.to_list);
+    const ccStr = formatAddressList(msg.cc_list);
+    const bodyText = String(msg.body_clean || msg.body_snippet || "").trim();
+    const summaryText = String(msg.ai_summary || "").trim();
+    const suggestedReply = String(msg.ai_suggested_reply || "").trim();
+    const isSensitive = Boolean(msg.is_sensitive);
+    const refsBridge = renderRefsBridgeHTML(msg);
+
+    return `
+      <div class="zm-detail-toolbar">
+        <div class="zm-detail-actions-primary">
+          <button type="button" class="sg-primary-btn sm" onclick="window.SCONT_ZIMBRA_HUB.openComposer('${esc(id)}','reply')">
+            Responder
+          </button>
+          <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_ZIMBRA_HUB.openComposer('${esc(id)}','reply_all')">
+            Responder a todos
+          </button>
+          <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_ZIMBRA_HUB.openComposer('${esc(id)}','forward')">
+            Encaminhar
+          </button>
+          ${suggestedReply ? `
+            <button type="button" class="sg-secondary-btn sm" ${busy === "draft" ? "disabled" : ""} onclick="window.SCONT_ZIMBRA_HUB.createDraft('${esc(id)}')">
+              ${busy === "draft" ? "Salvando…" : `Salvar rascunho (${esc(targetShort)})`}
+            </button>` : ""}
         </div>
-      </div>` : "";
+
+        <div class="zm-detail-actions-tools">
+          <button type="button" class="zm-tool-btn" onclick="window.SCONT_ZIMBRA_HUB.toggleReadState('${esc(id)}')">
+            ${read ? "Marcar não lido" : "Marcar lido"}
+          </button>
+
+          <div class="zm-popover-anchor">
+            <button type="button" class="zm-tool-btn" onclick="window.SCONT_ZIMBRA_HUB.toggleMoveMenu('${esc(id)}')">
+              ${stKey === "done" ? "Mover ▾" : "Arquivar / Mover ▾"}
+            </button>
+            ${zm.moveMenuOpenFor === id ? `
+              <div class="zm-popover-menu" role="menu">
+                ${stKey !== "done" ? `<button type="button" role="menuitem" onclick="window.SCONT_ZIMBRA_HUB.updateTriageStatus('${esc(id)}','done')">Arquivar</button>` : ""}
+                ${stKey !== "triaged" && (stKey === "done" || stKey === "ignored") ? `<button type="button" role="menuitem" onclick="window.SCONT_ZIMBRA_HUB.updateTriageStatus('${esc(id)}','triaged')">Mover para Caixa de Entrada</button>` : ""}
+                ${stKey !== "ignored" ? `<button type="button" role="menuitem" onclick="window.SCONT_ZIMBRA_HUB.updateTriageStatus('${esc(id)}','ignored')">Mover para Ignorados</button>` : ""}
+              </div>` : ""}
+          </div>
+
+          <div class="zm-popover-anchor">
+            <button type="button" class="zm-tool-btn" onclick="window.SCONT_ZIMBRA_HUB.toggleLabelPicker('${esc(id)}')">
+              Etiquetas ▾
+            </button>
+            ${zm.labelPickerOpenFor === id ? `
+              <div class="zm-popover-menu" role="menu">
+                ${AVAILABLE_LABELS.map((l) => {
+                  const has = lbls.includes(l.key);
+                  return `
+                    <button type="button" role="menuitem" class="${has ? "is-checked" : ""}" onclick="window.SCONT_ZIMBRA_HUB.toggleMessageLabel('${esc(id)}','${l.key}')">
+                      <span class="zm-label-dot tone-${l.tone}"></span>
+                      <span>${esc(l.label)}</span>
+                      ${has ? `<span class="zm-check-mark">✓</span>` : ""}
+                    </button>`;
+                }).join("")}
+              </div>` : ""}
+          </div>
+        </div>
+      </div>
+
+      <header class="zm-detail-header">
+        <div class="zm-detail-subject-row">
+          <h2 class="zm-detail-subject">${esc(msg.subject || "Sem assunto")}</h2>
+          <span class="zm-acct-badge ${badge.cls}" title="${esc(badge.title)}">${esc(badge.label)}</span>
+        </div>
+        <div class="zm-detail-meta">
+          <div><strong>De:</strong> ${esc(formatSenderDisplay(msg))}${msg.from_email ? ` &lt;${esc(msg.from_email)}&gt;` : ""}</div>
+          ${toStr ? `<div><strong>Para:</strong> ${esc(toStr)}</div>` : ""}
+          ${ccStr ? `<div><strong>Cc:</strong> ${esc(ccStr)}</div>` : ""}
+          <div><strong>Recebido:</strong> <span class="tabular">${esc(formatFullDateTime(msg.received_at))}</span> · ${esc(formatStatusLabel(stKey))}</div>
+        </div>
+        ${lbls.length ? `
+          <div class="zm-detail-labels">
+            ${lbls.map((lk) => {
+              const meta = AVAILABLE_LABELS.find((l) => l.key === lk);
+              return meta ? `<span class="zm-label-chip tone-${meta.tone}">${esc(meta.label)}</span>` : "";
+            }).join("")}
+          </div>` : ""}
+      </header>
+
+      ${renderComposerHTML(msg)}
+
+      ${summaryText ? `
+        <div class="zm-summary-card">
+          <div class="zm-summary-card-head">
+            <span>Resumo rápido</span>
+            ${(isSensitive || msg.ai_provider_used === "local") ? `<span class="zm-local-pill">IA Local</span>` : ""}
+          </div>
+          <p class="zm-summary">${esc(summaryText)}</p>
+        </div>` : ""}
+
+      ${renderAttachmentsRowHTML(msg)}
+
+      <div class="zm-body-card">
+        <div class="zm-body-text">${esc(bodyText || "Sem conteúdo textual disponível.")}</div>
+      </div>
+
+      <footer class="zm-detail-secondary-bar" aria-label="Ações secundárias">
+        <div class="zm-bridge-group">
+          ${refsBridge || `
+            <button type="button" class="zm-bridge-link" onclick="window.SCONT_ZIMBRA_HUB.openRef('','')">
+              Vincular a Contrato ›
+            </button>`}
+          <button type="button" class="zm-bridge-link" onclick="window.SCONT_ZIMBRA_HUB.createTaskFromEmail('${esc(id)}')">
+            Criar tarefa ›
+          </button>
+        </div>
+        <button
+          type="button"
+          class="zm-sens-btn ${isSensitive ? "is-on" : ""}"
+          aria-pressed="${isSensitive ? "true" : "false"}"
+          ${busy === "local_ai" ? "disabled" : ""}
+          title="Reprocessar apenas via IA Local (Ollama)"
+          onclick="window.SCONT_ZIMBRA_HUB.toggleSensitiveLocalAi('${esc(id)}')"
+        >
+          <span class="zm-sens-dot" aria-hidden="true"></span>
+          <span>${busy === "local_ai" ? "Reprocessando…" : "Sensível (IA Local)"}</span>
+        </button>
+      </footer>
+    `;
+  }
+
+  // ---- RENDERIZACAO PRINCIPAL (WORKSPACE MASTER-DETAIL) ----
+
+  function renderBody() {
+    syncBatchBarPortal();
+    const items = getFilteredMessages();
+    const selected = getSelectedMessage(items);
+    const activeId = selected ? String(selected.id) : "";
 
     let listHtml = "";
     if (!zm.loaded && zm.loading) {
-      listHtml = `<div class="zm-empty">Carregando e-mails do Zimbra…</div>`;
+      listHtml = `<div class="zm-empty">Carregando e-mails…</div>`;
     } else if (!items.length) {
-      const emptyTitle = zm.origin === "zimbra_pessoal"
-        ? "Nenhum e-mail pessoal pendente"
-        : (zm.origin === "zimbra_inst"
-          ? "Nenhum e-mail institucional pendente"
-          : "Nenhum e-mail Zimbra na fila de triagem");
-      const emptySub = (opts.query || zm.q)
-        ? "Nenhum e-mail corresponde à busca atual."
-        : (zm.hidePersonal
-          ? "E-mails exclusivamente pessoais estão ocultos pelo modo privacidade."
-          : "Tudo em dia por aqui. Use Sincronizar agora para buscar novas mensagens.");
       listHtml = `
         <div class="zm-empty">
-          <div class="zm-empty-title">${esc(emptyTitle)}</div>
-          <div class="zm-empty-sub">${esc(emptySub)}</div>
+          <div class="zm-empty-title">Nenhum e-mail nesta visualização</div>
+          <div class="zm-empty-sub">${zm.q ? "Tente ajustar o termo de busca ou o filtro de caixa." : "Clique em Sincronizar para buscar novas mensagens."}</div>
         </div>`;
     } else {
-      listHtml = `<div class="zm-cards-list">${items.map(renderCardHTML).join("")}</div>`;
+      listHtml = items.map((m) => renderListRowHTML(m, String(m.id) === activeId)).join("");
     }
 
     return `
-      <section class="zm-section ${isUnified ? "is-unified" : ""}" aria-label="Triagem de e-mails Zimbra">
-        ${isUnified ? `
-          <div class="zm-section-head">
-            <div class="zm-section-title-wrap">
-              <h3 class="zm-section-title">E-mails Zimbra</h3>
-              <span class="zm-section-count tabular">${items.length}</span>
+      <div class="sg-wrap zm-standalone-wrap">
+        ${renderHeaderHTML()}
+        <div class="sg-workspace zm-workspace">
+          <div class="sg-master-col">
+            <div class="sg-search-wrap">
+              <div class="sg-search-field">
+                <svg class="sg-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input
+                  id="zm-search-input"
+                  type="search"
+                  class="sg-search-input"
+                  placeholder="Buscar remetente, assunto, contrato ou PAG…"
+                  value="${esc(zm.q)}"
+                  oninput="window.SCONT_ZIMBRA_HUB.setQuery(this.value)"
+                />
+              </div>
+              <div class="zm-label-filter-strip">
+                ${AVAILABLE_LABELS.map((l) => `
+                  <button type="button" class="zm-label-filter-pill ${zm.activeLabelFilter === l.key ? "active" : ""}" onclick="window.SCONT_ZIMBRA_HUB.setActiveLabelFilter('${l.key}')">
+                    <span class="zm-label-dot tone-${l.tone}"></span>
+                    <span>${esc(l.label)}</span>
+                  </button>`).join("")}
+              </div>
             </div>
-            <span class="zm-section-sub">Ações rápidas inline · rascunhos seguros sem envio automático</span>
-          </div>` : ""}
-        ${statusBar}
-        ${listHtml}
-      </section>
+            <div class="sg-mail-list zm-mail-list" id="zm-list-slot">
+              ${listHtml}
+            </div>
+          </div>
+          <aside class="sg-detail-col zm-detail-col" id="zm-detail-slot" aria-label="Leitura do e-mail">
+            ${renderDetailHTML(selected)}
+          </aside>
+        </div>
+      </div>
     `;
   }
 
-  // ---- BARRA FLUTUANTE DE ACOES EM LOTE (PORTAL EM BODY) ----
+  function render() {
+    if (!zm.loaded && !zm.loading) loadAll(false);
+    return `<div id="zimbra-hub-root">${renderBody()}</div>`;
+  }
+
+  function rerender() {
+    if (!isCurrentTab()) {
+      syncBatchBarPortal();
+      return;
+    }
+    const root = document.getElementById("zimbra-hub-root");
+    if (!root) return;
+    const activeEl = document.activeElement;
+    const keepId = activeEl && activeEl.id ? activeEl.id : "";
+    const selStart = keepId && typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : null;
+    const listSlot = document.getElementById("zm-list-slot");
+    const listScroll = listSlot ? listSlot.scrollTop : 0;
+    const detailSlot = document.getElementById("zm-detail-slot");
+    const detailScroll = detailSlot ? detailSlot.scrollTop : 0;
+
+    root.innerHTML = renderBody();
+
+    const nextList = document.getElementById("zm-list-slot");
+    if (nextList && listScroll > 0) nextList.scrollTop = listScroll;
+    const nextDetail = document.getElementById("zm-detail-slot");
+    if (nextDetail && detailScroll > 0) nextDetail.scrollTop = detailScroll;
+    if (keepId) {
+      const el = document.getElementById(keepId);
+      if (el) {
+        el.focus();
+        if (selStart !== null && typeof el.setSelectionRange === "function") {
+          try { el.setSelectionRange(selStart, selStart); } catch (_) {}
+        }
+      }
+    }
+  }
+
+  // ---- BARRA FLUTUANTE DE ACOES EM LOTE ----
 
   function ensureBatchPortal() {
     let el = document.getElementById("zm-batch-portal");
@@ -1443,7 +1853,7 @@
     const portal = ensureBatchPortal();
     if (!portal) return;
 
-    const selected = isCurrentTab() && zm.origin !== "sigadaer" ? getSelectedMessages() : [];
+    const selected = isCurrentTab() ? getSelectedMessages() : [];
     if (!selected.length) {
       portal.innerHTML = "";
       return;
@@ -1451,17 +1861,17 @@
 
     const count = selected.length;
     portal.innerHTML = `
-      <div class="zm-batch-bar" role="region" aria-label="Ações em lote Zimbra">
+      <div class="zm-batch-bar" role="region" aria-label="Ações em lote de e-mail">
         <div class="zm-batch-count">
           <span class="zm-batch-badge tabular">${count}</span>
           <span>${count === 1 ? "selecionado" : "selecionados"}</span>
         </div>
         <div class="zm-batch-actions">
-          <button type="button" class="sg-primary-btn sm" ${zm.batchBusy ? "disabled" : ""} onclick="window.SCONT_ZIMBRA_HUB.batchCreateDrafts()">
-            ${zm.batchBusy ? "Processando…" : "Criar rascunhos selecionados"}
+          <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_ZIMBRA_HUB.batchMarkRead(true)">
+            Marcar lidos
           </button>
-          <button type="button" class="sg-secondary-btn sm" ${zm.batchBusy ? "disabled" : ""} onclick="window.SCONT_ZIMBRA_HUB.batchMarkDone()">
-            Marcar como concluídos
+          <button type="button" class="sg-primary-btn sm" ${zm.batchBusy ? "disabled" : ""} onclick="window.SCONT_ZIMBRA_HUB.batchArchive()">
+            ${zm.batchBusy ? "Arquivando…" : "Arquivar"}
           </button>
           <button type="button" class="zm-batch-clear" aria-label="Limpar seleção" onclick="window.SCONT_ZIMBRA_HUB.clearSelection()">×</button>
         </div>
@@ -1472,6 +1882,7 @@
   // ---- INICIALIZACAO E API PUBLICA ----
 
   function init() {
+    ensureTabMounted();
     subscribeRealtime();
     return loadAll(false);
   }
@@ -1496,35 +1907,40 @@
   window.SCONT_ZIMBRA_HUB = {
     init,
     teardown,
+    ensureTabMounted,
     loadAll,
-    getOrigin: () => zm.origin,
-    isHidePersonal: () => zm.hidePersonal,
+    render,
+    rerender,
     getCounts,
     getFilteredMessages,
-    setOrigin,
+    selectMessage,
+    toggleReadState,
+    toggleLabelPicker,
+    toggleMoveMenu,
+    toggleMessageLabel,
+    setMailboxFilter,
     setStatusFilter,
+    toggleOnlyUnread,
+    setActiveLabelFilter,
     toggleHidePersonal,
     setQuery,
-    toggleReplyPreview,
-    startEditDraft,
-    updateEditDraftText,
-    cancelEditDraft,
-    saveInlineDraftText,
+    openComposer,
+    updateComposerField,
+    closeComposer,
+    saveDraftFromComposer,
     createDraft,
     updateTriageStatus,
     toggleSensitiveLocalAi,
     toggleSelect,
     clearSelection,
-    batchCreateDrafts,
-    batchMarkDone,
+    batchArchive,
+    batchMarkRead,
     triggerSyncNow,
     openRef,
+    createTaskFromEmail,
     openAttachmentInPagPdf,
-    renderOriginFilterBarHTML,
-    renderSyncStatusStripHTML,
-    renderZimbraSectionHTML,
     syncBatchBarPortal,
-    // Helpers de inspecao para testes automatizados
+    diagnoseSyncError,
     _getState: () => zm,
     _setTestState(patch) {
       Object.assign(zm, patch || {});

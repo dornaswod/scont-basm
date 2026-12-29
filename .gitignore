@@ -9,3 +9,4 @@
 cookies*.json
 *.pdf
 .DS_Store
+.antigravity_overnight_state.md
