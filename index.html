@@ -4220,7 +4220,7 @@
             .from('internal_handoffs')
             .select('*')
             .eq('process_id', p.id)
-            .order('criado_em', { ascending: false })
+            .order('created_at', { ascending: false })
             .limit(20);
           state.handoffsByProc[p.id] = data || [];
           _handoffsFetchedAt[p.id] = Date.now();
@@ -7351,7 +7351,7 @@
                 const de = getMember(h.de_militar_id);
                 const para = getMember(h.para_militar_id);
                 const txt = [h.etapa_interna ? `[${h.etapa_interna}]` : '', h.o_que_foi_feito, h.o_que_falta ? `Próx.: ${h.o_que_falta}` : ''].filter(Boolean).join(' · ');
-                return { kind: 'bastao', label: 'Bastão', author: `${de ? de.shortName : 'SCONT'} → ${para ? para.shortName : 'Militar'}`, date: fmtDateTimeBR(h.criado_em), text: txt, order: 1000 + i };
+                return { kind: 'bastao', label: 'Bastão', author: `${de ? de.shortName : 'SCONT'} → ${para ? para.shortName : 'Militar'}`, date: fmtDateTimeBR(h.created_at || h.criado_em), text: txt, order: 1000 + i };
               })
             ];
             return `

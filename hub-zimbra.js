@@ -1016,7 +1016,7 @@
     toast(nextRead ? "Marcado como lido." : "Marcado como não lido.");
     rerender();
     if (sb() && zm.agentOnline) {
-      enqueueZimbraJob("mark_read", { message_uuid: id, read: nextRead }, { mode: "write" }).catch(() => {});
+      enqueueZimbraJob("mark_read", { message_uuid: id, read: nextRead }, { mode: "read_only" }).catch(() => {});
     }
   }
 
@@ -1554,7 +1554,7 @@
     zm.composer.error = "";
     rerender();
 
-    const job = await enqueueZimbraJob("send_email", payload, { mode: "write" });
+    const job = await enqueueZimbraJob("send_email", payload, { mode: "read_only" });
     if (!job) {
       if (zm.composer) {
         zm.composer.sending = false;
@@ -1589,7 +1589,7 @@
     if (payload.message_uuid) zm.busyIds[payload.message_uuid] = "draft";
     rerender();
 
-    const job = await enqueueZimbraJob("save_draft", payload, { mode: "write" });
+    const job = await enqueueZimbraJob("save_draft", payload, { mode: "read_only" });
     if (!job) {
       if (zm.composer) {
         zm.composer.savingDraft = false;
@@ -1613,7 +1613,7 @@
     if (!okLocal) return false;
     if (sb() && zm.agentOnline) {
       zm.busyIds[id] = act;
-      const job = await enqueueZimbraJob(act, { message_uuid: id }, { mode: "write" });
+      const job = await enqueueZimbraJob(act, { message_uuid: id }, { mode: "read_only" });
       if (job) {
         watchJob(job.id, { type: "move_msg", msgId: id, action: act });
       } else {
@@ -1660,7 +1660,7 @@
         reply_text: replyText,
         target_account: targetAccount,
       },
-      { mode: "write" }
+      { mode: "read_only" }
     );
 
     if (!job) {
