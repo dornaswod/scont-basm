@@ -50,7 +50,7 @@
     selectedPerson: "",
     empYear: "", // "" (auto: exercício mais recente) | "2026" | "2027" | "Sem exercício" | "all"
     empYearManual: false,
-    empFilter: "todos", // todos | empenho | solicitacao | anulacao_reforco | pendente_assinatura | subprocessos
+    empFilter: "empenho", // empenho | movimentacoes | solicitacao_pendente | anulacao_reforco | pendente_assinatura | subprocessos | solicitacao
     liqStage: "andamento", // andamento | 1..7 | pagas | cpr | todas
     lotMode: "contratos", // contratos | todos | omitidos
     dilFilter: "radar", // radar | pendentes | historico
@@ -94,6 +94,9 @@
   }
   function norm(v) {
     return String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  }
+  function normCompact(v) {
+    return norm(v).replace(/[\s\-._/]+/g, "");
   }
   function fmtBRL(n) {
     const num = Number(n || 0);
@@ -2024,30 +2027,117 @@
     return [...set].sort((a, b) => b.localeCompare(a));
   }
 
+  function buildLotacaoByIndicadorMap(lotacaoList = hs.lotacao) {
+    const map = new Map();
+    (lotacaoList || []).forEach((il) => {
+      const key = String(il.indicador || "").trim().toUpperCase();
+      if (key) map.set(key, il);
+    });
+    return map;
+  }
+
+  function buildEmpenhoPiByNeMap(empenhosList = hs.empenhos, lotMap = null) {
+    const lMap = lotMap || buildLotacaoByIndicadorMap();
+    const map = new Map();
+    (empenhosList || []).forEach((e) => {
+      const ne = String(e.ne || "").trim().toUpperCase();
+      if (!ne || map.has(ne)) return;
+      const directPi = String(e.plano_interno || e.lotacao_plano_interno || e.raw?.["Plano Interno"] || e.raw?.PI || "").trim().toUpperCase();
+      if (directPi) {
+        map.set(ne, directPi);
+        return;
+      }
+      const ilKey = String(e.indicador_lotacao || "").trim().toUpperCase();
+      const lotPi = ilKey && lMap.get(ilKey) ? String(lMap.get(ilKey).plano_interno || "").trim().toUpperCase() : "";
+      if (lotPi) map.set(ne, lotPi);
+    });
+    return map;
+  }
+
+  function resolveEmpenhoPI(e, lotMap = null, piByNe = null) {
+    if (!e) return "";
+    const direct = String(
+      e.plano_interno
+      || e.lotacao_plano_interno
+      || e.raw?.["Plano Interno"]
+      || e.raw?.PI
+      || e.raw?.plano_interno
+      || ""
+    ).trim().toUpperCase();
+    if (direct) return direct;
+    const ilKey = String(e.indicador_lotacao || "").trim().toUpperCase();
+    if (ilKey) {
+      const lMap = lotMap || buildLotacaoByIndicadorMap();
+      const il = lMap.get(ilKey);
+      const lotPi = String(il?.plano_interno || "").trim().toUpperCase();
+      if (lotPi) return lotPi;
+    }
+    const neKey = String(e.ne || "").trim().toUpperCase();
+    if (neKey && piByNe && piByNe.has(neKey)) {
+      return piByNe.get(neKey);
+    }
+    return "";
+  }
+
+  function isSolicitacaoPendenteSemNe(e) {
+    if (!e || e.tipo_registro !== "solicitacao") return false;
+    const st = norm(e.status || e.situacao || "");
+    if (st.includes("encerrad") || st.includes("cancelad") || st.includes("anulad")) return false;
+    const ne = String(e.ne || "").trim().toUpperCase();
+    if (/^\d{4}NE\d+/.test(ne)) return false;
+    return true;
+  }
+
+  function parseEmpenhoEventInfo(e) {
+    const candidates = [];
+    const pushDate = (rawVal, label, rank) => {
+      const s = String(rawVal || "").trim();
+      if (!s) return;
+      const dt = parseAnyDateToLocal(s);
+      if (dt && Number.isFinite(dt.getTime())) {
+        candidates.push({ ts: dt.getTime(), dateLabel: s.slice(0, 16), label, rank });
+      }
+    };
+    pushDate(e.assinatura_od, "Assinatura OD", 5);
+    pushDate(e.assinatura_aci, "Assinatura ACI", 4);
+    pushDate(e.assinatura_gl, "Assinatura GL", 3);
+    const tipo = e.tipo_registro;
+    const espLow = norm(e.especie || "");
+    const baseLabel = tipo === "empenho"
+      ? "Emissão de NE"
+      : tipo === "anulacao_reforco"
+        ? (espLow.includes("anul") ? "Anulação de NE" : (espLow.includes("refor") ? "Reforço de NE" : "Anulação/Reforço"))
+        : tipo === "pendente_assinatura"
+          ? "Pendente de assinatura"
+          : (isSolicitacaoPendenteSemNe(e) ? "Solicitação pendente" : "Solicitação de empenho");
+    pushDate(e.data_emissao || e.raw?.Data || e.raw?.["Dt Solicitação"] || e.raw?.["Dt Identificador"], baseLabel, 2);
+    candidates.sort((a, b) => b.ts - a.ts || b.rank - a.rank);
+    if (candidates.length) return candidates[0];
+    const updTs = e.updated_at ? Date.parse(e.updated_at) : 0;
+    return {
+      ts: Number.isFinite(updTs) ? updTs : 0,
+      dateLabel: e.data_emissao || "",
+      label: baseLabel,
+      rank: 1,
+    };
+  }
+
   function buildEmpenhoComposition(yearPool, activeYear) {
     const ativos = yearPool.filter((e) => e.tipo_registro === "empenho");
     const sols = yearPool.filter((e) => e.tipo_registro === "solicitacao");
+    const solsPendentes = sols.filter((e) => isSolicitacaoPendenteSemNe(e));
     const anuls = yearPool.filter((e) => e.tipo_registro === "anulacao_reforco");
     const pendAss = yearPool.filter((e) => e.tipo_registro === "pendente_assinatura");
 
     const solPrefixes = extractIdPrefixes(sols);
     const anulPrefixes = extractIdPrefixes(anuls);
 
-    const segments = [];
-    if (ativos.length) {
-      segments.push(`${ativos.length} ${ativos.length === 1 ? "NE emitida" : "NEs emitidas"}`);
-    }
-    if (sols.length) {
-      const pfx = solPrefixes.length ? ` (${solPrefixes.join(", ")})` : "";
-      segments.push(`${sols.length} ${sols.length === 1 ? "solicitação" : "solicitações"}${pfx}`);
-    }
-    if (anuls.length) {
-      const pfx = anulPrefixes.length ? ` (${anulPrefixes.join(", ")})` : "";
-      segments.push(`${anuls.length} ${anuls.length === 1 ? "anulação/reforço" : "anulações/reforços"}${pfx}`);
-    }
-    if (pendAss.length) {
-      segments.push(`${pendAss.length} ${pendAss.length === 1 ? "pendente de assinatura" : "pendentes de assinatura"}`);
-    }
+    const segments = [
+      `${ativos.length} ${ativos.length === 1 ? "NE emitida" : "NEs emitidas"}`,
+      `${solsPendentes.length} ${solsPendentes.length === 1 ? "solicitação pendente" : "solicitações pendentes"}`,
+      `${anuls.length} ${anuls.length === 1 ? "anulação/reforço" : "anulações/reforços"}`,
+      `${pendAss.length} ${pendAss.length === 1 ? "pendente de assinatura" : "pendentes de assinatura"}`,
+    ];
 
     const title = activeYear === "all"
       ? "Todos os exercícios"
@@ -2057,9 +2147,11 @@
 
     return {
       title,
-      total: yearPool.length,
+      total: ativos.length,
+      rawTotal: yearPool.length,
       ativos,
       sols,
+      solsPendentes,
       anuls,
       pendAss,
       solPrefixes,
@@ -2068,8 +2160,56 @@
     };
   }
 
+  function buildRecentEmpenhoMovements(yearPool, subprocs, lotMap, piByNe, fallbackIdx) {
+    const events = [];
+    (yearPool || []).forEach((e, idx) => {
+      const ev = parseEmpenhoEventInfo(e);
+      const forn = resolveEmpenhoFornecedor(e, fallbackIdx);
+      const pi = resolveEmpenhoPI(e, lotMap, piByNe);
+      events.push({
+        kind: "empenho_rec",
+        id: String(e.id_chave || e.ne || e.identificador || `mv-${idx}`),
+        empKey: String(e.ne || e.identificador || `emp-${idx}`),
+        ts: ev.ts,
+        dateLabel: ev.dateLabel || e.data_emissao || "—",
+        eventLabel: ev.label,
+        tone: e.tipo_registro === "pendente_assinatura"
+          ? "err"
+          : (e.tipo_registro === "anulacao_reforco" ? "warn" : (e.tipo_registro === "empenho" ? "ok" : "info")),
+        e,
+        forn,
+        pi,
+      });
+    });
+
+    (subprocs || []).forEach((p) => {
+      const dt = parseAnyDateToLocal(p.dataUltimaMovISO || p.despachoData || "");
+      const ts = dt && Number.isFinite(dt.getTime()) ? dt.getTime() : 0;
+      events.push({
+        kind: "subprocesso",
+        id: `sub:${p.doc}`,
+        doc: p.doc,
+        ts,
+        dateLabel: p.despachoData || p.dataUltimaMovISO || "—",
+        eventLabel: `Tramitação SILOMS · ${p.setorAtual || "em andamento"}`,
+        tone: Number(p.diasParado || 0) >= 3 ? "warn" : "info",
+        p,
+        pi: "",
+      });
+    });
+
+    return events.sort((a, b) => {
+      if (b.ts !== a.ts) return b.ts - a.ts;
+      const ua = a.e?.updated_at ? Date.parse(a.e.updated_at) : 0;
+      const ub = b.e?.updated_at ? Date.parse(b.e.updated_at) : 0;
+      if (ub !== ua) return ub - ua;
+      return String(b.id).localeCompare(String(a.id));
+    });
+  }
+
   function renderEmpenhosListHTML() {
     const q = norm(hs.q);
+    const qCompact = normCompact(hs.q);
     const qDigits = String(hs.q || "").replace(/\D/g, "");
     const activeYear = getActiveEmpenhoExercicio(hs.empenhos, hs.empYearManual, hs.empYear);
     const yearPool = activeYear === "all"
@@ -2078,9 +2218,16 @@
 
     const comp = buildEmpenhoComposition(yearPool, activeYear);
     const subprocs = getSubprocessosEmpenhoFluxo();
+    const lotMap = buildLotacaoByIndicadorMap();
+    const piByNe = buildEmpenhoPiByNeMap(hs.empenhos, lotMap);
+    const fallbackIdx = buildEmpenhoFornecedorIndex();
 
     if (hs.empFilter === "subprocessos") {
-      const filteredSubs = subprocs.filter((p) => !q || norm(`${p.doc} ${p.pag} ${p.nome} ${p.setorAtual} ${p.fluxo}`).includes(q));
+      const filteredSubs = subprocs.filter((p) => {
+        if (!q) return true;
+        const hay = norm(`${p.doc} ${p.pag} ${p.nome} ${p.setorAtual} ${p.fluxo}`);
+        return hay.includes(q) || (qCompact && normCompact(hay).includes(qCompact));
+      });
       return `
         <div class="sh-list">
           ${!filteredSubs.length ? `<div class="glass-card sh-empty">Nenhum subprocesso ativo no fluxo “${esc(hs.config.fluxo_empenhos_contratos)}”.</div>` : filteredSubs.map((p) => `
@@ -2095,27 +2242,94 @@
       `;
     }
 
-    const pool = hs.empFilter === "todos" ? yearPool
-      : hs.empFilter === "empenho" ? comp.ativos
+    if (hs.empFilter === "movimentacoes") {
+      const allMovs = buildRecentEmpenhoMovements(yearPool, subprocs, lotMap, piByNe, fallbackIdx);
+      const filteredMovs = allMovs.filter((m) => {
+        if (!q) return true;
+        if (m.kind === "subprocesso") {
+          const hay = norm(`${m.p.doc} ${m.p.pag} ${m.p.nome} ${m.p.setorAtual} ${m.p.fluxo}`);
+          return hay.includes(q) || (qCompact && normCompact(hay).includes(qCompact));
+        }
+        const e = m.e;
+        const hay = norm(`${e.ne} ${e.identificador} ${e.contrato} ${e.pag} ${e.fornecedor} ${m.forn.nome} ${m.forn.cnpjCpf} ${m.forn.code} ${e.indicador_lotacao} ${m.pi} ${e.falta_assinar} ${m.eventLabel}`);
+        if (hay.includes(q)) return true;
+        if (qCompact && normCompact(hay).includes(qCompact)) return true;
+        if (qDigits.length >= 3 && m.forn.cnpjDigits && m.forn.cnpjDigits.includes(qDigits)) return true;
+        return false;
+      });
+
+      return `
+        <div class="sh-list" data-mo-grid="empenhos">
+          ${!filteredMovs.length ? `<div class="glass-card sh-empty">Nenhuma movimentação encontrada para este filtro.</div>` : filteredMovs.slice(0, 150).map((m) => {
+            if (m.kind === "subprocesso") {
+              const p = m.p;
+              return `
+                <article class="glass-card sh-row-card sh-emp-mov-card clickable" onclick="openDetailSheet('${esc(p.doc)}')">
+                  <div class="sh-ctt-top">
+                    <span class="sh-pill ${esc(m.tone)}">${esc(m.eventLabel)}</span>
+                    <strong>#${esc(p.doc)} · ${esc((p.nome || "").split(" — ")[0])}</strong>
+                    <span class="sh-ctt-meta tabular" style="margin-left:auto;">${esc(m.dateLabel)}</span>
+                  </div>
+                  <div class="sh-ctt-meta">PAG ${esc(p.pag || "—")} · Parado há ${p.diasParado}d úteis · Fluxo: ${esc(p.fluxo || "—")}</div>
+                </article>`;
+            }
+            const e = m.e;
+            const exp = hs.expandedEmp === m.empKey;
+            return `
+              <div class="mo-reveal-item">
+                <article class="glass-card sh-row-card sh-emp-card sh-emp-mov-card mo-morph-card ${exp ? "expanded is-expanded" : ""}" data-emp-key="${esc(m.empKey)}" aria-expanded="${exp ? "true" : "false"}">
+                  <div class="sh-emp-head" onclick="window.SCONT_SILOMS_HUB.toggleEmp('${esc(m.empKey)}')">
+                    <div class="sh-ctt-top">
+                      <span class="sh-pill ${esc(m.tone)}">${esc(m.eventLabel)}</span>
+                      <strong class="tabular">${esc(e.ne || e.identificador)}</strong>
+                      ${m.pi ? `<span class="sh-pill info tabular sh-emp-pi-pill">PI ${esc(m.pi)}</span>` : ""}
+                      ${e.contrato ? `<span class="sh-pill info clickable" onclick="event.stopPropagation(); window.SCONT_SILOMS_HUB.openContrato('${esc(e.contrato)}')">Ctt ${esc(e.contrato)}</span>` : ""}
+                      <span class="sh-fin-val tabular sh-emp-val">${esc(fmtBRL(e.valor_atual || e.valor_original))}</span>
+                      <span class="sh-ctt-meta tabular">${esc(m.dateLabel)}</span>
+                    </div>
+                    <div class="sh-emp-forn-line">
+                      <span class="sh-emp-forn-name${m.forn.resolved ? "" : " muted"}">${esc(m.forn.nome)}</span>
+                      ${e.falta_assinar ? `<span class="sh-pill err">Falta assinar: ${esc(e.falta_assinar)}</span>` : ""}
+                    </div>
+                    <div class="sh-ctt-meta">
+                      ${e.pag ? `PAG ${esc(e.pag)}` : ""}
+                      ${e.indicador_lotacao ? `${e.pag ? " · " : ""}IL ${esc(e.indicador_lotacao)}` : ""}
+                      ${e.situacao || e.status ? ` · ${esc(e.situacao || e.status)}` : ""}
+                    </div>
+                  </div>
+                  <div class="mo-card-detail-slot">${exp ? renderEmpenhoDetail(e, m.forn, m.pi) : ""}</div>
+                </article>
+              </div>`;
+          }).join("")}
+        </div>
+      `;
+    }
+
+    const pool = hs.empFilter === "empenho" ? comp.ativos
+      : hs.empFilter === "solicitacao_pendente" ? comp.solsPendentes
         : hs.empFilter === "solicitacao" ? comp.sols
           : hs.empFilter === "anulacao_reforco" ? comp.anuls
             : hs.empFilter === "pendente_assinatura" ? comp.pendAss
-              : [];
+              : comp.ativos;
 
-    const fallbackIdx = buildEmpenhoFornecedorIndex();
-    const enriched = pool.map((e) => ({ e, forn: resolveEmpenhoFornecedor(e, fallbackIdx) }));
+    const enriched = pool.map((e) => ({
+      e,
+      forn: resolveEmpenhoFornecedor(e, fallbackIdx),
+      pi: resolveEmpenhoPI(e, lotMap, piByNe),
+    }));
 
-    const filtered = enriched.filter(({ e, forn }) => {
+    const filtered = enriched.filter(({ e, forn, pi }) => {
       if (!q) return true;
-      const hay = norm(`${e.ne} ${e.identificador} ${e.contrato} ${e.pag} ${e.fornecedor} ${forn.nome} ${forn.cnpjCpf} ${forn.code} ${e.indicador_lotacao} ${e.falta_assinar}`);
+      const hay = norm(`${e.ne} ${e.identificador} ${e.contrato} ${e.pag} ${e.fornecedor} ${forn.nome} ${forn.cnpjCpf} ${forn.code} ${e.indicador_lotacao} ${pi} ${e.nd} ${e.subelemento} ${e.falta_assinar}`);
       if (hay.includes(q)) return true;
+      if (qCompact && normCompact(hay).includes(qCompact)) return true;
       if (qDigits.length >= 3 && forn.cnpjDigits && forn.cnpjDigits.includes(qDigits)) return true;
       return false;
     });
 
     return `
       <div class="sh-list" data-mo-grid="empenhos">
-        ${!filtered.length ? `<div class="glass-card sh-empty">Nenhum registro neste filtro.</div>` : filtered.slice(0, 250).map(({ e, forn }, empIdx) => {
+        ${!filtered.length ? `<div class="glass-card sh-empty">${hs.empFilter === "solicitacao_pendente" && !q ? "Nenhuma solicitação pendente de emissão de NE neste exercício." : "Nenhum registro neste filtro."}</div>` : filtered.slice(0, 250).map(({ e, forn, pi }, empIdx) => {
           const empKey = String(e.ne || e.identificador || `emp-${empIdx}`);
           const exp = hs.expandedEmp === empKey;
           return `
@@ -2125,7 +2339,7 @@
                 <div class="sh-ctt-top">
                   <strong class="tabular" data-flip-id="emp-id-${esc(empKey)}">${esc(e.ne || e.identificador)}</strong>
                   ${e.identificador && e.ne ? `<span class="sh-pill tabular">${esc(e.identificador)}</span>` : ""}
-                  ${hs.empFilter === "todos" && tipoRegistroLabel(e.tipo_registro) ? `<span class="sh-pill">${esc(tipoRegistroLabel(e.tipo_registro))}</span>` : ""}
+                  ${pi ? `<span class="sh-pill info tabular sh-emp-pi-pill">PI ${esc(pi)}</span>` : ""}
                   ${e.especie ? `<span class="sh-pill">${esc(e.especie)}</span>` : ""}
                   ${e.contrato ? `<span class="sh-pill info clickable" onclick="event.stopPropagation(); window.SCONT_SILOMS_HUB.openContrato('${esc(e.contrato)}')">Ctt ${esc(e.contrato)}</span>` : ""}
                   ${e.falta_assinar ? `<span class="sh-pill err">Falta assinar: ${esc(e.falta_assinar)}</span>` : ""}
@@ -2144,7 +2358,7 @@
                   ${e.tipo_registro === "empenho" ? ` · A liquidar: <strong>${esc(fmtBRL(e.valor_a_liquidar))}</strong>` : ""}
                 </div>
               </div>
-              <div class="mo-card-detail-slot">${exp ? renderEmpenhoDetail(e, forn) : ""}</div>
+              <div class="mo-card-detail-slot">${exp ? renderEmpenhoDetail(e, forn, pi) : ""}</div>
             </article>
           </div>`;
         }).join("")}
@@ -2155,10 +2369,13 @@
   function renderEmpenhosTab() {
     const years = getEmpenhosExercicios(hs.empenhos);
     const activeYear = getActiveEmpenhoExercicio(hs.empenhos, hs.empYearManual, hs.empYear);
-    const yearCounts = new Map();
+    const yearNeCounts = new Map();
+    let totalNesAllYears = 0;
     hs.empenhos.forEach((e) => {
+      if (e.tipo_registro !== "empenho") return;
+      totalNesAllYears += 1;
       const y = extractEmpenhoExercicio(e);
-      yearCounts.set(y, (yearCounts.get(y) || 0) + 1);
+      yearNeCounts.set(y, (yearNeCounts.get(y) || 0) + 1);
     });
 
     const yearPool = activeYear === "all"
@@ -2188,13 +2405,33 @@
 
       <div class="glass-card sh-emp-comp-banner" data-active-year="${esc(activeYear)}">
         <div class="sh-emp-comp-head">
-          <strong>${esc(comp.title)}</strong>
-          <span class="sh-pill info tabular">${comp.total} ${comp.total === 1 ? "registro" : "registros"}</span>
+          <div>
+            <strong>${esc(comp.title)}</strong>
+            <div class="sh-emp-comp-legend">Total exclusivo de NEs efetivamente emitidas — solicitações e reforços/anulações não são somados em duplicidade.</div>
+          </div>
+          <span class="sh-pill info tabular">${comp.ativos.length.toLocaleString("pt-BR")} ${comp.ativos.length === 1 ? "NE emitida" : "NEs emitidas"}</span>
         </div>
-        <div class="sh-emp-comp-segs">
-          ${comp.segments.length
-            ? comp.segments.map((seg) => `<span class="sh-emp-comp-seg">${esc(seg)}</span>`).join(`<span class="sh-emp-comp-dot" aria-hidden="true">·</span>`)
-            : `<span class="sh-muted-line">Nenhum registro neste exercício.</span>`}
+        <div class="sh-emp-kpi-strip">
+          <button type="button" class="sh-emp-mini-kpi ${hs.empFilter === "empenho" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('empenho')">
+            <span class="sh-emp-mini-val tabular">${comp.ativos.length.toLocaleString("pt-BR")}</span>
+            <span class="sh-emp-mini-lbl">NEs emitidas</span>
+          </button>
+          <button type="button" class="sh-emp-mini-kpi ${hs.empFilter === "solicitacao_pendente" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('solicitacao_pendente')">
+            <span class="sh-emp-mini-val tabular">${comp.solsPendentes.length.toLocaleString("pt-BR")}</span>
+            <span class="sh-emp-mini-lbl">Solicitações sem NE</span>
+          </button>
+          <button type="button" class="sh-emp-mini-kpi ${hs.empFilter === "anulacao_reforco" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('anulacao_reforco')">
+            <span class="sh-emp-mini-val tabular">${comp.anuls.length.toLocaleString("pt-BR")}</span>
+            <span class="sh-emp-mini-lbl">Anulações / Reforços</span>
+          </button>
+          <button type="button" class="sh-emp-mini-kpi ${hs.empFilter === "pendente_assinatura" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('pendente_assinatura')">
+            <span class="sh-emp-mini-val tabular">${comp.pendAss.length.toLocaleString("pt-BR")}</span>
+            <span class="sh-emp-mini-lbl">Pendentes assinatura</span>
+          </button>
+          <button type="button" class="sh-emp-mini-kpi ${hs.empFilter === "subprocessos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('subprocessos')">
+            <span class="sh-emp-mini-val tabular">${subprocs.length.toLocaleString("pt-BR")}</span>
+            <span class="sh-emp-mini-lbl">Subprocessos no fluxo</span>
+          </button>
         </div>
       </div>
 
@@ -2202,7 +2439,7 @@
         ${renderHubSearch(
           "hub-empenhos",
           hs.q,
-          "Buscar NE, solicitação, razão social, CNPJ/CPF, código SILOMS, PAG, contrato ou IL...",
+          "Buscar NE, PI (ex.: CP063100600), solicitação, fornecedor, CNPJ/CPF, PAG, contrato ou IL...",
           "window.SCONT_SILOMS_HUB.setQuery(this.value,'hub-empenhos',false)",
           "window.SCONT_SILOMS_HUB.setQuery(this.value,'hub-empenhos',true)"
         )}
@@ -2211,21 +2448,22 @@
           <span class="sh-filter-lbl">Exercício</span>
           <div class="sh-chips">
             ${years.map((y) => `
-              <button type="button" class="filter-chip ${activeYear === y ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpYear('${esc(y)}')">${esc(y)} (${yearCounts.get(y) || 0})</button>
+              <button type="button" class="filter-chip ${activeYear === y ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpYear('${esc(y)}')">${esc(y)} (${(yearNeCounts.get(y) || 0).toLocaleString("pt-BR")} NEs)</button>
             `).join("")}
-            <button type="button" class="filter-chip ${activeYear === "all" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpYear('all')">Todos os exercícios (${hs.empenhos.length})</button>
+            <button type="button" class="filter-chip ${activeYear === "all" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpYear('all')">Todos (${totalNesAllYears.toLocaleString("pt-BR")} NEs)</button>
           </div>
         </div>
 
-        <div class="sh-filter-row" role="group" aria-label="Filtro por tipo de registro">
-          <span class="sh-filter-lbl">Tipo</span>
+        <div class="sh-filter-row" role="group" aria-label="Filtro por visão de empenhos">
+          <span class="sh-filter-lbl">Visão</span>
           <div class="sh-chips">
-            <button type="button" class="filter-chip ${hs.empFilter === "todos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('todos')">Todos (${comp.total})</button>
-            <button type="button" class="filter-chip ${hs.empFilter === "empenho" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('empenho')">NEs emitidas (${comp.ativos.length})</button>
-            <button type="button" class="filter-chip ${hs.empFilter === "solicitacao" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('solicitacao')">Solicitações (${comp.sols.length})</button>
+            <button type="button" class="filter-chip ${hs.empFilter === "empenho" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('empenho')">NEs emitidas (${comp.ativos.length.toLocaleString("pt-BR")})</button>
+            <button type="button" class="filter-chip ${hs.empFilter === "movimentacoes" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('movimentacoes')">Movimentações recentes</button>
+            <button type="button" class="filter-chip ${hs.empFilter === "solicitacao_pendente" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('solicitacao_pendente')">Solicitações pendentes (${comp.solsPendentes.length})</button>
             <button type="button" class="filter-chip ${hs.empFilter === "anulacao_reforco" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('anulacao_reforco')">Anulações/Reforços (${comp.anuls.length})</button>
             <button type="button" class="filter-chip ${hs.empFilter === "pendente_assinatura" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('pendente_assinatura')">Pendentes de assinatura (${comp.pendAss.length})</button>
-            <button type="button" class="filter-chip ${hs.empFilter === "subprocessos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('subprocessos')">Subprocessos no Fluxo (${subprocs.length})</button>
+            <button type="button" class="filter-chip ${hs.empFilter === "subprocessos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('subprocessos')">Subprocessos no fluxo (${subprocs.length})</button>
+            <button type="button" class="filter-chip ${hs.empFilter === "solicitacao" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setEmpFilter('solicitacao')" title="Inclui solicitações já encerradas/convertidas em NE e canceladas">Histórico de solicitações (${comp.sols.length.toLocaleString("pt-BR")})</button>
           </div>
         </div>
       </div>
@@ -2460,7 +2698,8 @@
     `;
   }
 
-  function renderEmpenhoDetail(e, forn) {
+  function renderEmpenhoDetail(e, forn, piVal) {
+    const pi = piVal || resolveEmpenhoPI(e);
     return `
       <div class="sh-ctt-detail">
         <div class="sh-detail-box mo-detail-stagger">
@@ -2471,6 +2710,8 @@
           <div class="sh-kv-grid">
             <div><span>Fornecedor</span><strong>${esc(forn.nome || "—")}</strong></div>
             <div><span>CNPJ / CPF · Cód. SILOMS</span><strong class="tabular">${esc(forn.cnpjCpf || "—")}${forn.code ? ` · ${esc(forn.code)}` : ""}</strong></div>
+            <div><span>Plano Interno (PI)</span><strong class="tabular">${esc(pi || "—")}</strong></div>
+            <div><span>ND / Subelemento</span><strong class="tabular">${esc(e.nd || "—")}${e.subelemento ? ` / ${esc(e.subelemento)}` : ""}</strong></div>
             <div><span>Valor Original / Atual</span><strong class="tabular">${esc(fmtBRL(e.valor_original))} / ${esc(fmtBRL(e.valor_atual || e.valor_original))}</strong></div>
             <div><span>A Liquidar</span><strong class="tabular">${e.tipo_registro === "empenho" ? esc(fmtBRL(e.valor_a_liquidar)) : "—"}</strong></div>
             <div><span>PAG / IL</span><strong class="tabular">${esc(e.pag || "—")}${e.indicador_lotacao ? ` · IL ${esc(e.indicador_lotacao)}` : ""}</strong></div>
@@ -2724,10 +2965,12 @@
       }
     },
     getContratos() { return hs.contratos || []; },
-    getComissoes() { return hs.comissoesByContrato || {}; },
     getEmpenhos() { return hs.empenhos || []; },
     getLotacao() { return hs.lotacao || []; },
-    getComissoes(numContrato) { return (hs.comissoesByContrato && hs.comissoesByContrato[numContrato]) || []; },
+    getComissoes(numContrato) {
+      if (numContrato === undefined || numContrato === null) return hs.comissoesByContrato || {};
+      return (hs.comissoesByContrato && hs.comissoesByContrato[numContrato]) || [];
+    },
     toggleLotShowZero() { hs.lotShowZero = !hs.lotShowZero; rerender(); },
     selectPerson(key) {
       const next = hs.selectedPerson === key ? "" : key;
@@ -2811,6 +3054,10 @@
       buildEmpenhoComposition,
       buildEmpenhoFornecedorIndex,
       resolveEmpenhoFornecedor,
+      resolveEmpenhoPI,
+      isSolicitacaoPendenteSemNe,
+      buildRecentEmpenhoMovements,
+      normCompact,
       setStateForTest(patch) {
         if (patch && typeof patch === "object") {
           Object.assign(hs, patch);
@@ -2896,6 +3143,8 @@
       }
 
       const fornIndex = buildEmpenhoFornecedorIndex();
+      const lotMap = buildLotacaoByIndicadorMap();
+      const piByNe = buildEmpenhoPiByNeMap(hs.empenhos, lotMap);
       window.SCONT_MOTION.flipAccordion({
         gridEl,
         cardEl,
@@ -2913,7 +3162,9 @@
             cardEl.classList.add("expanded", "is-expanded");
             cardEl.setAttribute("aria-expanded", "true");
             const slot = cardEl.querySelector(".mo-card-detail-slot");
-            if (slot && emp) slot.innerHTML = renderEmpenhoDetail(emp, resolveEmpenhoFornecedor(emp, fornIndex));
+            if (slot && emp) {
+              slot.innerHTML = renderEmpenhoDetail(emp, resolveEmpenhoFornecedor(emp, fornIndex), resolveEmpenhoPI(emp, lotMap, piByNe));
+            }
           }
         },
       });

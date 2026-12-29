@@ -13,6 +13,7 @@
     selectedIdsByJob: {},
     dismissed: new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) || "[]")),
     sheet: null,
+    verifyMenuOpen: false,
     cmdOpen: false, cmdQuery: "", cmdIndex: 0,
     channel: null, hubLiveChannel: null, realtimeStatus: "", pollTimer: null, tickTimer: null, missionTimer: null, keyBound: false, busy: false,
     lastDecoded: {},
@@ -661,27 +662,53 @@
     return raw.replace(/[\[\]']/g, "");
   }
 
+  function renderStationStateIconSvg(code, net) {
+    const c = String(code || "offline");
+    const isVpn = Boolean(net && net.is_macbook);
+    const vpnOn = Boolean(net && net.vpn_connected);
+    if (c === "busy") {
+      return `<span class="ck-station-ico busy" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></span>`;
+    }
+    if (c === "waiting_auth") {
+      return `<span class="ck-station-ico warn" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>`;
+    }
+    if (c === "online") {
+      if (isVpn && vpnOn) {
+        return `<span class="ck-station-ico online" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>`;
+      }
+      return `<span class="ck-station-ico online" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg></span>`;
+    }
+    return `<span class="ck-station-ico offline" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg></span>`;
+  }
+
   function agentStatus() {
     const a = cs.agent;
     const isLocal = Boolean(cs.localAgentId && a && a.agent_id === cs.localAgentId);
+    const net = a?.session_health?.network || null;
     if (!a || !a.last_heartbeat_at) {
       if (cs.localAgent && cs.localAgent.ok) {
-        return { code: "online", label: "Este computador conectado", isLocal: true };
+        return { code: "online", tone: "online", online: true, label: "Este computador conectado", isLocal: true, net };
       }
-      return { code: "offline", label: "Estação desconectada", isLocal: false };
+      return { code: "offline", tone: "offline", online: false, label: "Estação desconectada", isLocal: false, net };
     }
     if ((Date.now() - new Date(a.last_heartbeat_at).getTime()) / 1000 > STALE_SEC) {
-      return { code: "offline", label: "Estação sem sinal", isLocal };
+      return { code: "offline", tone: "offline", online: false, label: "Estação sem sinal", isLocal, net };
     }
-    const baseLabel = isLocal ? "Este computador" : (a.agent_id === "imac-basm-intraer" ? "Estação da Base" : "Estação");
+    const isMacBook = Boolean(net?.is_macbook || /macbook/i.test(`${a.agent_id || ""} ${a.hostname || ""}`));
+    const baseLabel = isLocal
+      ? "Este computador"
+      : (isMacBook ? "MacBook" : (a.agent_id === "imac-basm-intraer" ? "Estação da Base" : "Estação"));
+    const vpnTag = isMacBook ? (net?.vpn_connected ? " · VPN ativa" : " · VPN sob demanda") : " · INTRAER";
+    const code = a.status || "online";
     const m = {
-      online: `${baseLabel} conectada`,
+      online: `${baseLabel}${vpnTag}`,
       busy: `${baseLabel} · processando`,
       waiting_auth: `${baseLabel} · aguardando login`,
       error: `Atenção (${baseLabel})`,
       offline: "Estação desconectada",
     };
-    return { code: a.status || "online", label: m[a.status] || `${baseLabel} conectada`, isLocal };
+    const online = code === "online" || code === "busy" || code === "waiting_auth";
+    return { code, tone: code, online, label: m[code] || `${baseLabel} conectada`, isLocal, net, isMacBook };
   }
 
   let _lastLocalProbeAt = 0;
@@ -2113,17 +2140,17 @@
     const sessWarn = !!sh.session_exists && !sessOk;
     const sessTone = sessOk ? "ok" : (sessWarn ? "warn" : "error");
     const sessTxt = !sh.session_exists ? "Sessão ausente" : (sh.session_age_hours < 1 ? "SILOMS ativo" : `SILOMS há ${sh.session_age_hours}h`);
-    const dotTone = st.tone || (st.online ? "online" : "offline");
+    const dotTone = st.code || (st.online ? "online" : "offline");
     const cleanLogs = cs.logs.slice(0, 12);
 
     return `
       <div class="ck-st-hero">
         <div class="ck-st-hero-top">
           <div class="ck-st-id">
-            <span class="ck-dot ${esc(dotTone)}" style="width:9px;height:9px;"></span>
+            ${renderStationStateIconSvg(dotTone, st.net)}
             <div>
               <div class="ck-st-name">${esc(st.label || "Estação da Base")}</div>
-              <div class="ck-st-meta">${esc(a?.os_version || "macOS Ventura")} · contato ${esc(relAge(a?.last_heartbeat_at))}</div>
+              <div class="ck-st-meta">${esc(a?.os_version || "macOS")} · contato ${esc(relAge(a?.last_heartbeat_at))}</div>
             </div>
           </div>
           <span class="ck-st-badge ${sessTone}">${esc(sessTxt)}</span>
@@ -2415,7 +2442,18 @@
     document.addEventListener("keydown", (e) => {
       if (!cs.authorized) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); cs.cmdOpen ? closeCmd() : openCmd(); }
-      else if (e.key === "Escape") { if (cs.cmdOpen) closeCmd(); else if (cs.sheet) closeSheet(); }
+      else if (e.key === "Escape") {
+        if (cs.verifyMenuOpen) { cs.verifyMenuOpen = false; rerender(); }
+        else if (cs.cmdOpen) closeCmd();
+        else if (cs.sheet) closeSheet();
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (!cs.verifyMenuOpen) return;
+      if (!e.target.closest("#ck-verify-split")) {
+        cs.verifyMenuOpen = false;
+        rerender();
+      }
     });
   }
 
@@ -3369,7 +3407,7 @@
       return `<div class="ck-list"><div class="ck-empty">
         <div class="ck-empty-icon">✓</div>
         <div class="ck-empty-title">Caixa em dia</div>
-        <div class="ck-empty-sub">Nenhuma ressalva ou remessa pendente. Clique em <strong>Verificar SILOMS</strong> para auditar novos processos.</div>
+        <div class="ck-empty-sub">Nenhuma ressalva ou remessa pendente. Clique em <strong>Atualizar Hub</strong> para conferir SIGADAER, SILOMS e Zimbra.</div>
       </div></div>`;
     }
     return blocks.join("");
@@ -3420,8 +3458,8 @@
         <div class="ck-sub">${esc(subtitle)}</div>
       </div>
       <div class="ck-top-right">
-        <button type="button" class="ck-station-pill" data-ck-act="station" title="Situação da estação e preferências">
-          <span class="ck-dot ${esc(st.code)}"></span>
+        <button type="button" class="ck-station-pill ${esc(st.code)}" data-ck-act="station" title="Situação da estação e preferências">
+          ${renderStationStateIconSvg(st.code, st.net)}
           <span data-station-label>${esc(st.label)}</span>
         </button>
         <button type="button" class="ck-btn icon-only" data-ck-act="cmd" title="Atalhos (⌘K)">⌘</button>
@@ -3437,8 +3475,50 @@
         <button type="button" class="ck-seg-btn ${cs.view === "history" ? "active" : ""}" data-ck-view="history">Atividade</button>
       </div>
       <div class="ck-action-bar">
-        <button type="button" class="ck-btn" data-ck-act="audit_portarias" title="Detectar e conferir Portarias ordinatórias nominais pendentes no SIGADAER">Conferir Portarias</button>
-        <button type="button" class="ck-btn primary" data-ck-act="verify">Verificar SILOMS</button>
+        <div class="ck-split-wrap ${cs.verifyMenuOpen ? "open" : ""}" id="ck-verify-split">
+          <div class="ck-split-btn">
+            <button type="button" class="ck-split-main" data-ck-act="verify_all" title="Executar conferência completa: SIGADAER + SILOMS + Zimbra">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              <span>Atualizar Hub</span>
+            </button>
+            <span class="ck-split-sep" aria-hidden="true"></span>
+            <button type="button" class="ck-split-caret" data-ck-act="toggle_verify_menu" aria-haspopup="menu" aria-expanded="${cs.verifyMenuOpen ? "true" : "false"}" aria-label="Opções de atualização da Cabine" title="Escolher sistema ou despachos rotineiros">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+          </div>
+          <div class="ck-split-menu ${cs.verifyMenuOpen ? "open" : ""}" role="menu" aria-label="Opções de conferência">
+            <div class="ck-split-menu-head">Escolher rotina</div>
+            <button type="button" class="ck-split-item" role="menuitem" data-ck-act="verify_sigadaer">
+              <span class="ck-split-item-ico sig">S</span>
+              <span class="ck-split-item-copy">
+                <strong>Atualizar apenas SIGADAER</strong>
+                <span>Sincronizar caixa de entrada e ofícios</span>
+              </span>
+            </button>
+            <button type="button" class="ck-split-item" role="menuitem" data-ck-act="verify_siloms">
+              <span class="ck-split-item-ico sil">L</span>
+              <span class="ck-split-item-copy">
+                <strong>Atualizar apenas SILOMS</strong>
+                <span>Auditar subprocessos e anexos pendentes</span>
+              </span>
+            </button>
+            <button type="button" class="ck-split-item" role="menuitem" data-ck-act="verify_zimbra">
+              <span class="ck-split-item-ico zim">Z</span>
+              <span class="ck-split-item-copy">
+                <strong>Atualizar apenas Zimbra</strong>
+                <span>Sincronizar e-mails e triagem institucional</span>
+              </span>
+            </button>
+            <div class="ck-split-divider" role="separator"></div>
+            <button type="button" class="ck-split-item highlight" role="menuitem" data-ck-act="verify_routine">
+              <span class="ck-split-item-ico rot">✓</span>
+              <span class="ck-split-item-copy">
+                <strong>Despachos rotineiros</strong>
+                <span>Empenhos (fiscal e autuação SILOMS) + Portarias (SIGADAER)</span>
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>`;
 
@@ -3537,13 +3617,84 @@
             toastDetail: `${plural(pends.length, "anexo colocado", "anexos colocados")} na fila da estação.`,
           });
         }
+        if (k === "toggle_verify_menu") {
+          e.stopPropagation();
+          cs.verifyMenuOpen = !cs.verifyMenuOpen;
+          return rerender();
+        }
+        if (k === "verify_all") {
+          cs.verifyMenuOpen = false;
+          rerender();
+          const pSil = { rotina: cs.form.rotina, all_flows: cs.form.allFlows, headless: cs.form.headless };
+          if (cs.form.limit) pSil.limit = Number(cs.form.limit);
+          if (cs.form.despacho.trim()) pSil.despacho = cs.form.despacho.trim();
+          Promise.all([
+            enqueueJob("sigadaer", "sync", "read_only", { scope: "fast" }, { silent: true }),
+            enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, { silent: true }),
+            enqueueJob("siloms", "run", "dry_run", pSil, { silent: true }),
+            enqueueJob("zimbra", "sync_zimbra_now", "read_only", { run_triage: true }, { silent: true }),
+          ]).then(() => {
+            showActionToast({
+              title: "Conferência completa iniciada",
+              detail: "SIGADAER, SILOMS e Zimbra colocados na fila da estação.",
+              tone: "info",
+            });
+          });
+          return;
+        }
+        if (k === "verify_sigadaer") {
+          cs.verifyMenuOpen = false;
+          rerender();
+          return enqueueJob("sigadaer", "sync", "read_only", { scope: "fast" }, {
+            toastTitle: "Atualizando SIGADAER",
+            toastDetail: "Sincronizando expedientes e pendências da caixa…",
+          });
+        }
+        if (k === "verify_siloms") {
+          cs.verifyMenuOpen = false;
+          rerender();
+          const p = { rotina: cs.form.rotina, all_flows: cs.form.allFlows, headless: cs.form.headless };
+          if (cs.form.limit) p.limit = Number(cs.form.limit);
+          if (cs.form.despacho.trim()) p.despacho = cs.form.despacho.trim();
+          return enqueueJob("siloms", "run", "dry_run", p, {
+            toastTitle: "Atualizando SILOMS",
+            toastDetail: "Verificando processos e comprovantes pendentes…",
+          });
+        }
+        if (k === "verify_zimbra") {
+          cs.verifyMenuOpen = false;
+          rerender();
+          return enqueueJob("zimbra", "sync_zimbra_now", "read_only", { run_triage: true }, {
+            toastTitle: "Atualizando Zimbra",
+            toastDetail: "Sincronizando caixas e triando novas mensagens…",
+          });
+        }
+        if (k === "verify_routine") {
+          cs.verifyMenuOpen = false;
+          rerender();
+          const pRot = { rotina: "todas", all_flows: false, headless: cs.form.headless };
+          if (cs.form.limit) pRot.limit = Number(cs.form.limit);
+          Promise.all([
+            enqueueJob("siloms", "run", "dry_run", pRot, { silent: true }),
+            enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, { silent: true }),
+          ]).then(() => {
+            showActionToast({
+              title: "Despachos rotineiros em andamento",
+              detail: "Empenhos (fiscal e autuação SILOMS) + conferência de Portarias (SIGADAER).",
+              tone: "info",
+            });
+          });
+          return;
+        }
         if (k === "audit_portarias") {
+          cs.verifyMenuOpen = false;
           return enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, {
             toastTitle: "Conferindo Portarias no SIGADAER",
             toastDetail: "Validando gabarito oficial e preparando fila da Cabine…",
           });
         }
         if (k === "verify") {
+          cs.verifyMenuOpen = false;
           const p = { rotina: cs.form.rotina, all_flows: cs.form.allFlows, headless: cs.form.headless };
           if (cs.form.limit) p.limit = Number(cs.form.limit);
           if (cs.form.despacho.trim()) p.despacho = cs.form.despacho.trim();
@@ -6772,7 +6923,7 @@
       <div class="hub-notif-head">
         <div>
           <strong>Central de Atividades</strong>
-          <div class="hub-notif-sub"><span class="ck-dot ${esc(st.tone || (st.online ? "online" : "offline"))}" style="width:7px;height:7px;display:inline-block;margin-right:4px;"></span>${esc(st.label || "Estação")}</div>
+          <div class="hub-notif-sub">${renderStationStateIconSvg(st.code, st.net)}<span>${esc(st.label || "Estação")}</span></div>
         </div>
         <button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" onclick="window.SCONT_NOTIF.close()">Fechar</button>
       </div>

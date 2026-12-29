@@ -155,13 +155,61 @@
 .ck-sub { font-size: 13px; color: var(--text-meta); margin-top: 2px; }
 .ck-top-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-.ck-station-pill { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: var(--radius-pill); border: 1px solid var(--hairline); background: var(--glass-card); font-size: 12px; font-weight: 500; color: var(--text-body); cursor: pointer; }
+.ck-station-pill { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: var(--radius-pill); border: 1px solid var(--hairline); background: var(--glass-card); font-size: 12px; font-weight: 500; color: var(--text-body); cursor: pointer; transition: background 0.16s ease, border-color 0.16s ease; }
 .ck-station-pill:hover { background: var(--glass-strong); }
+.ck-station-pill.online { border-color: rgba(27, 122, 80, 0.22); }
+.ck-station-pill.busy { border-color: rgba(30, 100, 183, 0.26); }
+.ck-station-pill.offline, .ck-station-pill.error { border-color: rgba(184, 50, 39, 0.24); }
+.ck-station-ico { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex-shrink: 0; }
+.ck-station-ico.online { color: var(--green, #1B7A50); }
+.ck-station-ico.busy { color: var(--accent, #1E64B7); animation: ckSpin60 1.6s linear infinite; }
+.ck-station-ico.warn { color: var(--amber, #B45309); }
+.ck-station-ico.offline { color: var(--red, #B83227); }
+.hub-notif-sub { display: inline-flex; align-items: center; gap: 5px; }
 .ck-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--slate); flex-shrink: 0; will-change: opacity; }
 .ck-dot.online { background: var(--green); }
 .ck-dot.busy, .ck-dot.waiting_auth { background: var(--amber); animation: ckPulse 1.8s ease-in-out infinite; }
 .ck-dot.offline, .ck-dot.error { background: var(--red); }
 @keyframes ckPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+/* Botão Split/Dropdown animado da Cabine (estilo Apple) */
+.ck-split-wrap { position: relative; display: inline-flex; align-items: center; z-index: 25; }
+.ck-split-btn { display: inline-flex; align-items: stretch; height: 34px; border-radius: var(--radius-pill); background: var(--accent, #1E64B7); color: #fff; box-shadow: 0 3px 12px rgba(14, 62, 128, 0.22); overflow: hidden; }
+.ck-split-main, .ck-split-caret { border: none; background: transparent; color: #fff; font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background 0.14s ease, transform 0.12s ease; }
+.ck-split-main { padding: 0 13px 0 14px; }
+.ck-split-caret { padding: 0 11px 0 9px; }
+.ck-split-main:hover, .ck-split-caret:hover { background: rgba(255, 255, 255, 0.14); }
+.ck-split-main:active, .ck-split-caret:active { transform: scale(0.97); }
+.ck-split-sep { width: 1px; margin: 7px 0; background: rgba(255, 255, 255, 0.28); flex-shrink: 0; }
+.ck-split-caret svg { transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
+.ck-split-wrap.open .ck-split-caret svg { transform: rotate(180deg); }
+.ck-split-menu { position: absolute; top: calc(100% + 8px); right: 0; width: 292px; max-width: min(292px, calc(100vw - 24px)); padding: 6px; border-radius: 16px; border: 1px solid rgba(15, 35, 65, 0.12); background: rgba(255, 255, 255, 0.94); -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%); box-shadow: 0 16px 38px rgba(10, 35, 70, 0.16), 0 2px 8px rgba(10, 35, 70, 0.06); opacity: 0; transform: translate3d(0, -6px, 0) scale(0.97); transform-origin: top right; pointer-events: none; transition: opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+.ck-split-menu.open { opacity: 1; transform: translate3d(0, 0, 0) scale(1); pointer-events: auto; }
+.ck-split-menu-head { padding: 4px 10px 6px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-meta); }
+.ck-split-item { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: none; border-radius: 11px; background: transparent; text-align: left; cursor: pointer; transition: background 0.14s ease; }
+.ck-split-item:hover { background: rgba(30, 100, 183, 0.08); }
+.ck-split-item.highlight { background: rgba(27, 122, 80, 0.06); }
+.ck-split-item.highlight:hover { background: rgba(27, 122, 80, 0.12); }
+.ck-split-item-ico { width: 26px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; color: #fff; }
+.ck-split-item-ico.sig { background: #1E64B7; }
+.ck-split-item-ico.sil { background: #2D7A5E; }
+.ck-split-item-ico.zim { background: #6D5CE7; }
+.ck-split-item-ico.rot { background: #D97706; }
+.ck-split-item-copy { display: flex; flex-direction: column; min-width: 0; }
+.ck-split-item-copy strong { font-size: 12.5px; font-weight: 600; color: var(--text-title); line-height: 1.25; }
+.ck-split-item-copy span { font-size: 11px; color: var(--text-meta); line-height: 1.3; margin-top: 1px; }
+.ck-split-divider { height: 1px; background: rgba(15, 35, 65, 0.08); margin: 5px 6px; }
+
+/* Empenhos: KPI strip separado + PI pill + movimentações */
+.sh-emp-comp-legend { font-size: 11.5px; color: var(--text-meta); margin-top: 2px; line-height: 1.35; }
+.sh-emp-kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; margin-top: 10px; }
+.sh-emp-mini-kpi { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 11px; border-radius: 12px; border: 1px solid rgba(15, 35, 65, 0.09); background: rgba(255, 255, 255, 0.72); cursor: pointer; text-align: left; transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease; }
+.sh-emp-mini-kpi:hover { background: #fff; border-color: rgba(30, 100, 183, 0.25); }
+.sh-emp-mini-kpi.active { background: rgba(30, 100, 183, 0.09); border-color: rgba(30, 100, 183, 0.36); }
+.sh-emp-mini-val { font-size: 17px; font-weight: 600; color: var(--text-title); letter-spacing: -0.02em; line-height: 1.15; }
+.sh-emp-mini-lbl { font-size: 11px; color: var(--text-meta); font-weight: 500; }
+.sh-emp-pi-pill { font-weight: 600; letter-spacing: 0.01em; }
+.sh-emp-mov-card { border-left: 3px solid rgba(30, 100, 183, 0.35); }
 
 /* Barra de ferramentas */
 .ck-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
