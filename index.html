@@ -5548,17 +5548,85 @@
 
     // ---- F8: Fila Priorizada Multi-Origem (Visão Geral: Home de Ação Imediata) ----
     if (!ui.overviewOriginFilter) ui.overviewOriginFilter = 'all';
-    if (typeof ui.overviewQueueExpanded !== 'boolean') ui.overviewQueueExpanded = false;
+    if (!ui.overviewKpiFilter) ui.overviewKpiFilter = 'all';
+    if (typeof ui.overviewCriticalExpanded !== 'boolean') ui.overviewCriticalExpanded = false;
+    if (typeof ui.overviewNextExpanded !== 'boolean') ui.overviewNextExpanded = false;
 
     function setOverviewOriginFilter(origin) {
       ui.overviewOriginFilter = origin || 'all';
-      ui.overviewQueueExpanded = false;
-      render();
+      ui.overviewKpiFilter = 'all';
+      ui.overviewCriticalExpanded = false;
+      ui.overviewNextExpanded = false;
+      renderAll();
+    }
+
+    function setOverviewKpiFilter(kpiKey) {
+      const next = (ui.overviewKpiFilter === kpiKey) ? 'all' : (kpiKey || 'all');
+      ui.overviewKpiFilter = next;
+      ui.overviewOriginFilter = 'all';
+      ui.overviewCriticalExpanded = false;
+      ui.overviewNextExpanded = false;
+      renderAll();
+      requestAnimationFrame(() => {
+        const q = document.getElementById('overview-action-queue');
+        if (q && next !== 'all') q.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    }
+
+    function toggleOverviewSectionExpanded(section) {
+      if (section === 'critical') ui.overviewCriticalExpanded = !ui.overviewCriticalExpanded;
+      else ui.overviewNextExpanded = !ui.overviewNextExpanded;
+      renderAll();
     }
 
     function toggleOverviewQueueExpanded() {
-      ui.overviewQueueExpanded = !ui.overviewQueueExpanded;
-      render();
+      const anyCollapsed = !ui.overviewCriticalExpanded || !ui.overviewNextExpanded;
+      ui.overviewCriticalExpanded = anyCollapsed;
+      ui.overviewNextExpanded = anyCollapsed;
+      renderAll();
+    }
+
+    const OV_KEEP_UPPER = new Set([
+      'BASM', 'SCONT', 'SILOMS', 'SIGADAER', 'SIGAD', 'PAG', 'NUP', 'NE', 'IL', 'PI', 'PTRES',
+      'CJU', 'AGU', 'FAB', 'COMAER', 'GSAU', 'GSAU-SM', 'GSB', 'CCO', 'PTA', 'PDF', 'NF', 'ACT',
+      'EI', 'ME', 'EPP', 'LTDA', 'S.A.', 'SA', 'GLOG', 'GSD', 'PROFESP', 'RACS', 'VPO', 'OM',
+      'COMFIS', 'AAJ', 'EMPREP', 'DIFPREP', 'COJAER', 'GAP', 'GAP-CO', 'SE', 'ND', 'UG', 'UGE',
+      'TIC', 'TI', 'DL', 'PE', 'IN', 'TA', 'II', 'III', 'IV', 'V', 'RS', 'BR', 'CTT', 'ANTT'
+    ]);
+    const OV_LOWER_WORDS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em', 'no', 'na', 'nos', 'nas', 'para', 'por', 'com', 'sem', 'ao', 'aos', 'à', 'às', 'o', 'a', 'os', 'as', 'ou', 'que', 'pela', 'pelo', 'pelas', 'pelos']);
+
+    function humanizeOverviewTitle(raw) {
+      let s = String(raw || '').trim();
+      if (!s) return 'Item pendente';
+      // Remove IDs internos crus (#895515, UUIDs, códigos técnicos soltos) e espaços/travessões duplos
+      s = s.replace(/\s*\(#\d{4,}\)\s*/g, ' ')
+           .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '')
+           .replace(/\s*[-–—]{2,}\s*/g, ' · ')
+           .replace(/([A-Za-zÀ-ÖØ-öø-ÿ0-9])-\s+/g, '$1 - ')
+           .replace(/\s+/g, ' ')
+           .trim();
+      // Detecta CAIXA ALTA bruta (>65% letras maiúsculas e >= 8 letras) e converte para escrita humana limpa
+      const letters = s.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ]/g, '');
+      const upper = s.replace(/[^A-ZÀ-ÖØ-Þ]/g, '');
+      if (letters.length >= 8 && (upper.length / letters.length) > 0.65) {
+        const tokens = s.split(' ');
+        s = tokens.map((tok, idx) => {
+          const clean = tok.replace(/^[^A-Za-zÀ-ÖØ-öø-ÿ0-9]+|[^A-Za-zÀ-ÖØ-öø-ÿ0-9./-]+$/g, '');
+          const up = clean.toUpperCase();
+          if (OV_KEEP_UPPER.has(up) || /^(?:N\.?\s*)?\d{1,4}\/[A-Z]{2,6}\/\d{4}$/i.test(clean) || /^20\d{2}NE\d+$/i.test(clean) || /^C\d{5}$/i.test(clean)) {
+            return tok.toUpperCase();
+          }
+          if (/^[nN][º°o]\.?$/.test(clean)) return 'nº';
+          const low = tok.toLowerCase();
+          if (idx > 0 && OV_LOWER_WORDS.has(low)) return low;
+          return low.replace(/^([^a-zà-öø-ÿ]*)([a-zà-öø-ÿ])/, (_, p, c) => p + c.toUpperCase());
+        }).join(' ');
+      }
+      // Garante siglas de contrato em maiúsculo (ex.: 004/BASM/2026)
+      s = s.replace(/\/(basm|fab|comaer|gsau|glog)\//gi, (_, om) => `/${om.toUpperCase()}/`);
+      s = s.replace(/^([a-zà-öø-ÿ])/, (c) => c.toUpperCase());
+      if (s.length > 96) s = s.slice(0, 93).trimEnd() + '…';
+      return s;
     }
 
     function openOverviewActionItem(kind, payload) {
@@ -5573,9 +5641,7 @@
           switchTab('sigadaer_hub');
         }
       } else if (kind === 'zimbra_msg') {
-        if (window.SCONT_SIGADAER_HUB?.openZimbraFromOverview) {
-          window.SCONT_SIGADAER_HUB.openZimbraFromOverview(payload);
-        } else if (window.SCONT_ZIMBRA_HUB?.selectMessage) {
+        if (window.SCONT_ZIMBRA_HUB?.selectMessage) {
           window.SCONT_ZIMBRA_HUB.selectMessage(payload);
           switchTab('zimbra_hub');
         } else {
@@ -5590,14 +5656,33 @@
       } else if (kind === 'contrato_dil') {
         switchTab('siloms_hub');
         setTimeout(() => {
-          if (window.SCONT_SILOMS_HUB?.setSubTab) window.SCONT_SILOMS_HUB.setSubTab('diligencias');
+          if (window.SCONT_SILOMS_HUB?.setSubtab) window.SCONT_SILOMS_HUB.setSubtab('diligencias');
+          else if (window.SCONT_SILOMS_HUB?.setSubTab) window.SCONT_SILOMS_HUB.setSubTab('diligencias');
           if (window.SCONT_SILOMS_HUB?.openComposeDil) window.SCONT_SILOMS_HUB.openComposeDil(payload);
         }, 60);
+      } else if (kind === 'lotacao_il') {
+        switchTab('siloms_hub');
+        setTimeout(() => {
+          if (window.SCONT_SILOMS_HUB?.setSubtab) window.SCONT_SILOMS_HUB.setSubtab('lotacao');
+        }, 60);
+      } else if (kind === 'empenho_modal') {
+        if (window.SCONT_NEW_EMPENHO?.open) {
+          window.SCONT_NEW_EMPENHO.open({ tipo: 'empenho', contrato: payload || '' });
+        } else {
+          switchTab('siloms_hub');
+        }
       }
     }
 
+    function isPersonalOverviewItem(obj) {
+      if (!obj || typeof obj !== 'object') return false;
+      const cat = String(obj.categoria || obj.tipo || obj.fluxo || obj.origem || '').toLowerCase();
+      if (obj.is_personal || obj.pessoal || /\bpessoal\b|\blembrete pessoal\b/.test(cat)) return true;
+      return false;
+    }
+
     function buildOverviewActionQueue(scopedProcesses, overrides = null) {
-      const items = [];
+      const rawItems = [];
       const src = overrides || {};
 
       // 1) Cabine: lotes aguardando confirmação (SILOMS ou Portarias SIGADAER)
@@ -5606,50 +5691,62 @@
         : (window.SCONT_COCKPIT?.getOverviewPendingJobs?.() || []);
       pendingJobs.forEach((j) => {
         const isPort = j.plugin === 'sigadaer' && j.action === 'audit_portarias';
-        items.push({
+        const isEmpJob = j.action === 'request_empenho';
+        rawItems.push({
           id: `job:${j.id}`,
+          dedupeKey: `job:${j.plugin}:${j.action}:${j.id}`,
           origin: isPort ? 'sigadaer' : 'siloms',
           originLabel: isPort ? 'SIGADAER' : 'SILOMS',
           originCls: isPort ? 'sigadaer' : 'siloms',
+          kpiBucket: isEmpJob ? 'credit' : 'dispatches',
           urgency: 'critical',
           score: isPort ? 95 : 93,
-          title: j.title || (isPort ? 'Portarias conferidas prontas na Cabine' : 'Lote pronto para encaminhar no SILOMS'),
-          reason: `${j.count || 1} ${(j.count || 1) === 1 ? 'item pronto' : 'itens prontos'} aguardando revisão e disparo na Cabine`,
+          title: humanizeOverviewTitle(j.title || (isPort ? 'Portarias conferidas prontas para despacho' : 'Lote pronto para encaminhar na Cabine')),
+          reason: `${j.count || 1} ${(j.count || 1) === 1 ? 'item pronto aguardando' : 'itens prontos aguardando'} sua revisão na Cabine.`,
           actionLabel: 'Abrir Cabine',
           openKind: 'cabine',
           openPayload: j.id,
         });
       });
 
-      // 2) SILOMS: subprocessos críticos, urgentes, acima do prazo ou parados na SCONT
+      // 2) SILOMS: subprocessos críticos, urgentes, acima do prazo ou parados na SCONT (exclui tarefas pessoais da urgência crítica)
       const procs = Array.isArray(src.silomsProcs)
         ? src.silomsProcs
         : (scopedProcesses || getScopedProcesses()).filter((p) => p.coluna === 'scont');
       procs.forEach((p) => {
+        if (isPersonalOverviewItem(p)) return;
         const st = getProcessStatus(p);
         const isUrg = p.prioridade === 'urgente';
         const isAlta = p.prioridade === 'alta';
         const isOver = st.key === 'overdue';
+        const isEmpProc = typeof isEmpenho === 'function' ? isEmpenho(p) : /empenho/i.test(String(p.tipo || p.fluxo || ''));
         if (!isUrg && !isAlta && !isOver && Number(p.diasParado || 0) < 3) return;
         let score = 62 + Math.min(20, Number(p.diasParado || 0) * 2);
         if (isUrg) score += 26;
         else if (isOver) score += 18;
         else if (isAlta) score += 10;
-        const motivoParts = [];
-        if (isUrg) motivoParts.push('Prioridade urgente');
-        else if (isOver) motivoParts.push('Prazo excedido');
-        else if (isAlta) motivoParts.push('Prioridade alta');
-        if (Number(p.diasParado || 0) > 0) motivoParts.push(`parado há ${formatDaysInt(p.diasParado)}`);
-        if (!p.assigneeId) motivoParts.push('sem responsável');
-        items.push({
+
+        let reasonText = 'Aguardando despacho na Subseção de Contratos.';
+        if (isUrg && Number(p.diasParado || 0) > 0) reasonText = `Prioridade urgente, parado há ${formatDaysInt(p.diasParado)} na seção.`;
+        else if (isUrg) reasonText = 'Marcado como prioridade urgente na fila da seção.';
+        else if (isOver) reasonText = `Prazo excedido, parado há ${formatDaysInt(p.diasParado || 0)}${!p.assigneeId ? ' e sem responsável' : ''}.`;
+        else if (isAlta) reasonText = `Prioridade alta${Number(p.diasParado || 0) > 0 ? `, parado há ${formatDaysInt(p.diasParado)}` : ''}.`;
+        else if (!p.assigneeId) reasonText = `Parado há ${formatDaysInt(p.diasParado)} sem responsável atribuído.`;
+        else reasonText = `Parado há ${formatDaysInt(p.diasParado)} aguardando encaminhamento.`;
+
+        const cleanName = humanizeOverviewTitle((p.nome || p.doc).split(' — ')[0]);
+        const pagNorm = String(p.pag || '').replace(/\D+/g, '');
+        rawItems.push({
           id: `siloms:${p.doc}`,
+          dedupeKey: pagNorm ? `siloms:pag:${pagNorm}:${cleanName.slice(0, 28).toLowerCase()}` : `siloms:${p.doc}`,
           origin: 'siloms',
           originLabel: 'SILOMS',
           originCls: 'siloms',
+          kpiBucket: isEmpProc ? 'credit' : 'dispatches',
           urgency: isUrg || isOver ? 'critical' : 'warn',
           score,
-          title: `${(p.nome || p.doc).split(' — ')[0]} (#${p.doc})`,
-          reason: motivoParts.join(' · ') || 'Aguardando providência na SCONT',
+          title: cleanName,
+          reason: reasonText,
           actionLabel: 'Abrir processo',
           openKind: 'siloms_proc',
           openPayload: p.doc,
@@ -5673,125 +5770,193 @@
         else if (isP1) score = 76;
         else if (d.nao_lido) score = 64;
 
-        const reasons = [];
-        if (isP0) reasons.push('Crítico (P0)');
-        else if (isP1) reasons.push('Alta prioridade (P1)');
-        if (vencido) reasons.push(`prazo vencido há ${Math.abs(d.dias_prazo)} dia${Math.abs(d.dias_prazo) === 1 ? '' : 's'}`);
-        else if (venceBreve) reasons.push(d.dias_prazo === 0 ? 'vence hoje' : `vence em ${d.dias_prazo} dia${d.dias_prazo === 1 ? '' : 's'}`);
-        else if (d.nao_lido) reasons.push('não lido na Caixa de Entrada');
-        if (d.om_origem) reasons.push(d.om_origem);
+        let reasonText = 'Expediente aguardando análise na Caixa de Entrada.';
+        if (vencido) reasonText = `Prazo vencido há ${Math.abs(d.dias_prazo)} dia${Math.abs(d.dias_prazo) === 1 ? '' : 's'}${d.om_origem ? ` (${d.om_origem})` : ''}.`;
+        else if (isP0) reasonText = `Classificado como crítico (P0), requer revisão imediata da chefia.`;
+        else if (venceBreve) reasonText = d.dias_prazo === 0 ? 'Prazo de resposta vence hoje.' : `Prazo de resposta vence em ${d.dias_prazo} dia${d.dias_prazo === 1 ? '' : 's'}.`;
+        else if (isP1) reasonText = `Alta prioridade para encaminhamento${d.om_origem ? ` (${d.om_origem})` : ''}.`;
+        else if (d.nao_lido) reasonText = 'Expediente ainda não lido na Caixa de Entrada.';
 
-        items.push({
+        const cleanTitle = humanizeOverviewTitle(d.assunto || `${d.tipo || 'Ofício'} ${d.numero || ''}`.trim());
+        const nupNorm = String(d.nup || '').replace(/\D+/g, '');
+        rawItems.push({
           id: `sigadaer:${d.doc_id}`,
+          dedupeKey: nupNorm ? `sigadaer:nup:${nupNorm}` : `sigadaer:${cleanTitle.slice(0, 36).toLowerCase()}`,
           origin: 'sigadaer',
           originLabel: 'SIGADAER',
           originCls: 'sigadaer',
+          kpiBucket: 'dispatches',
           urgency: isP0 || vencido ? 'critical' : (venceBreve || isP1 ? 'warn' : 'info'),
           score,
-          title: `${d.tipo || 'Ofício'} ${d.numero || ''} · ${d.assunto || 'Expediente'}`.trim(),
-          reason: reasons.join(' · '),
+          title: cleanTitle,
+          reason: reasonText,
           actionLabel: 'Ler expediente',
           openKind: 'sigadaer_doc',
           openPayload: d.doc_id,
         });
       });
 
-      // 4) Zimbra Inst. e Zimbra Pessoal: e-mails acionáveis/importantes não tratados
+      // 4) Zimbra: e-mails institucionais acionáveis (exclui e-mails pessoais da urgência crítica!)
       const zmMsgs = Array.isArray(src.zimbraMsgs)
         ? src.zimbraMsgs
         : (window.SCONT_ZIMBRA_HUB?.getUnifiedMessages?.({ origin: 'all' }) || []);
       zmMsgs.forEach((m) => {
+        if (m.triage_status === 'ignored' || m.triage_status === 'done') return;
+        const mbs = Array.isArray(m.mailboxes) ? m.mailboxes : [];
+        const isInst = mbs.includes('institucional') || String(m.account_email || '').includes('contratos.basm');
         const read = typeof src.zimbraMsgs !== 'undefined'
           ? Boolean(m.is_read)
           : (window.SCONT_ZIMBRA_HUB?.isMessageRead ? window.SCONT_ZIMBRA_HUB.isMessageRead(m) : false);
         const isP0 = m.ai_priority === 'P0';
         const isP1 = m.ai_priority === 'P1';
         const hasDraft = m.triage_status === 'draft_created' || Boolean(m.ai_suggested_reply);
+        // E-mails pessoais não relevantes ou já lidos não poluem a fila de atenção
+        if (!isInst && !isP0 && !isP1) return;
         if (read && !isP0 && !isP1 && !hasDraft) return;
 
-        const mbs = Array.isArray(m.mailboxes) ? m.mailboxes : [];
-        const isInst = mbs.includes('institucional');
-        const originKey = isInst ? 'zimbra_inst' : 'zimbra_pessoal';
-        const originLabel = isInst ? 'Zimbra Inst.' : 'Zimbra Pessoal';
-        const sender = m.from_name || m.from_email || 'Remetente';
+        const sender = String(m.from_name || m.from_email || 'Remetente').split('<')[0].trim();
+        let score = 54;
+        if (isP0 && isInst) score = 90;
+        else if (isP1 && isInst) score = 79;
+        else if (!read && isInst) score = 67;
+        else if (hasDraft) score = 61;
+        else score = 56;
 
-        let score = 56;
-        if (isP0) score = 90;
-        else if (isP1) score = 80;
-        else if (!read) score = 68;
-        else if (hasDraft) score = 62;
+        let reasonText = `Mensagem de ${sender} aguardando leitura.`;
+        if (isP0 && isInst) reasonText = `E-mail institucional crítico enviado por ${sender}.`;
+        else if (hasDraft) reasonText = `Rascunho de resposta pronto para revisão (${sender}).`;
+        else if (isP1) reasonText = `Assunto prioritário recebido de ${sender}.`;
+        else if (!read) reasonText = `Não lido na caixa institucional, enviado por ${sender}.`;
 
-        const reasons = [];
-        if (isP0) reasons.push('E-mail crítico (P0)');
-        else if (isP1) reasons.push('Alta prioridade');
-        if (!read) reasons.push('não lido');
-        if (hasDraft) reasons.push('rascunho aguardando revisão');
-        reasons.push(`de ${sender}`);
-
-        items.push({
+        const cleanTitle = humanizeOverviewTitle(m.subject || 'E-mail sem assunto');
+        const subjNorm = cleanTitle.toLowerCase().replace(/^(re|enc|fwd):\s*/i, '').slice(0, 40);
+        const isCredMail = /cr[ée]dito|empenho|nota de cr[ée]dito|lota[cç][aã]o|faturamento|\bnf\b/i.test(`${m.subject || ''} ${m.ai_summary || ''}`);
+        rawItems.push({
           id: `zimbra:${m.id}`,
-          origin: originKey,
-          originLabel,
-          originCls: isInst ? 'zimbra-inst' : 'zimbra-pers',
-          urgency: isP0 ? 'critical' : (isP1 || !read ? 'warn' : 'info'),
+          dedupeKey: `zimbra:${subjNorm}`,
+          origin: 'zimbra',
+          originLabel: 'Zimbra',
+          originCls: 'zimbra',
+          kpiBucket: isCredMail ? 'credit' : 'dispatches',
+          // Regra B4: e-mails/tarefas pessoais NUNCA entram em urgência crítica
+          urgency: (isP0 && isInst) ? 'critical' : ((isP1 || !read) ? 'warn' : 'info'),
           score,
-          title: m.subject || 'E-mail sem assunto',
-          reason: reasons.join(' · '),
+          title: cleanTitle,
+          reason: reasonText,
           actionLabel: 'Abrir e-mail',
           openKind: 'zimbra_msg',
           openPayload: String(m.id),
         });
       });
 
-      // 5) Contratos: vigências encerradas, próximas do término e alertas imediatos
+      // 5) Contratos: vigências encerradas, próximas do término, reajustes e saldo baixo
       const radarContratos = Array.isArray(src.contratoAlerts)
         ? src.contratoAlerts
         : (window.SCONT_SILOMS_HUB?._fiscalEmailHelpers?.computeRadarDiligencias?.() || []);
-      radarContratos.slice(0, 12).forEach((al) => {
+      radarContratos.slice(0, 14).forEach((al) => {
         const vencido = al.dias != null && al.dias <= 0;
         const critico = vencido || (al.dias != null && al.dias <= 30);
-        let score = vencido ? 88 : (critico ? 80 : 66);
-        items.push({
+        const isSaldoAlert = /saldo|empenho|refor[cç]o/i.test(`${al.tipo || ''} ${al.resumo || ''} ${al.providencia || ''}`);
+        const score = vencido ? 88 : (critico ? 80 : 66);
+        const empresaLimpa = humanizeOverviewTitle(al.empresa || '');
+        const title = empresaLimpa
+          ? `Contrato ${al.numero_contrato} · ${empresaLimpa}`
+          : `Contrato ${al.numero_contrato}`;
+        const rawReason = String(al.resumo || al.providencia || 'Atenção contratual imediata').trim();
+        const reason = rawReason.endsWith('.') ? rawReason : `${rawReason}.`;
+        rawItems.push({
           id: `contrato:${al.key || al.numero_contrato}`,
+          dedupeKey: `contrato:${String(al.numero_contrato || '').toUpperCase()}:${isSaldoAlert ? 'saldo' : 'prazo'}`,
           origin: 'contratos',
           originLabel: 'Contratos',
           originCls: 'contratos',
+          kpiBucket: isSaldoAlert ? 'credit' : 'contracts',
           urgency: critico ? 'critical' : 'warn',
           score,
-          title: `Contrato nº ${al.numero_contrato} · ${al.empresa || ''}`.trim(),
-          reason: al.resumo || al.providencia || 'Atenção contratual imediata',
-          actionLabel: 'Avisar fiscal',
-          openKind: al.key ? 'contrato_dil' : 'contrato',
-          openPayload: al.key || al.numero_contrato,
+          title,
+          reason,
+          actionLabel: isSaldoAlert ? 'Ver empenho' : 'Avisar fiscal',
+          openKind: isSaldoAlert ? 'empenho_modal' : (al.key ? 'contrato_dil' : 'contrato'),
+          openPayload: isSaldoAlert ? al.numero_contrato : (al.key || al.numero_contrato),
           secondaryContrato: al.numero_contrato,
         });
       });
 
-      items.sort((a, b) => b.score - a.score);
-      return items;
+      // 6) Crédito Disponível ativo (ILs com saldo livre para empenho no SILOMS)
+      const lotacaoList = Array.isArray(src.lotacao)
+        ? src.lotacao
+        : (window.SCONT_SILOMS_HUB?.getLotacao?.() || []);
+      const positiveIls = lotacaoList
+        .filter((il) => Number(il.saldo || 0) > 0)
+        .sort((a, b) => Number(b.saldo || 0) - Number(a.saldo || 0));
+      if (positiveIls.length > 0) {
+        const totalSaldoLivre = positiveIls.reduce((acc, il) => acc + Number(il.saldo || 0), 0);
+        const topIl = positiveIls[0];
+        const fmtBrl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        rawItems.push({
+          id: `lotacao:resumo`,
+          dedupeKey: `lotacao:resumo`,
+          origin: 'siloms',
+          originLabel: 'SILOMS',
+          originCls: 'siloms',
+          kpiBucket: 'credit',
+          urgency: 'info',
+          score: 65,
+          title: `${positiveIls.length} indicador${positiveIls.length === 1 ? '' : 'es'} com crédito disponível para empenho`,
+          reason: `${fmtBrl(totalSaldoLivre)} livres no total (maior saldo em ${topIl.indicador}: ${fmtBrl(topIl.saldo)}).`,
+          actionLabel: 'Ver créditos',
+          openKind: 'lotacao_il',
+          openPayload: topIl.indicador || '',
+        });
+      }
+
+      // Deduplicação de alertas equivalentes preservando o item de maior prioridade/score
+      rawItems.sort((a, b) => b.score - a.score);
+      const seenKeys = new Set();
+      const deduped = [];
+      for (const it of rawItems) {
+        const dk = it.dedupeKey || it.id;
+        if (seenKeys.has(dk)) continue;
+        seenKeys.add(dk);
+        deduped.push(it);
+      }
+      return deduped;
     }
 
     window.SCONT_OVERVIEW_INTEL = {
       buildOverviewActionQueue,
+      humanizeOverviewTitle,
       setOverviewOriginFilter,
+      setOverviewKpiFilter,
+      toggleOverviewSectionExpanded,
       toggleOverviewQueueExpanded,
       openOverviewActionItem,
     };
+
+    function renderOverviewActionRowHTML(it) {
+      return `
+        <article class="ov-row is-${esc(it.urgency)}" data-ov-id="${esc(it.id)}" onclick="openOverviewActionItem('${esc(it.openKind)}','${esc(it.openPayload)}')">
+          <div class="ov-row-body">
+            <div class="ov-row-title">${esc(it.title)}</div>
+            <div class="ov-row-meta">
+              <span class="ov-row-reason">${esc(it.reason)}</span>
+              <span class="ov-origin-tag is-${esc(it.originCls)}">${esc(it.originLabel)}</span>
+            </div>
+          </div>
+          <div class="ov-row-cta" onclick="event.stopPropagation()">
+            <button type="button" class="ov-direct-btn" onclick="openOverviewActionItem('${esc(it.openKind)}','${esc(it.openPayload)}')">
+              ${esc(it.actionLabel)}
+            </button>
+          </div>
+        </article>`;
+    }
 
     function renderOverview() {
       const scoped = getScopedProcesses();
       const scopedMovs = getScopedMovements();
       const totalEmp = state.processes.filter(isEmpenho).length;
 
-      const inScont = scoped.filter(p => p.coluna === 'scont');
       const outside = scoped.filter(p => p.coluna !== 'scont');
-      const alertTotal = scoped.filter(p => getProcessStatus(p).key === 'overdue').length;
-      const semDono = inScont.filter(p => !p.assigneeId).length;
-
-      const avgOutsideInt = outside.length
-        ? Math.round(outside.reduce((acc, p) => acc + p.diasParado, 0) / outside.length)
-        : 0;
-
       const operationalTeam = getOperationalTeam();
       const teamStats = operationalTeam
         .map(m => ({ member: m, stats: getMemberStats(m) }))
@@ -5799,31 +5964,61 @@
       const overloaded = teamStats.filter(t => t.stats.overloaded || t.stats.leaveConflict);
 
       const actionQueueAll = buildOverviewActionQueue(scoped);
+      const activeKpi = ui.overviewKpiFilter || 'all';
       const activeOrigin = ui.overviewOriginFilter || 'all';
-      const actionQueueFiltered = activeOrigin === 'all'
-        ? actionQueueAll
-        : actionQueueAll.filter((it) => it.origin === activeOrigin);
-      const visibleQueue = ui.overviewQueueExpanded ? actionQueueFiltered : actionQueueFiltered.slice(0, 8);
-      const criticalCount = actionQueueAll.filter((it) => it.urgency === 'critical').length;
+
+      // Contagens reais dos 4 KPIs clicáveis
+      const criticalAll = actionQueueAll.filter((it) => it.urgency === 'critical');
+      const dispatchesAll = actionQueueAll.filter((it) => it.kpiBucket === 'dispatches');
+      const creditAll = actionQueueAll.filter((it) => it.kpiBucket === 'credit');
+      const contractsAll = actionQueueAll.filter((it) => it.kpiBucket === 'contracts');
+
+      const lotacaoList = window.SCONT_SILOMS_HUB?.getLotacao?.() || [];
+      const positiveIls = lotacaoList.filter((il) => Number(il.saldo || 0) > 0);
+      const totalSaldoLivre = positiveIls.reduce((acc, il) => acc + Number(il.saldo || 0), 0);
+      const saldoCompact = totalSaldoLivre > 0
+        ? totalSaldoLivre.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+        : 'R$ 0';
+
+      // Aplica filtro do KPI ativo ou do segmented control de origem
+      let actionQueueFiltered = actionQueueAll;
+      if (activeKpi === 'critical') actionQueueFiltered = criticalAll;
+      else if (activeKpi === 'dispatches') actionQueueFiltered = dispatchesAll;
+      else if (activeKpi === 'credit') actionQueueFiltered = creditAll;
+      else if (activeKpi === 'contracts') actionQueueFiltered = contractsAll;
+      else if (activeOrigin !== 'all') {
+        actionQueueFiltered = actionQueueAll.filter((it) => it.origin === activeOrigin);
+      }
+
+      const critList = actionQueueFiltered.filter((it) => it.urgency === 'critical');
+      const nextList = actionQueueFiltered.filter((it) => it.urgency !== 'critical');
+      const CRIT_CAP = 5;
+      const NEXT_CAP = 5;
+      const visibleCrit = ui.overviewCriticalExpanded ? critList : critList.slice(0, CRIT_CAP);
+      const visibleNext = ui.overviewNextExpanded ? nextList : nextList.slice(0, NEXT_CAP);
+      const hiddenCrit = Math.max(0, critList.length - visibleCrit.length);
+      const hiddenNext = Math.max(0, nextList.length - visibleNext.length);
 
       const originCounts = {
         all: actionQueueAll.length,
         siloms: actionQueueAll.filter((it) => it.origin === 'siloms').length,
         sigadaer: actionQueueAll.filter((it) => it.origin === 'sigadaer').length,
-        zimbra_inst: actionQueueAll.filter((it) => it.origin === 'zimbra_inst').length,
-        zimbra_pessoal: actionQueueAll.filter((it) => it.origin === 'zimbra_pessoal').length,
+        zimbra: actionQueueAll.filter((it) => it.origin === 'zimbra').length,
         contratos: actionQueueAll.filter((it) => it.origin === 'contratos').length,
       };
       const originPills = [
-        { key: 'all', label: 'Tudo' },
+        { key: 'all', label: 'Todos' },
         { key: 'siloms', label: 'SILOMS' },
         { key: 'sigadaer', label: 'SIGADAER' },
-        { key: 'zimbra_inst', label: 'Zimbra Inst.' },
-        { key: 'zimbra_pessoal', label: 'Zimbra Pessoal' },
+        { key: 'zimbra', label: 'Zimbra' },
         { key: 'contratos', label: 'Contratos' },
       ];
-
-      const urgentesAtivas = scoped.filter(p => p.prioridade === 'urgente');
+      const kpiLabelMap = {
+        critical: 'Críticos hoje',
+        dispatches: 'Despachos pendentes',
+        credit: 'Crédito / Empenhos',
+        contracts: 'Prazos de contratos',
+      };
 
       const typeCounts = TYPE_LIST.map(t => {
         const count = scoped.filter(p => p.tipo === t).length;
@@ -5872,93 +6067,118 @@
 
         ${renderSuggestionsBarHTML()}
 
-        <section class="kpi-grid">
-          <div class="glass-card kpi-card clickable" onclick="setOverviewOriginFilter('all')">
-            <span class="kpi-label">Atenção imediata</span>
-            <span class="kpi-value" style="color:${criticalCount > 0 ? 'var(--red)' : 'var(--text-title)'};">${actionQueueAll.length}</span>
-            <span class="kpi-sub">${criticalCount} crítico${criticalCount === 1 ? '' : 's'} multi-origem</span>
-          </div>
-          <div class="glass-card kpi-card clickable" onclick="switchTab('kanban',{clearFilters:true,col:0})">
-            <span class="kpi-label">Na SCONT</span>
-            <span class="kpi-value">${inScont.length}</span>
-            <span class="kpi-sub">${semDono} sem responsável</span>
-          </div>
-          <div class="glass-card kpi-card clickable" onclick="switchTab('kanban',{clearFilters:true,col:1})">
-            <span class="kpi-label">Fora da SCONT</span>
-            <span class="kpi-value">${outside.length}</span>
-            <span class="kpi-sub">média ${avgOutsideInt}d · ${alertTotal} acima do prazo</span>
-          </div>
-          <div class="glass-card kpi-card clickable" onclick="toggleEmpenhos()">
-            <span class="kpi-label">Empenhos ativos</span>
-            <span class="kpi-value">${totalEmp}</span>
-            <span class="kpi-sub">${ui.showEmpenhos ? 'exibidos no painel' : 'separados da fila'}</span>
-          </div>
+        <section class="ov-kpi-grid" aria-label="Indicadores rápidos de atenção">
+          <button type="button" class="glass-card ov-kpi-card tone-red ${activeKpi === 'critical' ? 'is-active' : ''}" data-ov-kpi="critical" aria-pressed="${activeKpi === 'critical' ? 'true' : 'false'}" onclick="setOverviewKpiFilter('critical')">
+            <div class="ov-kpi-top">
+              <span class="ov-kpi-dot tone-red" aria-hidden="true"></span>
+              <span class="ov-kpi-val tabular">${criticalAll.length}</span>
+            </div>
+            <span class="ov-kpi-label">Críticos hoje</span>
+            <span class="ov-kpi-sub">${criticalAll.length > 0 ? 'exigem ação imediata' : 'sem urgências críticas'}</span>
+          </button>
+
+          <button type="button" class="glass-card ov-kpi-card tone-blue ${activeKpi === 'dispatches' ? 'is-active' : ''}" data-ov-kpi="dispatches" aria-pressed="${activeKpi === 'dispatches' ? 'true' : 'false'}" onclick="setOverviewKpiFilter('dispatches')">
+            <div class="ov-kpi-top">
+              <span class="ov-kpi-dot tone-blue" aria-hidden="true"></span>
+              <span class="ov-kpi-val tabular">${dispatchesAll.length}</span>
+            </div>
+            <span class="ov-kpi-label">Despachos pendentes</span>
+            <span class="ov-kpi-sub">SILOMS, SIGADAER e Zimbra</span>
+          </button>
+
+          <button type="button" class="glass-card ov-kpi-card tone-green ${activeKpi === 'credit' ? 'is-active' : ''}" data-ov-kpi="credit" aria-pressed="${activeKpi === 'credit' ? 'true' : 'false'}" onclick="setOverviewKpiFilter('credit')">
+            <div class="ov-kpi-top">
+              <span class="ov-kpi-dot tone-green" aria-hidden="true"></span>
+              <span class="ov-kpi-val tabular">${creditAll.length}</span>
+            </div>
+            <span class="ov-kpi-label">Crédito / Empenhos</span>
+            <span class="ov-kpi-sub">${positiveIls.length ? `${positiveIls.length} ILs · ${esc(saldoCompact)} livre` : `${totalEmp} empenhos ativos`}</span>
+          </button>
+
+          <button type="button" class="glass-card ov-kpi-card tone-amber ${activeKpi === 'contracts' ? 'is-active' : ''}" data-ov-kpi="contracts" aria-pressed="${activeKpi === 'contracts' ? 'true' : 'false'}" onclick="setOverviewKpiFilter('contracts')">
+            <div class="ov-kpi-top">
+              <span class="ov-kpi-dot tone-amber" aria-hidden="true"></span>
+              <span class="ov-kpi-val tabular">${contractsAll.length}</span>
+            </div>
+            <span class="ov-kpi-label">Prazos de contratos</span>
+            <span class="ov-kpi-sub">${contractsAll.length ? 'vigências e diligências' : 'nenhum prazo crítico'}</span>
+          </button>
         </section>
 
         <section class="glass-card section-block ov-immediate-card" id="overview-action-queue">
-          <div class="card-header">
+          <div class="ov-queue-head">
             <div>
               <h2 class="card-heading">Atenção imediata</h2>
-              <span class="row-meta">Fila priorizada por urgência: SILOMS, SIGADAER, Zimbra e Contratos</span>
+              <span class="row-meta">${activeKpi !== 'all'
+                ? `Filtro ativo: ${esc(kpiLabelMap[activeKpi] || activeKpi)}`
+                : 'Prioridades da Subseção de Contratos em um só lugar'}</span>
             </div>
-            <span class="row-meta tabular">${actionQueueFiltered.length} ${actionQueueFiltered.length === 1 ? 'item' : 'itens'}</span>
+            <div class="ov-queue-head-right">
+              ${activeKpi !== 'all' ? `
+                <button type="button" class="ov-clear-filter-btn" onclick="setOverviewKpiFilter('all')">Limpar filtro</button>` : ''}
+              <span class="row-meta tabular">${actionQueueFiltered.length} ${actionQueueFiltered.length === 1 ? 'item' : 'itens'}</span>
+            </div>
           </div>
 
-          <div class="ov-origin-pills" role="tablist" aria-label="Filtrar fila imediata por sistema">
-            ${originPills.map((op) => `
-              <button type="button" role="tab" aria-selected="${activeOrigin === op.key ? 'true' : 'false'}" class="ov-origin-pill ${activeOrigin === op.key ? 'active' : ''}" onclick="setOverviewOriginFilter('${op.key}')">
-                <span>${esc(op.label)}</span>
-                <span class="ov-origin-count tabular">${originCounts[op.key] || 0}</span>
-              </button>
-            `).join('')}
+          <div class="ov-seg-bar" role="tablist" aria-label="Filtrar fila imediata por sistema">
+            ${originPills.map((op) => {
+              const isAct = activeKpi === 'all' && activeOrigin === op.key;
+              return `
+                <button type="button" role="tab" aria-selected="${isAct ? 'true' : 'false'}" class="ov-seg-pill ${isAct ? 'active' : ''}" data-ov-origin="${op.key}" onclick="setOverviewOriginFilter('${op.key}')">
+                  <span>${esc(op.label)}</span>
+                  <span class="ov-seg-count tabular">${originCounts[op.key] || 0}</span>
+                </button>`;
+            }).join('')}
           </div>
 
-          ${visibleQueue.length ? `
-            <div class="ov-action-list">
-              ${visibleQueue.map((it) => `
-                <article class="ov-action-row is-${esc(it.urgency)}" onclick="openOverviewActionItem('${esc(it.openKind)}','${esc(it.openPayload)}')">
-                  <span class="ov-urg-dot is-${esc(it.urgency)}" aria-hidden="true"></span>
-                  <div class="ov-action-main">
-                    <div class="ov-action-top">
-                      <span class="ov-sys-badge is-${esc(it.originCls)}">${esc(it.originLabel)}</span>
-                      <span class="ov-action-title">${esc(it.title)}</span>
-                    </div>
-                    <div class="ov-action-reason">${esc(it.reason)}</div>
+          ${actionQueueFiltered.length ? `
+            <div class="ov-groups-wrap">
+              ${critList.length ? `
+                <div class="ov-group" data-ov-group="critical">
+                  <div class="ov-group-head is-critical">
+                    <span>Crítico agora</span>
+                    <span class="ov-group-count tabular">${critList.length}</span>
                   </div>
-                  <div class="ov-action-cta" onclick="event.stopPropagation()">
-                    <button type="button" class="ov-direct-btn" onclick="openOverviewActionItem('${esc(it.openKind)}','${esc(it.openPayload)}')">
-                      ${esc(it.actionLabel)} ›
-                    </button>
+                  <div class="ov-action-list">
+                    ${visibleCrit.map(renderOverviewActionRowHTML).join('')}
                   </div>
-                </article>
-              `).join('')}
+                  ${critList.length > CRIT_CAP ? `
+                    <div class="ov-more-bar">
+                      <button type="button" class="ov-more-btn" data-ov-more="critical" onclick="toggleOverviewSectionExpanded('critical')">
+                        ${ui.overviewCriticalExpanded ? 'Mostrar menos' : `Mostrar mais ${hiddenCrit} ${hiddenCrit === 1 ? 'item' : 'itens'}`}
+                      </button>
+                    </div>` : ''}
+                </div>` : ''}
+
+              ${nextList.length ? `
+                <div class="ov-group" data-ov-group="next">
+                  <div class="ov-group-head is-next">
+                    <span>Em seguida</span>
+                    <span class="ov-group-count tabular">${nextList.length}</span>
+                  </div>
+                  <div class="ov-action-list">
+                    ${visibleNext.map(renderOverviewActionRowHTML).join('')}
+                  </div>
+                  ${nextList.length > NEXT_CAP ? `
+                    <div class="ov-more-bar">
+                      <button type="button" class="ov-more-btn" data-ov-more="next" onclick="toggleOverviewSectionExpanded('next')">
+                        ${ui.overviewNextExpanded ? 'Mostrar menos' : `Mostrar mais ${hiddenNext} ${hiddenNext === 1 ? 'item' : 'itens'}`}
+                      </button>
+                    </div>` : ''}
+                </div>` : ''}
             </div>
-            ${actionQueueFiltered.length > 8 ? `
-              <div class="mov-expand-bar">
-                <button type="button" class="mov-expand-btn" onclick="toggleOverviewQueueExpanded()">
-                  ${ui.overviewQueueExpanded ? 'Mostrar menos' : `Ver todos os ${actionQueueFiltered.length} itens prioritários`}
-                </button>
-              </div>
-            ` : ''}
           ` : `
-            <div class="empty-state">
-              <span>Tudo em dia${activeOrigin !== 'all' ? ' nesta origem' : ''}. Nenhum item urgente aguardando ação imediata.</span>
-              ${activeOrigin !== 'all' ? `<button type="button" class="empty-cta-btn" onclick="setOverviewOriginFilter('all')">Ver todas as origens</button>` : ''}
+            <div class="ov-empty-state">
+              <div class="ov-empty-ico" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
+              </div>
+              <div class="ov-empty-title">Tudo sob controle</div>
+              <div class="ov-empty-sub">Nenhum item pendente${activeKpi !== 'all' ? ` em ${esc(kpiLabelMap[activeKpi])}` : (activeOrigin !== 'all' ? ' nesta origem' : '')} no momento.</div>
+              ${(activeOrigin !== 'all' || activeKpi !== 'all') ? `
+                <button type="button" class="empty-cta-btn" onclick="setOverviewOriginFilter('all')">Ver todos os itens</button>` : ''}
             </div>
           `}
         </section>
-
-        ${urgentesAtivas.length ? `
-          <div class="overload-banner" style="border-left:4px solid var(--red);">
-            <div>
-              <div class="overload-title">${urgentesAtivas.length === 1 ? '1 demanda marcada como urgente' : `${urgentesAtivas.length} demandas marcadas como urgentes`}</div>
-              <div class="overload-desc">${esc(urgentesAtivas.slice(0, 2).map(u => `${u.doc} (${u.nome.split(' — ')[0]})`).join(' · '))}${urgentesAtivas.length > 2 ? ` e +${urgentesAtivas.length - 2}` : ''}</div>
-            </div>
-            <div class="overload-actions">
-              <button type="button" class="overload-btn" onclick="switchTab('kanban',{clearFilters:true,col:0,priority:'urgente'})">Ver urgentes</button>
-            </div>
-          </div>
-        ` : ''}
 
         ${isGestor() && ui.scope === 'all' && overloaded.length ? overloaded.map(o => `
           <div class="overload-banner">
