@@ -6128,6 +6128,72 @@ body.sg-modal-lock .scroll-view {
   box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.12);
 }
 
+/* ---- F6: Descrição do Subelemento (SILOMS) e Cruzamento de NE no Reforço/Anulação ---- */
+.emp-sub-feedback {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: rgba(15, 23, 42, 0.03);
+  color: #374151;
+}
+.emp-sub-feedback.is-ok {
+  background: rgba(31, 138, 76, 0.08);
+  border-color: rgba(31, 138, 76, 0.24);
+  color: #166534;
+}
+.emp-sub-feedback.is-warn {
+  background: rgba(217, 119, 6, 0.09);
+  border-color: rgba(217, 119, 6, 0.28);
+  color: #92400e;
+}
+.emp-sub-feedback.is-loading {
+  background: rgba(0, 122, 255, 0.07);
+  border-color: rgba(0, 122, 255, 0.2);
+  color: #0055b3;
+}
+.emp-sub-fb-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.emp-sub-src {
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.78;
+}
+.emp-sub-fb-compat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+}
+.emp-ne-cross-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+.emp-manual-ne-details {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-meta, #6b7280);
+}
+.emp-manual-ne-details summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--sg-blue, #007aff);
+  user-select: none;
+}
+
 @media (max-width: 1023px) {
   .sh-kpi-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));

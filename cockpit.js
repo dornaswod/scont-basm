@@ -727,7 +727,7 @@
         const alvo = j.params?.contrato || j.params?.empenho || "";
         return j.mode === "execute"
           ? `Envio de ${tipoLbl} no SILOMS${alvo ? ` · ${alvo}` : ""}`
-          : `Modo teste de ${tipoLbl}${alvo ? ` · ${alvo}` : ""}`;
+          : `Conferência de ${tipoLbl}${alvo ? ` · ${alvo}` : ""}`;
       }
       if (j.action === "run" && j.mode === "dry_run") return `Verificação SILOMS${suf}`;
       if (j.action === "run" && j.mode === "execute") return `Envio no SILOMS${suf}`;
@@ -1344,7 +1344,7 @@
           onAction: () => { cs.view = "inbox"; if (host().switchTab) host().switchTab("cockpit"); rerender(); },
         });
         if (j.action === "upload" && typeof handleUploadDryRunUpdate === "function") handleUploadDryRunUpdate(j);
-        if (j.action === "request_empenho" && window.SCONT_NEW_EMPENHO && typeof window.SCONT_NEW_EMPENHO.onJobUpdate === "function") {
+        if ((j.action === "request_empenho" || j.action === "lookup_subelemento") && window.SCONT_NEW_EMPENHO && typeof window.SCONT_NEW_EMPENHO.onJobUpdate === "function") {
           window.SCONT_NEW_EMPENHO.onJobUpdate(j);
         }
       } else if (j.status === "completed" && j.action === "profiles") {
@@ -1416,7 +1416,7 @@
           create_subprocess: `Subprocesso criado no SILOMS · #${j.result_summary?.doc_id || ""}`,
           request_empenho: `Solicitação registrada no SILOMS · ${j.params?.contrato || j.params?.empenho || ""}`,
         };
-        if (j.action === "request_empenho" && window.SCONT_NEW_EMPENHO && typeof window.SCONT_NEW_EMPENHO.onJobUpdate === "function") {
+        if ((j.action === "request_empenho" || j.action === "lookup_subelemento") && window.SCONT_NEW_EMPENHO && typeof window.SCONT_NEW_EMPENHO.onJobUpdate === "function") {
           window.SCONT_NEW_EMPENHO.onJobUpdate(j);
         }
         if (typeof handleMutationCompleted === "function") handleMutationCompleted(j);
@@ -1432,7 +1432,7 @@
           onAction: () => openSheet({ type: "job", data: j }),
         });
       } else if (j.status === "failed") {
-        if (j.action === "request_empenho" && window.SCONT_NEW_EMPENHO && typeof window.SCONT_NEW_EMPENHO.onJobUpdate === "function") {
+        if ((j.action === "request_empenho" || j.action === "lookup_subelemento") && window.SCONT_NEW_EMPENHO && typeof window.SCONT_NEW_EMPENHO.onJobUpdate === "function") {
           window.SCONT_NEW_EMPENHO.onJobUpdate(j);
         }
         const d = diagnoseError(j.error_message, j);
@@ -2852,7 +2852,7 @@
       .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_agent_status" }, () => scheduleRefresh(450))
       .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_jobs" }, (payload) => {
         scheduleRefresh(350);
-        if (payload?.new?.action === "request_empenho" && window.SCONT_NEW_EMPENHO?.onJobUpdate) {
+        if ((payload?.new?.action === "request_empenho" || payload?.new?.action === "lookup_subelemento") && window.SCONT_NEW_EMPENHO?.onJobUpdate) {
           window.SCONT_NEW_EMPENHO.onJobUpdate(payload.new);
         }
         if (payload?.new?.plugin === "sigadaer" && window.SCONT_SIGADAER_HUB?.onJobUpdate) {
@@ -6915,6 +6915,13 @@
     observacao: "",
     empenhoOrigem: "",
     identificadorOrigem: "",
+    manualNeOpen: false,
+    // Cache e consulta ao vivo da descrição oficial do Subelemento (SILOMS)
+    subelementoCache: {},
+    subelementoLookupBusy: false,
+    subelementoLookupKey: "",
+    subelementoLookupJobId: "",
+    subelementoLookupErr: "",
     // Aviso de reaproveitamento inteligente
     prefillSource: null,
     // Andamento em tempo real (reasoning scroll e conferência)
@@ -6926,6 +6933,270 @@
     error: "",
     busy: false,
   };
+
+  const SUBELEMENTO_LOCAL_KEY = "scont_siloms_subelementos_cache_v1";
+
+  // Referência oficial MCASP/SIAFI/SILOMS para resposta instantânea antes da consulta ao vivo
+  const SUBELEMENTO_FALLBACK_DESC = {
+    "339039-01": "Assinaturas de Periódicos e Anuidades",
+    "339039-05": "Serviços Técnicos Profissionais",
+    "339039-12": "Locação de Máquinas e Equipamentos",
+    "339039-14": "Locação de Bens Móveis e Outras Naturezas e Intangíveis",
+    "339039-16": "Manutenção e Conservação de Bens Imóveis",
+    "339039-17": "Manutenção e Conservação de Máquinas e Equipamentos",
+    "339039-19": "Manutenção e Conservação de Veículos",
+    "339039-25": "Taxas de Administração",
+    "339039-43": "Serviços de Energia Elétrica",
+    "339039-44": "Serviços de Água e Esgoto",
+    "339039-47": "Serviços de Comunicação em Geral",
+    "339039-50": "Serviços Médico-Hospitalar, Odontológico e Laboratorial",
+    "339039-58": "Serviços de Telecomunicações",
+    "339039-69": "Seguros em Geral",
+    "339039-74": "Fretes e Transportes de Encomendas",
+    "339039-77": "Vigilância Ostensiva / Monitorada",
+    "339039-78": "Limpeza e Conservação",
+    "339039-79": "Serviço de Apoio Administrativo, Técnico e Operacional",
+    "339039-83": "Serviços de Cópias e Reprodução de Documentos",
+    "339039-99": "Outros Serviços de Terceiros - Pessoa Jurídica",
+    "339037-01": "Apoio Administrativo, Técnico e Operacional",
+    "339037-02": "Limpeza e Conservação",
+    "339037-03": "Vigilância Ostensiva",
+    "339037-04": "Manutenção e Conservação de Bens Imóveis",
+    "339037-05": "Serviços de Copa e Cozinha",
+    "339040-01": "Locação de Equipamentos de TIC",
+    "339040-06": "Locação de Softwares",
+    "339040-12": "Manutenção e Conservação de Equipamentos de TIC",
+    "339040-13": "Comunicação de Dados e Redes em Geral",
+    "339030-01": "Combustíveis e Lubrificantes Automotivos",
+    "339030-07": "Gêneros de Alimentação",
+    "339030-24": "Material para Manutenção de Bens Imóveis",
+    "339030-39": "Material para Manutenção de Veículos",
+  };
+
+  function empLoadLocalSubelementoCache() {
+    try {
+      const raw = localStorage.getItem(SUBELEMENTO_LOCAL_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          Object.assign(empModalState.subelementoCache, parsed);
+        }
+      }
+    } catch {}
+  }
+
+  function empSaveLocalSubelementoCache() {
+    try {
+      localStorage.setItem(SUBELEMENTO_LOCAL_KEY, JSON.stringify(empModalState.subelementoCache || {}));
+    } catch {}
+  }
+
+  function empNormContractCode(code) {
+    const raw = String(code || "").trim().toUpperCase().replace(/\s+/g, "");
+    const m = raw.match(/^0*(\d+)\/([A-Z0-9-]+)\/(\d{4})$/);
+    if (m) return `${String(Number(m[1])).padStart(3, "0")}/${m[2]}/${m[3]}`;
+    return raw;
+  }
+
+  function empExtractNdAndSub(rec) {
+    if (!rec) return { nd: "", sub: "" };
+    const raw = rec.raw || {};
+    const ndRaw = String(rec.nd || rec.natureza || raw["N.D."] || raw["ND"] || raw["Natureza"] || "").trim();
+    const subRaw = String(rec.subelemento || raw["Sb"] || raw["Subelemento"] || raw["Sub."] || raw["Sub"] || "").trim();
+
+    let nd = "";
+    let sub = "";
+
+    const mSplit = ndRaw.match(/(\d{6})\D+(\d{1,2})/);
+    if (mSplit) {
+      nd = mSplit[1];
+      sub = mSplit[2].padStart(2, "0");
+    } else {
+      const ndDig = ndRaw.replace(/\D+/g, "");
+      if (ndDig.length >= 6) nd = ndDig.slice(0, 6);
+      if (ndDig.length >= 8 && !sub) sub = ndDig.slice(6, 8);
+    }
+
+    const subDig = subRaw.replace(/\D+/g, "");
+    if (subDig.length >= 1 && subDig.length <= 2) {
+      sub = subDig.padStart(2, "0");
+    }
+    return { nd, sub };
+  }
+
+  function empExtractObs(rec) {
+    if (!rec) return "";
+    const raw = rec.raw || {};
+    const candidates = [
+      rec.observacao,
+      rec.obs,
+      raw["Obs"],
+      raw["Obs Solict Empenho"],
+      raw["Observação"],
+      raw["Observacao"],
+      raw["Justificativa"],
+      raw["Historico"],
+      raw["Histórico"],
+    ];
+    for (const v of candidates) {
+      const s = String(v || "").trim();
+      if (s && s !== "-" && s !== "—") return s;
+    }
+    return "";
+  }
+
+  function empExtractDesc(rec) {
+    if (!rec) return "";
+    const raw = rec.raw || {};
+    const candidates = [
+      rec.descricao,
+      raw["Descrição"],
+      raw["Descricao"],
+      raw["Descrição da Requisição"],
+      raw["Objeto"],
+      empExtractObs(rec),
+    ];
+    for (const v of candidates) {
+      const s = String(v || "").trim();
+      if (s && s !== "-" && s !== "—") return s;
+    }
+    return "";
+  }
+
+  function empGetSubelementoDesc(nd, sub) {
+    const ndClean = String(nd || "").replace(/\D+/g, "");
+    const subClean = String(sub || "").replace(/\D+/g, "").padStart(2, "0");
+    if (ndClean.length !== 6 || subClean.length !== 2) return null;
+    const key = `${ndClean}-${subClean}`;
+    if (empModalState.subelementoCache[key]) {
+      return { key, descricao: empModalState.subelementoCache[key], source: "siloms_cache" };
+    }
+    if (SUBELEMENTO_FALLBACK_DESC[key]) {
+      return { key, descricao: SUBELEMENTO_FALLBACK_DESC[key], source: "referencia" };
+    }
+    return null;
+  }
+
+  function empEvaluateSubelementoCompatibility(desc, contrato) {
+    if (!desc || !contrato) return { status: "neutral", label: "Conferir descrição do subelemento" };
+    const objNorm = normSearchText(`${contrato.objeto || ""} ${contrato.meta_gestao?.tipo_contrato || ""} ${empGetContratoEmpresa(contrato)}`);
+    const descNorm = normSearchText(desc);
+    const stop = new Set(["servicos", "servico", "outros", "terceiros", "pessoa", "juridica", "geral", "material", "para", "de", "da", "do", "das", "dos", "com", "em", "na", "no", "por"]);
+    const descTokens = descNorm.split(/[^a-z0-9]+/).filter((t) => t.length >= 4 && !stop.has(t));
+    if (!descTokens.length || descNorm.includes("outros servicos")) {
+      return { status: "ok", label: "Subelemento genérico compatível com serviços de terceiros" };
+    }
+    const matched = descTokens.some((tok) => objNorm.includes(tok) || objNorm.includes(tok.slice(0, 5)));
+    if (matched) {
+      return { status: "ok", label: "Compatível com o objeto do contrato" };
+    }
+    // Verifica equivalências frequentes (transporte/bagagem/frete, saúde/médico/hospitalar, energia/água, limpeza/vigilância)
+    const groups = [
+      ["transport", "bagag", "frete", "veicul", "mudanc", "automov"],
+      ["medic", "hospit", "saude", "clinic", "laborat", "odont", "exame", "credenci"],
+      ["limpez", "conserv", "asseio", "higien"],
+      ["vigilanc", "seguranc", "monitor", "portar"],
+      ["energ", "eletric", "agua", "esgot", "saneament"],
+      ["manutenc", "repar", "equipament", "imovel", "predial", "elevador", "ar condicionado"],
+      ["telecom", "internet", "link", "telefoni", "dados", "rede", "software", "tic"],
+      ["aliment", "refeic", "genero", "cozinha", "copa"],
+      ["combust", "lubrif", "abastec"],
+    ];
+    for (const grp of groups) {
+      const inDesc = grp.some((k) => descNorm.includes(k));
+      const inObj = grp.some((k) => objNorm.includes(k));
+      if (inDesc && inObj) {
+        return { status: "ok", label: "Compatível com o objeto do contrato" };
+      }
+    }
+    return { status: "warn", label: "Conferir compatibilidade com o objeto do contrato" };
+  }
+
+  let _subLookupDebounce = null;
+  function empScheduleSubelementoLookup(forceLive = false) {
+    if (_subLookupDebounce) clearTimeout(_subLookupDebounce);
+    const ndClean = String(empModalState.natureza || "").replace(/\D+/g, "");
+    const subClean = String(empModalState.subelemento || "").replace(/\D+/g, "").padStart(2, "0");
+    if (ndClean.length !== 6 || subClean.length !== 2) {
+      empModalState.subelementoLookupBusy = false;
+      empModalState.subelementoLookupErr = "";
+      empUpdateSubelementoBoxDom();
+      return;
+    }
+    const key = `${ndClean}-${subClean}`;
+    empUpdateSubelementoBoxDom();
+    if (!forceLive && empModalState.subelementoCache[key]) return;
+    if (!cs.authorized || !sb()) return;
+    if (empModalState.subelementoLookupBusy && empModalState.subelementoLookupKey === key) return;
+
+    _subLookupDebounce = setTimeout(async () => {
+      empModalState.subelementoLookupBusy = true;
+      empModalState.subelementoLookupKey = key;
+      empModalState.subelementoLookupErr = "";
+      empUpdateSubelementoBoxDom();
+      try {
+        const job = await enqueueJob("siloms", "lookup_subelemento", "read_only", {
+          natureza: ndClean,
+          subelemento: subClean,
+          force_live: forceLive,
+        }, { silentToast: true, background: true });
+        if (job && job.id) {
+          empModalState.subelementoLookupJobId = job.id;
+        } else {
+          empModalState.subelementoLookupBusy = false;
+          empUpdateSubelementoBoxDom();
+        }
+      } catch (_) {
+        empModalState.subelementoLookupBusy = false;
+        empUpdateSubelementoBoxDom();
+      }
+    }, forceLive ? 50 : 350);
+  }
+
+  function empRenderSubelementoFeedbackHtml() {
+    const ndClean = String(empModalState.natureza || "").replace(/\D+/g, "");
+    const subClean = String(empModalState.subelemento || "").replace(/\D+/g, "");
+    if (ndClean.length !== 6 || subClean.length < 1) return "";
+    const subPad = subClean.padStart(2, "0");
+    const info = empGetSubelementoDesc(ndClean, subPad);
+    const c = empGetSelectedContrato();
+
+    if (empModalState.subelementoLookupBusy && !info) {
+      return `<div class="emp-sub-feedback is-loading">Consultando descrição oficial do subelemento ${esc(ndClean)}-${esc(subPad)} no SILOMS…</div>`;
+    }
+    if (info) {
+      const compat = empEvaluateSubelementoCompatibility(info.descricao, c);
+      const srcTag = info.source === "siloms_cache" ? "SILOMS" : "Tabela SIAFI";
+      return `
+        <div class="emp-sub-feedback is-${esc(compat.status)}">
+          <div class="emp-sub-fb-top">
+            <strong>${esc(subPad)} - ${esc(info.descricao)}</strong>
+            <span class="emp-sub-src">${esc(srcTag)}${empModalState.subelementoLookupBusy ? " · validando ao vivo…" : ""}</span>
+          </div>
+          <div class="emp-sub-fb-compat">
+            <span>${esc(compat.label)}</span>
+            ${!empModalState.subelementoLookupBusy && info.source !== "siloms_cache" && cs.authorized ? `
+              <button type="button" class="sg-ghost-link" style="font-size:11px;padding:0;" data-emp-lookup-sub="1">Validar ao vivo no SILOMS</button>` : ""}
+          </div>
+        </div>`;
+    }
+    if (empModalState.subelementoLookupErr) {
+      return `<div class="emp-sub-feedback is-warn">${esc(empModalState.subelementoLookupErr)}</div>`;
+    }
+    return `
+      <div class="emp-sub-feedback is-neutral">
+        <span>Subelemento ${esc(ndClean)}-${esc(subPad)} sem descrição em cache.</span>
+        ${cs.authorized ? `<button type="button" class="sg-ghost-link" style="font-size:11px;padding:0;" data-emp-lookup-sub="1">Consultar no SILOMS</button>` : ""}
+      </div>`;
+  }
+
+  function empUpdateSubelementoBoxDom() {
+    const slot = document.getElementById("emp-sub-feedback-slot");
+    if (!slot) return;
+    slot.innerHTML = empRenderSubelementoFeedbackHtml();
+    const btn = slot.querySelector("[data-emp-lookup-sub]");
+    if (btn) btn.onclick = () => empScheduleSubelementoLookup(true);
+  }
 
   const EMPENHO_PROJECTS = [
     { codigo: "TU", sigla: "GEST CRT", nome: "Gestão de Contratos" },
@@ -6971,18 +7242,55 @@
 
   function empGetLinkedRecords(c) {
     if (!c) return [];
-    const num = String(c.numero_contrato || "").trim().toUpperCase();
+    const numNorm = empNormContractCode(c.numero_contrato);
+    const numRaw = String(c.numero_contrato || "").trim().toUpperCase();
     const pagDigits = empNormDigits(c.pag);
-    const matches = (empModalState.empenhos || []).filter((e) => {
-      if (num && String(e.contrato || "").trim().toUpperCase() === num) return true;
-      if (pagDigits.length >= 10 && empNormDigits(e.pag) === pagDigits) return true;
+    const sourceList = (empModalState.empenhos && empModalState.empenhos.length)
+      ? empModalState.empenhos
+      : (window.SCONT_SILOMS_HUB?.getEmpenhos?.() || []);
+    const embedded = Array.isArray(c.empenhos) ? c.empenhos : [];
+    const combined = embedded.length ? [...sourceList, ...embedded] : sourceList;
+
+    const matches = combined.filter((e) => {
+      if (!e) return false;
+      const eCtt = String(e.contrato || e.numero_contrato || e.raw?.Contrato || e.raw?.["Nº Contrato"] || "").trim().toUpperCase();
+      if (numRaw && eCtt && (eCtt === numRaw || empNormContractCode(eCtt) === numNorm)) return true;
+      const ePag = empNormDigits(e.pag || e.raw?.PAG || e.raw?.NUP || "");
+      if (pagDigits.length >= 10 && ePag && ePag === pagDigits) return true;
       return false;
     });
     return matches.sort((a, b) => {
-      const da = empParseDateSort(a.data_emissao || a.updated_at);
-      const db = empParseDateSort(b.data_emissao || b.updated_at);
+      const da = empParseDateSort(a.data_emissao || a.raw?.Data || a.raw?.["Dt Solicitação"] || a.updated_at);
+      const db = empParseDateSort(b.data_emissao || b.raw?.Data || b.raw?.["Dt Solicitação"] || b.updated_at);
       return db - da;
     });
+  }
+
+  function empFindCompatibleCredit(creditoCode, nd, ug) {
+    const list = (empModalState.creditos && empModalState.creditos.length)
+      ? empModalState.creditos
+      : (window.SCONT_SILOMS_HUB?.getLotacao?.() || []);
+    const codeUp = String(creditoCode || "").trim().toUpperCase();
+    if (codeUp) {
+      const exact = list.find((il) => String(il.indicador || "").trim().toUpperCase() === codeUp);
+      if (exact) return { credit: exact, matchType: "exact" };
+    }
+    const ndDig = String(nd || "").replace(/\D+/g, "");
+    const ugUp = String(ug || "").trim().toUpperCase();
+    if (ndDig.length >= 6) {
+      const compat = list
+        .filter((il) => {
+          const ilNd = String(il.natureza || "").replace(/\D+/g, "");
+          const saldo = Number(il.saldo || 0);
+          if (saldo <= 0) return false;
+          if (!ilNd.startsWith(ndDig.slice(0, 6))) return false;
+          if (ugUp && il.ug && String(il.ug).trim().toUpperCase() !== ugUp) return false;
+          return true;
+        })
+        .sort((a, b) => Number(b.saldo || 0) - Number(a.saldo || 0));
+      if (compat.length) return { credit: compat[0], matchType: "compatible" };
+    }
+    return { credit: null, matchType: "none" };
   }
 
   function empGetLinkedNEs(c) {
@@ -6990,54 +7298,90 @@
     const seen = new Set();
     const out = [];
     linked.forEach((e) => {
-      const ne = String(e.ne || e.raw?.Empenho || "").trim();
-      const ident = String(e.identificador || e.raw?.Original || e.raw?.Identificador || "").trim();
+      const ne = String(e.ne || e.nota_empenho || e.raw?.Empenho || e.raw?.["Nota de Empenho"] || "").trim();
+      const ident = String(e.identificador || e.raw?.Original || e.raw?.Identificador || e.raw?.["Id."] || "").trim();
       if (!ne && !ident) return;
-      if (e.tipo_registro !== "empenho" && !/^20\d{2}NE/i.test(ne)) return;
-      const key = `${ne}|${ident}`;
+      const isNeRow = e.tipo_registro === "empenho" || /^20\d{2}NE/i.test(ne) || /^\d{2}E\d+/i.test(ident);
+      if (!isNeRow) return;
+      const key = `${ne.toUpperCase()}|${ident.toUpperCase()}`;
       if (seen.has(key)) return;
       seen.add(key);
+
+      const { nd, sub } = empExtractNdAndSub(e);
+      const rawCred = String(e.indicador_lotacao || e.raw?.["Indicador Lotação"] || e.raw?.["I/Lotação"] || e.raw?.Lotacao || "").trim().toUpperCase();
+      const ug = String(e.raw?.["UG Exec"] || c?.ug_exec || "BASM").trim().toUpperCase();
+      const { credit: matchedCred, matchType } = empFindCompatibleCredit(rawCred, nd, ug);
+      const credCode = rawCred || String(matchedCred?.indicador || "").trim().toUpperCase();
+      const saldoReforco = Number(matchedCred?.saldo || 0);
+
       out.push({
         ne,
         identificador: ident,
-        credito: String(e.indicador_lotacao || e.raw?.["Indicador Lotação"] || e.raw?.["I/Lotação"] || "").trim(),
-        nd: String(e.nd || e.raw?.["N.D."] || "").trim(),
-        subelemento: String(e.subelemento || e.raw?.Sb || "").trim(),
-        valorAtual: e.valor_atual ?? e.valor_original ?? 0,
-        saldoLiquidar: e.valor_a_liquidar ?? 0,
+        credito: credCode,
+        creditoObj: matchedCred,
+        creditoMatchType: matchType,
+        saldoReforco,
+        elegivelReforco: saldoReforco > 0,
+        nd,
+        subelemento: sub,
+        valorAtual: Number(e.valor_atual ?? e.valor_original ?? 0),
+        saldoLiquidar: Number(e.valor_a_liquidar ?? 0),
         data: String(e.data_emissao || e.raw?.Data || "").trim(),
         situacao: String(e.situacao || e.status || "").trim(),
-        obs: String(e.raw?.Obs || "").trim(),
+        obs: empExtractObs(e),
       });
+    });
+
+    // Ordena: empenhos elegíveis para reforço (crédito disponível com saldo > 0) primeiro, depois maior saldo a liquidar
+    out.sort((a, b) => {
+      if (a.elegivelReforco !== b.elegivelReforco) return a.elegivelReforco ? -1 : 1;
+      if (b.saldoReforco !== a.saldoReforco) return b.saldoReforco - a.saldoReforco;
+      return b.saldoLiquidar - a.saldoLiquidar;
     });
     return out;
   }
 
   async function empEnsureData(force = false) {
     if (empModalState.loadingData) return;
+    empLoadLocalSubelementoCache();
     const hubCtts = window.SCONT_SILOMS_HUB?.getContratos?.() || [];
     const hubEmps = window.SCONT_SILOMS_HUB?.getEmpenhos?.() || [];
     const hubLots = window.SCONT_SILOMS_HUB?.getLotacao?.() || [];
-    if (!force && hubCtts.length > 0 && hubEmps.length > 0) {
+    if (!force && hubCtts.length > 0 && (hubEmps.length > 0 || hubLots.length > 0)) {
       empModalState.contratos = hubCtts;
       empModalState.empenhos = hubEmps;
       empModalState.creditos = hubLots;
       empModalState.dataLoaded = true;
+      // Carrega cache compartilhado de subelementos em segundo plano
+      if (sb()) {
+        sb().from("settings").select("value").eq("key", "siloms_subelementos_cache").limit(1).then((r) => {
+          if (!r.error && r.data?.[0]?.value && typeof r.data[0].value === "object") {
+            Object.assign(empModalState.subelementoCache, r.data[0].value);
+            empSaveLocalSubelementoCache();
+            empUpdateSubelementoBoxDom();
+          }
+        }).catch(() => {});
+      }
       return;
     }
     if (!sb()) return;
     empModalState.loadingData = true;
     try {
-      const [cRes, eRes, lRes] = await Promise.all([
+      const [cRes, eRes, lRes, sRes] = await Promise.all([
         sb().from("siloms_contratos").select("*").order("numero_contrato", { ascending: true }).limit(500),
         sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).limit(1000),
         sb().from("siloms_lotacao").select("*").order("saldo", { ascending: false }).limit(500),
+        sb().from("settings").select("value").eq("key", "siloms_subelementos_cache").limit(1),
       ]);
       if (!cRes.error && Array.isArray(cRes.data)) {
         empModalState.contratos = cRes.data.filter((c) => String(c?.raw?.origem || "").toLowerCase() !== "planilha_scont");
       }
       if (!eRes.error && Array.isArray(eRes.data)) empModalState.empenhos = eRes.data;
       if (!lRes.error && Array.isArray(lRes.data)) empModalState.creditos = lRes.data;
+      if (!sRes.error && sRes.data?.[0]?.value && typeof sRes.data[0].value === "object") {
+        Object.assign(empModalState.subelementoCache, sRes.data[0].value);
+        empSaveLocalSubelementoCache();
+      }
       empModalState.dataLoaded = true;
     } catch (err) {
       console.warn("SCONT_NEW_EMPENHO load:", err);
@@ -7050,6 +7394,8 @@
     empModalState.valor = "";
     empModalState.quantidadeAjuste = "";
     empModalState.prefillSource = null;
+    empModalState.manualNeOpen = false;
+    empModalState.subelementoLookupErr = "";
     if (!c) return;
 
     const linked = empGetLinkedRecords(c);
@@ -7058,24 +7404,58 @@
     const lastEmp = linked.find((e) => e.tipo_registro === "empenho");
     const primary = empModalState.tipo === "empenho"
       ? (lastSol || lastAr || lastEmp)
-      : (lastAr || lastSol || lastEmp);
+      : (lastAr || lastEmp || lastSol);
 
     const tipoCtt = normSearchText(`${c.meta_gestao?.tipo_contrato || ""} ${c.objeto || ""} ${empGetContratoEmpresa(c)}`);
     empModalState.projeto = /(gsau|saude|medic|hospital|clinic|laborator|credenciamento)/.test(tipoCtt) ? "SA" : "TU";
     empModalState.ugRequisitante = String(primary?.raw?.["UG Exec"] || c.ug_exec || "BASM").trim().toUpperCase() || "BASM";
 
+    // Busca em cascata por todos os registros do contrato para nunca deixar Subelemento ou Observação vazios
+    let bestNd = "";
+    let bestSub = "";
+    let bestCred = "";
+    let bestDesc = "";
+    let bestObs = "";
+
+    const scanOrder = [primary, lastSol, lastAr, lastEmp, ...linked].filter(Boolean);
+    for (const rec of scanOrder) {
+      const { nd, sub } = empExtractNdAndSub(rec);
+      if (!bestNd && nd) bestNd = nd;
+      if (!bestSub && sub) bestSub = sub;
+      if (!bestCred) {
+        const cr = String(rec.indicador_lotacao || rec.raw?.["I/Lotação"] || rec.raw?.["Indicador Lotação"] || "").trim().toUpperCase();
+        if (cr) bestCred = cr;
+      }
+      if (!bestDesc) {
+        const dsc = empExtractDesc(rec);
+        if (dsc) bestDesc = dsc;
+      }
+      if (!bestObs) {
+        const ob = empExtractObs(rec);
+        if (ob) bestObs = ob;
+      }
+    }
+
+    empModalState.natureza = bestNd || "339039";
+    empModalState.subelemento = bestSub || "";
+
+    // Cruza Crédito Disponível compatível com saldo > 0
+    const { credit: compatCred } = empFindCompatibleCredit(bestCred, empModalState.natureza, empModalState.ugRequisitante);
+    empModalState.creditoDisponivel = bestCred || String(compatCred?.indicador || "").trim().toUpperCase();
+
+    const objetoCtt = String(c.objeto || "").trim();
+    empModalState.descricao = bestDesc || objetoCtt;
+
+    const refBaseObs = `Ref. Contrato nº ${c.numero_contrato}${c.pag ? ` (PAG ${c.pag})` : ""} - ${empGetContratoEmpresa(c)}.`;
+    if (empModalState.tipo === "reforco") {
+      empModalState.observacao = bestObs || `Solicitação de reforço de empenho referente ao Contrato nº ${c.numero_contrato}${c.pag ? ` (PAG ${c.pag})` : ""}.`;
+    } else if (empModalState.tipo === "anulacao") {
+      empModalState.observacao = bestObs || `Solicitação de anulação de saldo de empenho referente ao Contrato nº ${c.numero_contrato}${c.pag ? ` (PAG ${c.pag})` : ""}.`;
+    } else {
+      empModalState.observacao = bestObs || refBaseObs;
+    }
+
     if (primary) {
-      const nd = String(primary.nd || primary.raw?.["N.D."] || lastSol?.nd || lastAr?.nd || "").replace(/\D+/g, "");
-      const sub = String(primary.subelemento || primary.raw?.Sb || lastSol?.subelemento || lastAr?.subelemento || "").replace(/\D+/g, "");
-      const cred = String(primary.indicador_lotacao || primary.raw?.["I/Lotação"] || primary.raw?.["Indicador Lotação"] || lastEmp?.indicador_lotacao || "").trim().toUpperCase();
-      const obs = String(primary.raw?.Obs || lastSol?.raw?.Obs || lastAr?.raw?.Obs || "").trim();
-
-      empModalState.natureza = nd || empModalState.natureza || "339039";
-      empModalState.subelemento = sub || empModalState.subelemento || "";
-      empModalState.creditoDisponivel = cred || "";
-      empModalState.descricao = obs || String(c.objeto || "").trim();
-      empModalState.observacao = obs || "";
-
       const refNum = String(primary.identificador || primary.ne || primary.raw?.Solicitação || "").trim();
       const refData = String(primary.data_emissao || primary.raw?.["Dt Solicitação"] || primary.raw?.Data || "").trim();
       const refTipo = primary.tipo_registro === "solicitacao"
@@ -7086,21 +7466,25 @@
         numero: refNum || "registro anterior",
         data: refData || "",
       };
-    } else {
-      empModalState.natureza = "339039";
-      empModalState.subelemento = "";
-      empModalState.creditoDisponivel = "";
-      empModalState.descricao = String(c.objeto || "").trim();
-      empModalState.observacao = "";
     }
 
     const nes = empGetLinkedNEs(c);
     if (nes.length > 0) {
-      empModalState.empenhoOrigem = nes[0].ne;
-      empModalState.identificadorOrigem = nes[0].identificador;
+      const bestNe = empModalState.tipo === "reforco"
+        ? (nes.find((x) => x.elegivelReforco) || nes[0])
+        : (nes.find((x) => x.saldoLiquidar > 0) || nes[0]);
+      empModalState.empenhoOrigem = bestNe.ne;
+      empModalState.identificadorOrigem = bestNe.identificador;
+      if (bestNe.credito && !empModalState.creditoDisponivel) {
+        empModalState.creditoDisponivel = bestNe.credito;
+      }
     } else {
       empModalState.empenhoOrigem = "";
       empModalState.identificadorOrigem = "";
+    }
+
+    if (empModalState.natureza && empModalState.subelemento) {
+      empScheduleSubelementoLookup(false);
     }
   }
 
@@ -7122,8 +7506,8 @@
       ? "Abrindo tela de Nova solicitação para Contratos"
       : "Abrindo tela de Anulação e Reforço no SILOMS";
     const acaoFinal = isExecute
-      ? "Enviando solicitação definitiva no SILOMS"
-      : "Salvando tela de conferência no modo teste";
+      ? "Registrando solicitação definitiva no SILOMS"
+      : "Validando tela preenchida para confirmação final";
     return [
       "Validando sessão e perfil no SILOMS",
       tela,
@@ -7143,8 +7527,8 @@
     if (window.ScontMotion && typeof window.ScontMotion.reasoningMount === "function") {
       empModalState.reasoningCtrl = window.ScontMotion.reasoningMount(slot, {
         title: empModalState.activeJobMode === "execute"
-          ? `Executando ${empTipoLabel(empModalState.tipo)} no SILOMS`
-          : `Modo Teste · ${empTipoLabel(empModalState.tipo)} no SILOMS`,
+          ? `Registrando ${empTipoLabel(empModalState.tipo)} no SILOMS`
+          : `Preparando ${empTipoLabel(empModalState.tipo)} no SILOMS`,
         rows: 3,
         steps,
         active: activeIdx,
@@ -7222,6 +7606,7 @@
           <label class="emp-field-lbl" for="emp-inp-sub"><span>Subelemento <span class="emp-req-dot">*</span></span></label>
           <input id="emp-inp-sub" type="text" inputmode="numeric" class="emp-input" maxlength="2" value="${esc(empModalState.subelemento)}" placeholder="50" />
         </div>
+        <div class="emp-col-full" id="emp-sub-feedback-slot">${empRenderSubelementoFeedbackHtml()}</div>
 
         <div class="emp-col-full">
           <div class="emp-field-lbl">
@@ -7265,41 +7650,60 @@
         <div class="emp-col-full">
           <div class="emp-field-lbl">
             <span>Nota de Empenho de Origem <span class="emp-req-dot">*</span></span>
-            <span class="emp-field-hint">${nes.length ? `${nes.length} vinculada${nes.length === 1 ? "" : "s"} ao contrato` : "Informe manualmente se não estiver listada"}</span>
+            <span class="emp-field-hint">${nes.length
+              ? `${nes.length} empenho${nes.length === 1 ? "" : "s"} do contrato (${nes.filter((x) => x.elegivelReforco).length} com crédito disponível)`
+              : "Nenhum empenho vinculado encontrado na aba Contratos"}</span>
           </div>
           ${nes.length ? `
             <button type="button" id="emp-ne-trigger" class="emp-combo-trigger" aria-expanded="${empModalState.neOpen ? "true" : "false"}">
               <span class="emp-combo-main">
-                <span class="emp-combo-title">${selectedNe ? `${esc(selectedNe.ne || selectedNe.identificador)}${selectedNe.identificador && selectedNe.ne ? ` · ${esc(selectedNe.identificador)}` : ""}` : "Selecionar Nota de Empenho"}</span>
+                <span class="emp-combo-title">${selectedNe
+                  ? `${esc(selectedNe.ne || selectedNe.identificador)}${selectedNe.identificador && selectedNe.ne ? ` · ${esc(selectedNe.identificador)}` : ""}`
+                  : "Selecionar Nota de Empenho"}</span>
                 <span class="emp-combo-sub">${selectedNe
-                  ? `${selectedNe.credito ? `Crédito Disponível ${esc(selectedNe.credito)} · ` : ""}Atual ${esc(empFmtBRL(selectedNe.valorAtual))} · A liquidar ${esc(empFmtBRL(selectedNe.saldoLiquidar))}`
-                  : "Escolha o empenho que receberá o ajuste"}</span>
+                  ? `${selectedNe.credito ? `Crédito Disponível ${esc(selectedNe.credito)} · ` : ""}${empModalState.tipo === "reforco" ? `Saldo p/ reforço: ${esc(empFmtBRL(selectedNe.saldoReforco))}` : `A liquidar: ${esc(empFmtBRL(selectedNe.saldoLiquidar))}`} · Atual ${esc(empFmtBRL(selectedNe.valorAtual))}`
+                  : "Escolha o empenho do contrato que receberá o ajuste"}</span>
               </span>
               <svg class="mo-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
+            ${selectedNe ? `
+              <div class="emp-ne-cross-strip">
+                <span class="emp-ctt-chip"><strong>NE:</strong> ${esc(selectedNe.ne || "—")}</span>
+                ${selectedNe.identificador ? `<span class="emp-ctt-chip"><strong>ID:</strong> ${esc(selectedNe.identificador)}</span>` : ""}
+                ${selectedNe.credito ? `<span class="emp-ctt-chip"><strong>Crédito Disponível:</strong> ${esc(selectedNe.credito)}</span>` : ""}
+                <span class="emp-ctt-chip ${selectedNe.saldoReforco > 0 ? "saldo-ok" : ""}">
+                  <strong>${empModalState.tipo === "reforco" ? "Saldo p/ reforço:" : "A liquidar:"}</strong> ${esc(empFmtBRL(empModalState.tipo === "reforco" ? selectedNe.saldoReforco : selectedNe.saldoLiquidar))}
+                </span>
+              </div>` : ""}
             ${empModalState.neOpen ? `
               <div class="emp-combo-panel" id="emp-ne-panel">
                 <div class="emp-combo-list">
                   ${nes.map((item) => {
                     const active = item.ne === empModalState.empenhoOrigem && item.identificador === empModalState.identificadorOrigem;
                     return `
-                      <button type="button" class="mo-dd-opt ${active ? "active" : ""}" data-emp-ne="${esc(item.ne)}" data-emp-ident="${esc(item.identificador)}">
+                      <button type="button" class="mo-dd-opt ${active ? "active" : ""}" data-emp-ne="${esc(item.ne)}" data-emp-ident="${esc(item.identificador)}" data-emp-ne-cred="${esc(item.credito || "")}">
                         <span class="mo-dd-opt-body">
-                          <span>${esc(item.ne || item.identificador)}</span>
-                          <span class="mo-dd-opt-sub">${[item.identificador ? `ID ${item.identificador}` : "", item.credito ? `Crédito Disponível ${item.credito}` : "", item.data].filter(Boolean).join(" · ")}</span>
+                          <span>${esc(item.ne || item.identificador)}${item.identificador && item.ne ? ` · ${esc(item.identificador)}` : ""}</span>
+                          <span class="mo-dd-opt-sub">${[
+                            item.credito ? `Crédito ${item.credito}` : "Sem crédito vinculado",
+                            empModalState.tipo === "reforco" ? `Saldo livre: ${empFmtBRL(item.saldoReforco)}` : `A liquidar: ${empFmtBRL(item.saldoLiquidar)}`,
+                            item.data,
+                          ].filter(Boolean).join(" · ")}</span>
                         </span>
-                        <span class="emp-saldo-badge ${Number(item.saldoLiquidar) > 0 ? "" : "zero"}">${esc(empFmtBRL(item.valorAtual))}</span>
+                        <span class="emp-saldo-badge ${(empModalState.tipo === "reforco" ? item.saldoReforco : item.saldoLiquidar) > 0 ? "" : "zero"}">${esc(empFmtBRL(empModalState.tipo === "reforco" ? item.saldoReforco : item.valorAtual))}</span>
                       </button>`;
                   }).join("")}
                 </div>
               </div>
             ` : ""}
-          ` : `
-            <div class="emp-fields-grid" style="margin-top:2px;">
-              <input id="emp-inp-ne-manual" type="text" class="emp-input" placeholder="Ex.: 2026NE001532" value="${esc(empModalState.empenhoOrigem)}" />
+          ` : ""}
+          <details class="emp-manual-ne-details" ${!nes.length || empModalState.manualNeOpen ? "open" : ""}>
+            <summary>Informar manualmente</summary>
+            <div class="emp-fields-grid" style="margin-top:8px;">
+              <input id="emp-inp-ne-manual" type="text" class="emp-input" placeholder="Nota de Empenho (ex.: 2026NE001532)" value="${esc(empModalState.empenhoOrigem)}" />
               <input id="emp-inp-ident-manual" type="text" class="emp-input" placeholder="Identificador (ex.: 26E1465)" value="${esc(empModalState.identificadorOrigem)}" />
             </div>
-          `}
+          </details>
         </div>
 
         ${valorSectionHtml}
@@ -7417,8 +7821,8 @@
         ` : ""}
         ${isAwaiting ? `
           <div class="emp-actions-bar" style="justify-content:space-between;">
-            <span class="emp-field-hint">Modo teste concluído sem enviar. Revise a imagem acima antes de confirmar.</span>
-            <button type="button" id="emp-confirm-real-btn" class="sheet-btn primary">Confirmar envio real no SILOMS</button>
+            <span class="emp-field-hint">Campos conferidos no SILOMS. Revise antes de confirmar o envio definitivo.</span>
+            <button type="button" id="emp-confirm-real-btn" class="sheet-btn primary">Confirmar envio no SILOMS</button>
           </div>
         ` : ""}
       </div>
@@ -7436,7 +7840,7 @@
       <div class="sheet-top">
         <div>
           <h2 class="sheet-title">Nova Solicitação · ${esc(tipoNome)}</h2>
-          <div class="emp-modal-sub">Preenchimento assistido com conferência obrigatória em modo teste antes do envio ao SILOMS.</div>
+          <div class="emp-modal-sub">Solicitação integrada ao SILOMS com etapa de conferência antes do envio definitivo.</div>
         </div>
         <button type="button" class="close-circle" onclick="window.SCONT_NEW_EMPENHO.close()" aria-label="Fechar">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -7488,14 +7892,10 @@
         ${empRenderConferenceHtml()}
         ${empModalState.error ? `<div class="emp-err-box">${esc(empModalState.error)}</div>` : ""}
 
-        <div class="emp-safety-pill">
-          <span>Trava de segurança ativa: o preenchimento será conferido em modo teste antes de qualquer envio real no SILOMS.</span>
-        </div>
-
         <div class="emp-actions-bar">
           <button type="button" class="sheet-btn" onclick="window.SCONT_NEW_EMPENHO.close()">Cancelar</button>
           <button type="button" id="emp-run-dry-btn" class="sheet-btn primary" ${empModalState.busy ? "disabled" : ""}>
-            ${empModalState.busy ? "Executando conferência..." : `Testar preenchimento (${esc(tipoNome)})`}
+            ${empModalState.busy ? "Preparando solicitação..." : `Solicitar ${esc(tipoNome)}`}
           </button>
         </div>
       </div>
@@ -7519,8 +7919,20 @@
     bindVal("#emp-inp-qtd", "quantidadeAjuste");
     bindVal("#emp-inp-ug", "ugRequisitante");
     bindVal("#emp-inp-proj", "projeto");
-    bindVal("#emp-inp-nd", "natureza");
-    bindVal("#emp-inp-sub", "subelemento");
+    const ndEl = scope.querySelector("#emp-inp-nd");
+    if (ndEl) {
+      const onNd = (e) => { empModalState.natureza = e.target.value; empScheduleSubelementoLookup(false); };
+      ndEl.oninput = onNd;
+      ndEl.onchange = onNd;
+    }
+    const subEl = scope.querySelector("#emp-inp-sub");
+    if (subEl) {
+      const onSub = (e) => { empModalState.subelemento = e.target.value; empScheduleSubelementoLookup(false); };
+      subEl.oninput = onSub;
+      subEl.onchange = onSub;
+    }
+    const lookupSubBtn = scope.querySelector("[data-emp-lookup-sub]");
+    if (lookupSubBtn) lookupSubBtn.onclick = () => empScheduleSubelementoLookup(true);
     bindVal("#emp-inp-desc", "descricao");
     bindVal("#emp-inp-obs", "observacao");
     bindVal("#emp-inp-ne-manual", "empenhoOrigem");
@@ -7597,6 +8009,7 @@
       opt.onclick = () => {
         empModalState.empenhoOrigem = opt.dataset.empNe || "";
         empModalState.identificadorOrigem = opt.dataset.empIdent || "";
+        if (opt.dataset.empNeCred) empModalState.creditoDisponivel = opt.dataset.empNeCred;
         empModalState.neOpen = false;
         empModalState.valor = "";
         empModalState.quantidadeAjuste = "";
@@ -7669,7 +8082,7 @@
         const titleEl = body.querySelector(".sheet-title");
         if (titleEl) titleEl.textContent = `Nova Solicitação · ${empTipoLabel(nextMode)}`;
         const runBtn = body.querySelector("#emp-run-dry-btn");
-        if (runBtn && !empModalState.busy) runBtn.textContent = `Testar preenchimento (${empTipoLabel(nextMode)})`;
+        if (runBtn && !empModalState.busy) runBtn.textContent = `Solicitar ${empTipoLabel(nextMode)}`;
 
         const wrap = document.getElementById("emp-fields-wrap");
         const mutate = () => {
@@ -7730,7 +8143,7 @@
     }
     const c = empGetSelectedContrato();
     if (!c) {
-      empModalState.error = "Selecione um contrato antes de iniciar o teste no SILOMS.";
+      empModalState.error = "Selecione um contrato antes de continuar.";
       renderEmpenhoModal();
       return;
     }
@@ -7813,14 +8226,14 @@
       });
       if (!job || !job.id) {
         empModalState.busy = false;
-        empModalState.error = "Não foi possível enviar a simulação para a estação.";
+        empModalState.error = "Não foi possível enviar a solicitação para a fila da Cabine.";
         renderEmpenhoModal();
         return;
       }
       empModalState.activeJobId = job.id;
     } catch (err) {
       empModalState.busy = false;
-      empModalState.error = String(err?.message || err || "Falha ao iniciar o modo teste.");
+      empModalState.error = String(err?.message || err || "Falha ao preparar a solicitação no SILOMS.");
       renderEmpenhoModal();
     }
   }
@@ -7899,7 +8312,28 @@
       }
     },
     onJobUpdate(job) {
-      if (!job || !empModalState.open) return;
+      if (!job) return;
+      if (job.action === "lookup_subelemento" && empModalState.subelementoLookupJobId && String(job.id) === String(empModalState.subelementoLookupJobId)) {
+        if (job.status === "completed") {
+          const sum = job.result_summary || job.preview_summary || {};
+          const nd = String(sum.natureza || job.params?.natureza || "").replace(/\D+/g, "");
+          const sub = String(sum.subelemento || job.params?.subelemento || "").replace(/\D+/g, "").padStart(2, "0");
+          const desc = String(sum.descricao || "").trim();
+          if (nd && sub && desc) {
+            empModalState.subelementoCache[`${nd}-${sub}`] = desc;
+            empSaveLocalSubelementoCache();
+          }
+          empModalState.subelementoLookupBusy = false;
+          empModalState.subelementoLookupErr = desc ? "" : "Descrição não retornada pelo SILOMS.";
+          empUpdateSubelementoBoxDom();
+        } else if (job.status === "failed") {
+          empModalState.subelementoLookupBusy = false;
+          empModalState.subelementoLookupErr = "Não foi possível consultar ao vivo no SILOMS agora.";
+          empUpdateSubelementoBoxDom();
+        }
+        return;
+      }
+      if (!empModalState.open) return;
       const matchesActive = empModalState.activeJobId && (
         String(job.id) === String(empModalState.activeJobId)
         || String(job.parent_job_id || "") === String(empModalState.activeJobId)
@@ -7918,7 +8352,7 @@
         if (empModalState.reasoningCtrl) {
           empModalState.reasoningCtrl.complete(
             job.status === "awaiting_approval"
-              ? "Modo teste concluído com conferência pronta"
+              ? "Conferência pronta antes do envio definitivo"
               : "Solicitação registrada no SILOMS"
           );
         }
@@ -7927,10 +8361,10 @@
           const tipoNome = empTipoLabel(job.params?.tipo || empModalState.tipo);
           window.ScontMotion.pushBanner({
             title: job.status === "awaiting_approval"
-              ? `Modo teste concluído · ${tipoNome}`
+              ? `Conferência pronta · ${tipoNome}`
               : `${tipoNome} registrado no SILOMS`,
             message: job.status === "awaiting_approval"
-              ? `Campos conferidos para ${job.params?.contrato || "o contrato selecionado"}. Revise antes de enviar.`
+              ? `Campos conferidos para ${job.params?.contrato || "o contrato selecionado"}. Revise e confirme o envio.`
               : `Solicitação de ${tipoNome.toLowerCase()} concluída para ${job.params?.contrato || "o contrato selecionado"}.`,
             tone: "success",
             key: `emp-done-${job.id}`,
@@ -7953,6 +8387,17 @@
           });
         }
       }
+    },
+    _helpers: {
+      empApplySmartPrefill,
+      empGetLinkedNEs,
+      empGetSubelementoDesc,
+      empEvaluateSubelementoCompatibility,
+      empRenderFieldsBlockHtml,
+      empGetState: () => empModalState,
+      empSetTestState(patch) {
+        Object.assign(empModalState, patch || {});
+      },
     },
   };
 })();
