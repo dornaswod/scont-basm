@@ -500,25 +500,36 @@
 
   function buildFiscalEmailDraft(al) {
     const doc = al.doc_id || al.doc || "subprocesso";
-    const obj = (al.objeto || al.titulo || al.nome || "").trim();
+    const objRaw = (al.objeto || al.titulo || al.nome || "").trim();
+    const obj = objRaw.length > 90 ? `${objRaw.slice(0, 87).replace(/\s+\S*$/, "")}...` : objRaw;
     const nes = Array.isArray(al.nes_processo) && al.nes_processo.length ? al.nes_processo.join(", ") : "";
-    const pend = (al.motivo_curto || al.pendencia || "").trim();
-    const assunto = `Subprocesso ${doc}${nes ? ` (${nes})` : ""} — acompanhamento no SILOMS`;
+    const pend = (al.motivo_curto || al.pendencia || "").trim().replace(/\.$/, "");
+    const fiscalHelper = window.SCONT_SILOMS_HUB?._fiscalEmailHelpers;
+    const greeting = al.fiscal && fiscalHelper?.formatFiscalTitleCase
+      ? `Prezado(a) ${fiscalHelper.formatFiscalTitleCase(al.fiscal)},`
+      : "Prezado(a) Fiscal,";
+    const assunto = `Subprocesso ${doc}${nes ? ` (${nes})` : ""} - Acompanhamento no SILOMS`.replace(/--+/g, "-").replace(/—/g, "-");
     const linhas = [
-      "Bom dia,",
+      greeting,
       "",
-      `Acabei de encaminhar o subprocesso ${doc}${obj ? ` (${obj})` : ""}${nes ? `, referente à NE ${nes},` : ""} para a sua caixa no SILOMS.`,
+      `Encaminhei o subprocesso ${doc}${obj ? ` (${obj})` : ""}${nes ? `, referente à NE ${nes},` : ""} para a sua caixa no SILOMS.`,
     ];
     if (pend) {
-      linhas.push(`Quando conseguir dar uma olhada, o ponto principal é: ${pend.replace(/\.$/, "")}.`);
+      linhas.push(`Para mantermos o processo em dia, peço a gentileza de verificar o seguinte ponto: ${pend.charAt(0).toLowerCase() + pend.slice(1)}.`);
     } else {
-      linhas.push("Quando conseguir dar uma olhada, peço a gentileza de conferir e seguir com as providências por aí para não travar o andamento.");
+      linhas.push("Peço a gentileza de conferir os documentos e dar sequência às providências no SILOMS nos próximos 3 dias úteis.");
     }
-    linhas.push("", "Se precisar de algum documento ou esclarecimento da nossa parte, é só chamar.", "", "Um abraço,", "Subseção de Contratos — BASM");
+    linhas.push(
+      "",
+      "Qualquer dúvida ou necessidade de apoio, fico à disposição.",
+      "",
+      "Atenciosamente,",
+      "Subseção de Contratos - BASM"
+    );
     return {
       para: getSavedFiscalEmail(doc),
       assunto,
-      corpo: linhas.join("\n"),
+      corpo: linhas.join("\n").replace(/--+/g, "-").replace(/—/g, "-"),
     };
   }
 

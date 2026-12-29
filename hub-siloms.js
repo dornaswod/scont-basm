@@ -623,8 +623,163 @@
     return found ? found.label : "Em andamento";
   }
 
+  // ---- Helpers de Linguagem Humana, Datas Naturais e E-mail ao Fiscal (F7) ----
+
+  function parseAnyDateToLocal(str) {
+    const s = String(str || "").trim();
+    if (!s) return null;
+    const br = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    if (br) return new Date(Number(br[3]), Number(br[2]) - 1, Number(br[1]));
+    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+    return parseBrDate(s);
+  }
+
+  function computeDaysFromDate(dateStr, referenceDate) {
+    const dt = parseAnyDateToLocal(dateStr);
+    if (!dt || !Number.isFinite(dt.getTime())) return null;
+    const ref = referenceDate ? new Date(referenceDate.getTime()) : new Date();
+    ref.setHours(0, 0, 0, 0);
+    dt.setHours(0, 0, 0, 0);
+    return Math.round((dt.getTime() - ref.getTime()) / 86400000);
+  }
+
+  function addBusinessDaysLocal(days, referenceDate) {
+    const cur = referenceDate ? new Date(referenceDate.getTime()) : new Date();
+    cur.setHours(12, 0, 0, 0);
+    let added = 0;
+    const n = Math.max(1, Number(days || 5));
+    while (added < n) {
+      cur.setDate(cur.getDate() + 1);
+      const dow = cur.getDay();
+      if (dow !== 0 && dow !== 6) added += 1;
+    }
+    const dd = String(cur.getDate()).padStart(2, "0");
+    const mm = String(cur.getMonth() + 1).padStart(2, "0");
+    const yyyy = cur.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  }
+
+  function verbalizeDateDiff(dias, dataBr, mode = "vigencia") {
+    const dtTxt = dataBr ? String(dataBr).trim() : "";
+    if (dias === null || dias === undefined || !Number.isFinite(Number(dias))) {
+      return dtTxt ? `em ${dtTxt}` : "sem data informada";
+    }
+    const d = Math.round(Number(dias));
+    if (mode === "vigencia") {
+      if (d === 0) return dtTxt ? `encerra hoje (${dtTxt})` : "encerra hoje";
+      if (d === -1) return dtTxt ? `se encerrou ontem (${dtTxt})` : "se encerrou ontem";
+      if (d < -1) {
+        const abs = Math.abs(d);
+        return dtTxt ? `se encerrou em ${dtTxt} (há ${abs} dias)` : `se encerrou há ${abs} dias`;
+      }
+      if (d === 1) return dtTxt ? `vence amanhã (${dtTxt})` : "vence amanhã";
+      return dtTxt ? `vence em ${dtTxt} (daqui a ${d} dias)` : `vence daqui a ${d} dias`;
+    }
+    if (d === 0) return dtTxt ? `ocorre hoje (${dtTxt})` : "ocorre hoje";
+    if (d === -1) return dtTxt ? `ocorreu ontem (${dtTxt})` : "ocorreu ontem";
+    if (d < -1) return dtTxt ? `ocorreu em ${dtTxt} (há ${Math.abs(d)} dias)` : `ocorreu há ${Math.abs(d)} dias`;
+    if (d === 1) return dtTxt ? `ocorre amanhã (${dtTxt})` : "ocorre amanhã";
+    return dtTxt ? `ocorre em ${dtTxt} (daqui a ${d} dias)` : `ocorre daqui a ${d} dias`;
+  }
+
+  function formatFiscalTitleCase(rawName) {
+    const cleaned = String(rawName || "")
+      .replace(/^\s*(?:subst\.?|substituto|titular)\s*[:\-]?\s*/i, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!cleaned) return "";
+    const ranksKeepUpper = new Set(["1T", "2T", "3S", "2S", "1S", "SO", "S1", "S2", "CB", "TB", "MB", "BR"]);
+    const ranksTitle = { CEL: "Cel", TC: "Ten Cel", MAJ: "Maj", MJ: "Maj", CAP: "Cap", CP: "Cap", TEN: "Ten", ASP: "Asp", SGT: "Sgt", CB: "Cb" };
+    const lowerWords = new Set(["de", "da", "do", "dos", "das", "e"]);
+    const quadrosUpper = new Set(["INT", "CCO", "ENG", "BEI", "TEE", "BFT", "QSS", "QOINT", "ADM", "SAD", "SEL", "SIN", "MED", "DENT", "FARM"]);
+
+    return cleaned.split(" ").map((tok, idx) => {
+      const up = tok.toUpperCase();
+      if (idx <= 1 && ranksKeepUpper.has(up)) return up === "CB" ? "Cb" : up;
+      if (idx <= 1 && ranksTitle[up]) return ranksTitle[up];
+      if (idx <= 2 && quadrosUpper.has(up)) return up;
+      if (idx > 0 && lowerWords.has(tok.toLowerCase())) return tok.toLowerCase();
+      return tok.charAt(0).toUpperCase() + tok.slice(1).toLowerCase();
+    }).join(" ");
+  }
+
+  function parseFiscalList(fiscalStr, contrato) {
+    const m = contrato?.meta_gestao || {};
+    const names = [];
+    const pushUnique = (raw) => {
+      const f = formatFiscalTitleCase(raw);
+      if (!f || /nao cadastrado|não cadastrado/i.test(f)) return;
+      if (!names.some((n) => norm(n) === norm(f))) names.push(f);
+    };
+
+    if (fiscalStr) {
+      String(fiscalStr).split(/\s*(?:\/|\be\b|,|;)\s*/i).forEach(pushUnique);
+    } else {
+      const tit = contrato ? getFiscalTitularDisplay(contrato) : "";
+      if (tit) pushUnique(tit);
+      if (m.fiscal_substituto) pushUnique(m.fiscal_substituto);
+    }
+    return names;
+  }
+
+  function buildFiscalGreeting(names) {
+    if (!names.length) return "Prezado(a) Fiscal,";
+    if (names.length === 1) return `Prezado(a) ${names[0]},`;
+    if (names.length === 2) return `Prezados ${names[0]} e ${names[1]},`;
+    return `Prezados ${names.slice(0, -1).join(", ")} e ${names[names.length - 1]},`;
+  }
+
+  function formatCompanyClean(raw) {
+    const s = String(raw || "").replace(/\s+/g, " ").trim();
+    if (!s) return "a empresa contratada";
+    const keepUpper = new Set(["BASM", "FAB", "COMAER", "S/A", "S.A.", "S.A", "ME", "EPP", "EIRELI", "CNPJ", "BR", "RS", "TI", "TIC"]);
+    const lowerWords = new Set(["de", "da", "do", "dos", "das", "e", "em", "com", "para", "por"]);
+    return s.split(" ").map((tok, idx) => {
+      const up = tok.toUpperCase();
+      if (keepUpper.has(up)) return up;
+      if (up === "LTDA" || up === "LTDA.") return "Ltda";
+      if (/^[A-Z]\.$/.test(up)) return up;
+      if (idx > 0 && lowerWords.has(tok.toLowerCase())) return tok.toLowerCase();
+      if (tok.includes("-")) {
+        return tok.split("-").map((p) => p ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : "").join("-");
+      }
+      return tok.charAt(0).toUpperCase() + tok.slice(1).toLowerCase();
+    }).join(" ");
+  }
+
+  function formatObjectNatural(rawObj) {
+    let s = String(rawObj || "").replace(/\s+/g, " ").trim().replace(/\.$/, "");
+    if (!s) return "";
+    const letters = s.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ]/g, "");
+    const upperLetters = s.replace(/[^A-ZÀ-ÖØ-Þ]/g, "");
+    if (letters.length >= 10 && upperLetters.length / letters.length > 0.65) {
+      s = s.toLowerCase();
+      s = s.replace(/\bbasm\b/gi, "BASM").replace(/\bfab\b/gi, "FAB").replace(/\bgsau\b/gi, "GSAU").replace(/\bsiloms\b/gi, "SILOMS");
+    } else {
+      s = s.charAt(0).toLowerCase() + s.slice(1);
+    }
+    s = s.replace(/^(?:contratação de empresa especializada (?:em|na|no|para)\s+(?:prestação de serviços de\s+)?)/i, "");
+    if (s.length > 95) s = `${s.slice(0, 92).replace(/\s+\S*$/, "")}...`;
+    return s;
+  }
+
+  function detectEmailScenario(al) {
+    if (al.cenario) return al.cenario;
+    const t = norm(`${al.tipo_alerta || ""} ${al.resumo || ""} ${al.providencia || ""}`);
+    if (t.includes("encerramento") || (al.dias != null && al.dias <= 0 && !t.includes("reajust") && !t.includes("inercia"))) {
+      return "vigencia_encerrada";
+    }
+    if (t.includes("prorrog") || t.includes("vigenc")) return "vigencia_proxima";
+    if (t.includes("reajust")) return "reajuste";
+    if (t.includes("saldo") || t.includes("empenho baixo") || t.includes("reforco")) return "saldo_baixo";
+    if (t.includes("inercia") || t.includes("parado") || t.includes("prazo vencido")) return "inercia_prazo";
+    if (t.includes("subprocesso") || t.includes("faturamento") || t.includes("siloms")) return "pendencia_siloms";
+    return "vigencia_proxima";
+  }
+
   // ---- Radar Automático de Diligências (Apps Script -> Hub) ----
-  function computeRadarDiligencias() {
+  function computeRadarDiligencias(referenceDate) {
     const diasProrr = Number(hs.config.diligencia_dias_prorrogacao || 90);
     const diasReaj = Number(hs.config.diligencia_dias_reajuste || 60);
     const alerts = [];
@@ -632,29 +787,28 @@
     hs.contratos.forEach((c) => {
       const m = c.meta_gestao || {};
       const fiscal = getFiscalTitularDisplay(c) || "Fiscal não cadastrado";
-      const sub = m.fiscal_substituto ? ` / Subst.: ${m.fiscal_substituto}` : "";
+      const sub = m.fiscal_substituto ? ` / ${m.fiscal_substituto}` : "";
       const emp = getEmpresaDisplay(c);
 
-      // 1) Alerta de Prorrogação / Encerramento (vigência <= diasProrr)
-      let diasVig = c.prazo_vigencia_dias;
-      if (diasVig == null && c.data_final) {
-        const dt = parseBrDate(c.data_final);
-        if (dt) {
-          const today = new Date();
-          today.setHours(0, 0, 0, 0);
-          diasVig = Math.round((dt.getTime() - today.getTime()) / 86400000);
-        }
+      // 1) Alerta de Prorrogação / Encerramento: SEMPRE recalcula dias reais pela data_final quando disponível
+      let diasVig = c.data_final ? computeDaysFromDate(c.data_final, referenceDate) : null;
+      if (diasVig == null && c.prazo_vigencia_dias != null) {
+        diasVig = Number(c.prazo_vigencia_dias);
       }
-      if (diasVig != null && diasVig <= diasProrr && diasVig >= -60) {
+
+      if (diasVig != null && diasVig <= diasProrr && diasVig >= -180) {
         const vencido = diasVig <= 0;
-        const tipo = vencido ? "ENCERRAMENTO / VENCIMENTO" : "ALERTA PRORROGAÇÃO CONTRATUAL";
+        const tipo = vencido ? "Encerramento contratual" : "Prorrogação contratual";
         const jaReg = hs.diligencias.find((d) =>
           d.numero_contrato === c.numero_contrato
-          && norm(d.tipo_alerta).includes(vencido ? "venc" : "prorrog")
+          && norm(d.tipo_alerta).includes(vencido ? "encerr" : "prorrog")
           && d.status !== "Resolvido"
         );
+        const prazoDiasUteis = vencido ? 5 : (diasVig <= 30 ? 3 : 5);
+        const prazoFuturo = addBusinessDaysLocal(prazoDiasUteis, referenceDate);
         alerts.push({
           key: `prorr:${c.numero_contrato}`,
+          cenario: vencido ? "vigencia_encerrada" : "vigencia_proxima",
           contrato: c,
           numero_contrato: c.numero_contrato,
           empresa: emp,
@@ -662,13 +816,13 @@
           tipo_alerta: tipo,
           urgencia: diasVig <= 30 ? "err" : "warn",
           dias: diasVig,
-          resumo: vencido
-            ? `Vigência encerrada há ${Math.abs(diasVig)}d (${c.data_final || "—"}). Solicitar termo de encerramento ou justificativa.`
-            : `Vence em ${plural(diasVig, "dia", "dias")} (${c.data_final || "—"}). Avaliar necessidade e instruir prorrogação.`,
-          prazo: c.data_final ? `Até ${c.data_final}` : "Até o término da vigência",
+          data_evento: c.data_final || "",
+          resumo: `A vigência ${verbalizeDateDiff(diasVig, c.data_final, "vigencia")}.`,
+          prazo_dias_uteis: prazoDiasUteis,
+          prazo: `Em até ${prazoDiasUteis} dias úteis (${prazoFuturo})`,
           providencia: vencido
-            ? "Solicitar encerramento contratual e conferência de pendências finais"
-            : "Avaliar interesse na prorrogação e instruir processo no SILOMS",
+            ? "Conferir pendências finais e encaminhar o termo de encerramento ou justificativa"
+            : "Informar interesse na prorrogação ou nova contratação e instruir o processo no SILOMS",
           diligenciaAtiva: jaReg || null,
         });
       }
@@ -683,18 +837,23 @@
             && norm(d.tipo_alerta).includes("reajust")
             && d.status !== "Resolvido"
           );
+          const prazoDiasUteis = aniv.dias <= 15 ? 3 : 5;
+          const prazoFuturo = addBusinessDaysLocal(prazoDiasUteis, referenceDate);
           alerts.push({
             key: `reaj:${c.numero_contrato}`,
+            cenario: "reajuste",
             contrato: c,
             numero_contrato: c.numero_contrato,
             empresa: emp,
             fiscal: `${fiscal}${sub}`,
-            tipo_alerta: "ALERTA REAJUSTE CONTRATUAL",
+            tipo_alerta: "Reajuste contratual",
             urgencia: aniv.dias <= 20 ? "err" : "info",
             dias: aniv.dias,
-            resumo: `Aniversário da data-base (${m.criterio_reajuste || "Proposta"}: ${dataBase}) ${aniv.dias <= 0 ? `há ${plural(Math.abs(aniv.dias), "dia", "dias")}` : `em ${plural(aniv.dias, "dia", "dias")}`} (${aniv.dataBr}).`,
-            prazo: `Até ${aniv.dataBr}`,
-            providencia: "Verificar direito/solicitação de reajuste contratual (preclusão lógica) junto à contratada e instruir apostilamento",
+            data_evento: aniv.dataBr || "",
+            resumo: `Aniversário da data-base (${m.criterio_reajuste || "Proposta"}: ${dataBase}) ${verbalizeDateDiff(aniv.dias, aniv.dataBr, "evento")}.`,
+            prazo_dias_uteis: prazoDiasUteis,
+            prazo: `Em até ${prazoDiasUteis} dias úteis (${prazoFuturo})`,
+            providencia: "Verificar eventual pedido de reajuste junto à contratada e instruir apostilamento no SILOMS",
             diligenciaAtiva: jaReg || null,
           });
         }
@@ -704,36 +863,92 @@
     return alerts.sort((a, b) => a.dias - b.dias);
   }
 
-  function buildDiligenciaEmail(al) {
+  function buildDiligenciaEmail(al, opts = {}) {
+    const refDate = opts.referenceDate || null;
     const c = al.contrato || {};
     const m = c.meta_gestao || {};
-    const assunto = `[BASM/SCONT] ${al.tipo_alerta} — Contrato ${al.numero_contrato}${m.abreviacao ? ` (${m.abreviacao})` : ""}`;
-    const corpo = [
-      `Prezado(a) Fiscal (${al.fiscal}),`,
-      ``,
-      `A Subseção de Contratos da BASM informa alerta referente ao Contrato nº ${al.numero_contrato} (${al.empresa}):`,
-      `• Objeto: ${c.objeto || "—"}`,
-      c.pag ? `• PAG: ${c.pag}` : null,
-      m.portaria ? `• Portaria de Fiscalização: ${m.portaria}${m.lei ? ` · Lei ${m.lei}` : ""}` : null,
-      `• Situação: ${al.resumo}`,
-      `• Providência solicitada: ${al.providencia}`,
-      `• Prazo de referência: ${al.prazo}`,
-      ``,
-      `Solicita-se retorno com as providências adotadas ou instrução do subprocesso correspondente no SILOMS para acompanhamento pela Subseção de Contratos.`,
-      ``,
-      `Atenciosamente,`,
-      `Subseção de Contratos — BASM`,
-    ].filter((x) => x !== null).join("\n");
+    const scenario = detectEmailScenario(al);
+
+    const empClean = formatCompanyClean(al.empresa || getEmpresaDisplay(c));
+    const empShort = m.abreviacao
+      ? formatCompanyClean(m.abreviacao)
+      : empClean.replace(/\s+(?:Ltda|S\/A|S\.A\.?|ME|EPP|EIRELI)$/i, "").trim();
+    const objNatural = formatObjectNatural(c.objeto || al.objeto || "");
+    const fiscalNames = parseFiscalList(al.fiscal, c);
+    const greeting = buildFiscalGreeting(fiscalNames);
+
+    const dataEvt = al.data_evento || c.data_final || "";
+    const diasCalc = dataEvt ? computeDaysFromDate(dataEvt, refDate) : (al.dias != null ? Number(al.dias) : null);
+
+    // Prazo de retorno SEMPRE no futuro (nunca data passada)
+    const diasUteisRetorno = Number(al.prazo_dias_uteis || ((diasCalc != null && diasCalc <= 15 && diasCalc > -999 && scenario !== "vigencia_encerrada") ? 3 : 5));
+    const dataRetornoFuturo = addBusinessDaysLocal(diasUteisRetorno, refDate);
+    const prazoTexto = `nos próximos ${diasUteisRetorno} dias úteis (até ${dataRetornoFuturo})`;
+
+    const contextoParen = [objNatural, c.pag ? `PAG ${c.pag}` : ""].filter(Boolean).join(", ");
+    const abertura = `Entro em contato a respeito do Contrato nº ${al.numero_contrato}, firmado com a ${empClean}${contextoParen ? ` (${contextoParen})` : ""}.`;
+
+    let temaAssunto = "Acompanhamento contratual";
+    let paragrafoCentral = "";
+
+    if (scenario === "vigencia_encerrada") {
+      temaAssunto = "Encerramento contratual";
+      const quando = verbalizeDateDiff(diasCalc, dataEvt, "vigencia");
+      paragrafoCentral = `Verificamos em nosso acompanhamento que a vigência contratual ${quando} e ainda não consta o encerramento definitivo no processo. Para regularizarmos a situação, peço a gentileza de conferirem eventuais pendências finais e encaminharem o termo de encerramento (ou justificativa, caso haja alguma pendência em andamento) diretamente pelo subprocesso no SILOMS, ou retornarem por este e-mail ${prazoTexto}.`;
+    } else if (scenario === "vigencia_proxima") {
+      temaAssunto = "Prorrogação ou nova contratação";
+      const quando = verbalizeDateDiff(diasCalc, dataEvt, "vigencia");
+      paragrafoCentral = `Verificamos que a vigência do contrato ${quando}. Para evitarmos descontinuidade dos serviços, peço a gentileza de avaliarem se há interesse na prorrogação (ou necessidade de nova contratação) e iniciarem a instrução correspondente no SILOMS, ou nos retornarem por este e-mail ${prazoTexto}.`;
+    } else if (scenario === "reajuste") {
+      temaAssunto = "Data-base de reajuste contratual";
+      const quando = verbalizeDateDiff(diasCalc, dataEvt, "evento");
+      paragrafoCentral = `O aniversário da data-base de reajuste do contrato ${quando}. Peço a gentileza de verificarem se houve solicitação formal da contratada e, sendo o caso, instruírem o pedido de apostilamento no SILOMS para acompanhamento, ou retornarem por este e-mail ${prazoTexto}.`;
+    } else if (scenario === "saldo_baixo") {
+      temaAssunto = "Saldo de empenho";
+      const detalheSaldo = al.saldo_info ? ` (${al.saldo_info})` : "";
+      paragrafoCentral = `Identificamos em nosso acompanhamento que o saldo disponível em empenho para este contrato está reduzido${detalheSaldo}. Para não comprometer os próximos faturamentos, peço a gentileza de conferirem a previsão de consumo e solicitarem reforço ou novo empenho no SILOMS, ou retornarem por este e-mail ${prazoTexto}.`;
+    } else if (scenario === "inercia_prazo") {
+      temaAssunto = "Andamento de pendência no SILOMS";
+      const detalhePend = al.detalhe_pendencia ? ` (${al.detalhe_pendencia})` : "";
+      paragrafoCentral = `Notamos que há uma pendência em aberto para este contrato sem movimentação recente${detalhePend}. Para mantermos o processo em dia, peço a gentileza de verificarem a situação no SILOMS e darem sequência às providências, ou retornarem por este e-mail ${prazoTexto}.`;
+    } else {
+      temaAssunto = al.doc_id ? `Subprocesso ${al.doc_id} no SILOMS` : "Pendência de faturamento no SILOMS";
+      const detalhe = String(al.detalhe_pendencia || al.providencia || "").trim().replace(/\.$/, "");
+      paragrafoCentral = `Identificamos uma pendência no acompanhamento deste contrato no SILOMS${al.doc_id ? ` (subprocesso ${al.doc_id})` : ""}${detalhe ? `: ${detalhe.charAt(0).toLowerCase() + detalhe.slice(1)}` : ""}. Peço a gentileza de conferirem o processo e registrarem as providências no SILOMS, ou retornarem por este e-mail ${prazoTexto}.`;
+    }
+
+    const refExtra = m.portaria ? `Referência: Portaria de Fiscalização ${m.portaria}.` : "";
+
+    const assunto = `Contrato nº ${al.numero_contrato} (${empShort}) - ${temaAssunto}`.replace(/--+/g, "-").replace(/—/g, "-");
+    const corpoLinhas = [
+      greeting,
+      "",
+      abertura,
+      "",
+      paragrafoCentral,
+    ];
+    if (refExtra) corpoLinhas.push("", refExtra);
+    corpoLinhas.push(
+      "",
+      "Qualquer dúvida, fico à disposição.",
+      "",
+      "Atenciosamente,",
+      "Subseção de Contratos - BASM"
+    );
+
+    const corpo = corpoLinhas.join("\n").replace(/--+/g, "-").replace(/—/g, "-");
     return {
       numero_contrato: al.numero_contrato,
-      tipo_alerta: al.tipo_alerta,
-      fiscal: al.fiscal,
+      tipo_alerta: temaAssunto,
+      cenario: scenario,
+      fiscal: fiscalNames.join(", ") || al.fiscal || "",
       email_destino: m.email_fiscal || "",
-      providencia: al.providencia,
-      prazo: al.prazo,
-      observacoes: al.resumo,
+      providencia: al.providencia || "",
+      prazo: `Até ${dataRetornoFuturo} (${diasUteisRetorno} dias úteis)`,
+      observacoes: al.resumo || "",
       assunto,
       corpo,
+      aiRefining: false,
     };
   }
 
@@ -1468,11 +1683,16 @@
             <input name="email_destino" type="email" class="ck-input" placeholder="E-mail do fiscal (ex.: fulano@fab.mil.br)" value="${esc(hs.composingDil.email_destino || "")}" />
             <input name="prazo" class="ck-input" placeholder="Prazo" value="${esc(hs.composingDil.prazo || "")}" />
             <input name="assunto" class="ck-input" style="grid-column:1 / -1;" value="${esc(hs.composingDil.assunto || "")}" />
-            <textarea name="corpo" class="ck-textarea" style="grid-column:1 / -1;min-height:150px;">${esc(hs.composingDil.corpo || "")}</textarea>
-            <div style="grid-column:1 / -1;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
-              <button type="button" class="ck-btn" onclick="window.SCONT_SILOMS_HUB.copyDilEmail()">Copiar texto</button>
-              <button type="button" class="ck-btn" onclick="window.SCONT_SILOMS_HUB.openMailtoDil()">Abrir no E-mail + Registrar</button>
-              <button type="submit" class="ck-btn primary">Registrar Diligência (e enviar via Zimbra se e-mail informado)</button>
+            <textarea name="corpo" id="sh-dil-corpo-ta" class="ck-textarea" style="grid-column:1 / -1;min-height:170px;" oninput="window.SCONT_SILOMS_HUB.updateDilDraftField('corpo',this.value)">${esc(hs.composingDil.corpo || "")}</textarea>
+            <div style="grid-column:1 / -1;display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;">
+              <button type="button" class="ck-btn quiet" ${hs.composingDil.aiRefining ? "disabled" : ""} onclick="window.SCONT_SILOMS_HUB.refineDilEmailWithAi()">
+                ${hs.composingDil.aiRefining ? "Refinando tom com IA…" : "Refinar tom com IA"}
+              </button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="ck-btn" onclick="window.SCONT_SILOMS_HUB.copyDilEmail()">Copiar texto</button>
+                <button type="button" class="ck-btn" onclick="window.SCONT_SILOMS_HUB.openMailtoDil()">Abrir no E-mail + Registrar</button>
+                <button type="submit" class="ck-btn primary">Registrar Diligência (e enviar via Zimbra se e-mail informado)</button>
+              </div>
             </div>
           </form>
         </div>
@@ -2536,6 +2756,16 @@
     },
     setEmpYear(y) { hs.empYear = y; hs.empYearManual = true; rerender(); },
     setEmpFilter(f) { hs.empFilter = f; rerender(); },
+    _fiscalEmailHelpers: {
+      buildDiligenciaEmail,
+      computeRadarDiligencias,
+      computeDaysFromDate,
+      verbalizeDateDiff,
+      formatFiscalTitleCase,
+      formatCompanyClean,
+      buildFiscalGreeting,
+      addBusinessDaysLocal,
+    },
     _contratosHelpers: {
       CONTRACT_TYPES_CCO,
       isLegacyPlanilhaContrato,
@@ -2739,6 +2969,63 @@
       rerender();
     },
     closeComposeDil() { hs.composingDil = null; rerender(); },
+    updateDilDraftField(field, val) {
+      if (!hs.composingDil) return;
+      hs.composingDil[field] = String(val || "");
+    },
+    async refineDilEmailWithAi() {
+      if (!hs.composingDil || hs.composingDil.aiRefining) return;
+      const cfg = window.SCONT_CONFIG || {};
+      if (!sb() || !cfg.SUPABASE_URL) {
+        toast("API de IA indisponível no momento. Você pode editar o texto livremente.");
+        return;
+      }
+      hs.composingDil.aiRefining = true;
+      rerender();
+      try {
+        const sess = await sb().auth.getSession();
+        const token = sess?.data?.session?.access_token;
+        if (!token) throw new Error("Sessão indisponível");
+        const resp = await fetch(`${cfg.SUPABASE_URL}/functions/v1/cockpit-ai`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${token}`,
+            "apikey": cfg.SUPABASE_ANON_KEY || "",
+          },
+          body: JSON.stringify({
+            mode: "stream_despacho",
+            context: {
+              instrucao: "Refine o e-mail institucional abaixo da Subseção de Contratos da BASM para torná-lo ainda mais natural, humano, cordial e objetivo. Preserve nomes, números, datas e a assinatura 'Subseção de Contratos - BASM'. Não use travessões duplos nem caixa alta excessiva. Retorne apenas o corpo do e-mail.",
+              texto_atual: hs.composingDil.corpo,
+            },
+          }),
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const raw = await resp.text();
+        let out = "";
+        for (const line of raw.split("\n")) {
+          const t = line.trim();
+          if (!t.startsWith("data:")) continue;
+          const p = t.slice(5).trim();
+          if (!p || p === "[DONE]") continue;
+          try {
+            const obj = JSON.parse(p);
+            (obj?.candidates?.[0]?.content?.parts || []).forEach((pt) => { if (pt?.text) out += pt.text; });
+          } catch (_) {}
+        }
+        const refined = out.trim().replace(/--+/g, "-").replace(/—/g, "-");
+        if (refined) {
+          hs.composingDil.corpo = refined;
+          toast("Texto refinado com IA.");
+        }
+      } catch (_) {
+        toast("Não foi possível refinar com IA agora. O texto segue livre para edição.");
+      } finally {
+        if (hs.composingDil) hs.composingDil.aiRefining = false;
+        rerender();
+      }
+    },
     copyDilEmail() {
       if (!hs.composingDil) return;
       const txt = `Assunto: ${hs.composingDil.assunto}\n\n${hs.composingDil.corpo}`;
