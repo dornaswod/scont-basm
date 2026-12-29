@@ -150,6 +150,7 @@
   }
 
   function rerender() {
+    if (window.__SCONT_HYDRATING) return;
     if (isCurrentTab()) {
       const slot = document.getElementById("siloms-hub-root");
       if (slot) {
@@ -258,9 +259,11 @@
       }
       if (!hs.updatedAt && hs.contratos[0]?.updated_at) hs.updatedAt = hs.contratos[0].updated_at;
       hs.loaded = true;
-      rerender();
-      if (host().ui?.tab === "overview" && typeof host().renderAll === "function") host().renderAll();
-      if (host().ui?.detailDoc && typeof host().renderDetailSheet === "function") host().renderDetailSheet();
+      if (!window.__SCONT_HYDRATING) {
+        rerender();
+        if (host().ui?.tab === "overview" && typeof host().renderAll === "function") host().renderAll();
+        if (host().ui?.detailDoc && typeof host().renderDetailSheet === "function") host().renderDetailSheet();
+      }
     } catch (err) {
       console.warn("hub-siloms loadAll:", err);
     } finally {
@@ -2296,7 +2299,7 @@
     init() {
       ensureTabMounted();
       subscribe();
-      loadAll(false);
+      return loadAll(false);
     },
     ensureTabMounted,
     render() {

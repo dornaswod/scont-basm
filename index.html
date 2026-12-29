@@ -100,6 +100,98 @@
         radial-gradient(72% 52% at 50% 96%, var(--ambient-3) 0%, rgba(10, 46, 92, 0) 74%);
     }
 
+    /* Overlay de boot atômico (dot-matrix reveal formando o brasão SCONT) */
+    .boot-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 950;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      background:
+        radial-gradient(64% 48% at 10% 4%, var(--ambient-1) 0%, rgba(10, 46, 92, 0) 70%),
+        radial-gradient(48% 40% at 92% 6%, var(--ambient-2) 0%, rgba(138, 90, 0, 0) 68%),
+        var(--bg-base);
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.34s var(--motion-glide), visibility 0s linear 0s;
+      will-change: opacity;
+    }
+    .boot-overlay.is-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.34s var(--motion-glide), visibility 0s linear 0.34s;
+    }
+    .boot-dot-stage {
+      width: 112px;
+      height: 112px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .boot-dot-svg {
+      width: 108px;
+      height: 108px;
+      overflow: visible;
+    }
+    .boot-dot {
+      transform-box: fill-box;
+      transform-origin: center;
+      opacity: 0;
+      transform: scale(0.2);
+      animation: bootDotReveal 0.56s var(--motion-glide) forwards;
+    }
+    .boot-dot.is-accent {
+      animation: bootDotReveal 0.56s var(--motion-glide) forwards, bootDotPulse 1.8s ease-in-out 0.7s infinite;
+    }
+    @keyframes bootDotReveal {
+      0%   { opacity: 0; transform: scale(0.2); }
+      70%  { opacity: 1; transform: scale(1.12); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+    @keyframes bootDotPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%      { opacity: 0.72; transform: scale(0.92); }
+    }
+    .boot-brand-label {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--text-title);
+      opacity: 0;
+      transform: translate3d(0, 6px, 0);
+      animation: bootLabelIn 0.42s var(--motion-glide) 0.18s forwards;
+    }
+    .boot-brand-sub {
+      font-size: 11.5px;
+      color: var(--text-meta);
+      margin-top: -12px;
+      opacity: 0;
+      animation: bootLabelIn 0.42s var(--motion-glide) 0.28s forwards;
+    }
+    @keyframes bootLabelIn {
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+    .app-shell.is-hydrating {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .app-shell.is-ready {
+      opacity: 1;
+      transition: opacity 0.28s var(--motion-glide);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .boot-dot, .boot-dot.is-accent, .boot-brand-label, .boot-brand-sub {
+        animation: none !important;
+        opacity: 1 !important;
+        transform: none !important;
+      }
+      .boot-overlay, .app-shell.is-ready { transition: none !important; }
+    }
+
     .app-shell {
       height: 100dvh;
       width: 100%;
@@ -1787,12 +1879,15 @@
       }
     }
 
-    /* Bottom Sheets (container morphing) */
+    /* Bottom Sheets (container morphing) — backdrop 100% da viewport */
     .sheet-backdrop {
       position: fixed;
       inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      margin: 0;
       z-index: 100;
-      background: rgba(11, 31, 58, 0.30);
+      background: rgba(11, 31, 58, 0.34);
       will-change: opacity;
       opacity: 0;
       pointer-events: none;
@@ -2187,72 +2282,540 @@
     .slider-head { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-card); margin-bottom: 6px; }
     .slider-input { width: 100%; accent-color: var(--accent); }
 
-    .toast {
+    /* Sistema Único de Toasts estilo Sonner (empilhável, margem segura, Desfazer) */
+    .scont-toast-stack {
       position: fixed;
-      left: 50%;
-      bottom: calc(74px + env(safe-area-inset-bottom, 0px));
-      transform: translateX(-50%) translateY(16px);
-      opacity: 0;
+      left: 12px;
+      right: 12px;
+      bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+      z-index: 980;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 420px;
+      margin: 0 auto;
       pointer-events: none;
-      z-index: 200;
-      padding: 9px 16px;
-      border-radius: var(--radius-pill);
-      background: rgba(11, 31, 58, 0.94);
-      backdrop-filter: blur(10px);
-      color: #FFFFFF;
+    }
+    @media (min-width: 1024px) {
+      .scont-toast-stack {
+        left: auto;
+        right: 24px;
+        bottom: 24px;
+        margin: 0;
+        width: min(380px, calc(100vw - 48px));
+        max-width: 380px;
+      }
+    }
+    .scont-toast-item {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 13px;
+      border-radius: 14px;
+      background: rgba(14, 28, 52, 0.94);
+      backdrop-filter: blur(14px) saturate(150%);
+      -webkit-backdrop-filter: blur(14px) saturate(150%);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 12px 30px rgba(8, 22, 44, 0.24);
+      animation: scontToastIn 0.26s var(--motion-glide) both;
+      will-change: transform, opacity;
+      max-width: 100%;
+      overflow: hidden;
+    }
+    .scont-toast-item.ok, .scont-toast-item.success { border-left: 3px solid #22c55e; }
+    .scont-toast-item.warn, .scont-toast-item.warning { border-left: 3px solid #f59e0b; }
+    .scont-toast-item.error { border-left: 3px solid #ef4444; }
+    .scont-toast-item.info { border-left: 3px solid #60a5fa; }
+    .scont-toast-badge {
+      min-width: 20px;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .scont-toast-body { flex: 1; min-width: 0; }
+    .scont-toast-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1.3;
+      color: #ffffff;
+      word-break: break-word;
+    }
+    .scont-toast-detail {
+      font-size: 11.5px;
+      color: rgba(255, 255, 255, 0.78);
+      margin-top: 2px;
+      line-height: 1.35;
+      word-break: break-word;
+    }
+    .scont-toast-act {
+      border: none;
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.16s ease;
+    }
+    .scont-toast-act:hover { background: rgba(255, 255, 255, 0.28); }
+    .scont-toast-x {
+      border: none;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.65);
       font-size: 13px;
-      font-weight: 500;
-      transition: opacity 0.2s ease, transform 0.22s var(--ease);
-      white-space: nowrap;
+      cursor: pointer;
+      padding: 2px 4px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+    .scont-toast-x:hover { color: #ffffff; }
+    @keyframes scontToastIn {
+      from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.97); }
+      to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
     }
 
-    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    /* Sidebar fixa/translúcida estilo macOS para desktop (>= 1024px); dock mantida apenas < 1024px */
+    .sidebar-brand-head { display: none; }
+    @media (min-width: 1024px) {
+      .app-shell {
+        padding-left: 236px;
+      }
+      .top-header-inner {
+        max-width: 1240px;
+        padding: 12px 28px 11px;
+      }
+      .top-header .header-crest { display: none; }
+      .scroll-view {
+        padding-bottom: 32px;
+      }
+      .pag-view-inner {
+        padding-bottom: 36px;
+      }
+      #scont-tabbar.tab-bar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        right: auto;
+        width: 236px;
+        max-width: 236px;
+        height: 100dvh;
+        transform: none !important;
+        border-radius: 0 !important;
+        padding: 16px 12px 20px !important;
+        background: rgba(244, 247, 252, 0.80);
+        backdrop-filter: blur(22px) saturate(175%);
+        -webkit-backdrop-filter: blur(22px) saturate(175%);
+        border: none;
+        border-right: 0.5px solid var(--hairline-strong);
+        box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.72);
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        z-index: 45;
+      }
+      #scont-tabbar.tabbar-morph::before {
+        display: none !important;
+      }
+      .sidebar-brand-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 4px 8px 12px;
+        border-bottom: 0.5px solid var(--hairline);
+      }
+      .sidebar-crest {
+        width: 34px;
+        height: 34px;
+        object-fit: contain;
+        flex-shrink: 0;
+      }
+      .sidebar-brand-copy { min-width: 0; }
+      .sidebar-brand-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-title);
+        line-height: 1.2;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .sidebar-brand-sub {
+        font-size: 11px;
+        color: var(--text-meta);
+        margin-top: 1px;
+      }
+      #scont-tabbar .tab-bar-inner {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 3px;
+        width: 100%;
+        max-width: none !important;
+        margin: 0;
+      }
+      #scont-tabbar .tab-btn {
+        flex-direction: row !important;
+        justify-content: flex-start !important;
+        align-items: center !important;
+        gap: 10px !important;
+        padding: 9px 12px !important;
+        min-height: 38px !important;
+        border-radius: 10px !important;
+        font-size: 13px !important;
+        font-weight: 500;
+        color: var(--text-body);
+        text-align: left;
+      }
+      #scont-tabbar .tab-btn:hover {
+        background: rgba(var(--accent-rgb), 0.06);
+        color: var(--text-title);
+      }
+      #scont-tabbar .tab-btn.active {
+        background: rgba(var(--accent-rgb), 0.11);
+        color: var(--accent);
+        font-weight: 600;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+      }
+      #scont-tabbar .tab-btn svg {
+        width: 18px !important;
+        height: 18px !important;
+        flex-shrink: 0;
+        transform: none !important;
+      }
+      #scont-tabbar .tab-btn .dock-label {
+        opacity: 1 !important;
+        max-height: none !important;
+        transform: none !important;
+        font-size: 13px;
+        line-height: 1.25;
+      }
+    }
 
-    /* Container persistente do PAG BASM App (nao perde PDFs ao trocar de aba) */
+    /* PAG · PDF nativo integrado ao Hub (mesmos design tokens SCONT) */
     .pdf-app-shell {
       flex: 1;
       min-height: 0;
       width: 100%;
       display: none;
       flex-direction: column;
-      overflow: hidden;
-      background: var(--bg-base);
+      overflow: clip;
+      isolation: isolate;
+      z-index: 0;
+      background: transparent;
     }
-    .pdf-toolbar {
+    .pag-view-inner {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+    }
+    .pag-hero-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .pag-hero-title {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--text-title);
+      letter-spacing: -0.02em;
+    }
+    .pag-hero-sub {
+      font-size: 12.5px;
+      color: var(--text-meta);
+      margin-top: 2px;
+    }
+    .pag-segmented {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 4px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.78);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 2px 10px rgba(10, 35, 70, 0.05);
+      max-width: 100%;
+      overflow-x: auto;
+    }
+    .pag-seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-meta);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 7px 14px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.2s var(--motion-glide), color 0.2s var(--motion-glide), box-shadow 0.2s var(--motion-glide);
+    }
+    .pag-seg-btn:hover { color: var(--text-title); }
+    .pag-seg-btn.active {
+      background: #ffffff;
+      color: var(--accent);
+      font-weight: 600;
+      box-shadow: 0 2px 8px rgba(10, 35, 70, 0.09);
+    }
+    .pag-card {
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .pag-card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .pag-card-title {
+      font-size: 15.5px;
+      font-weight: 600;
+      color: var(--text-title);
+    }
+    .pag-card-sub {
+      font-size: 12.5px;
+      color: var(--text-meta);
+      margin-top: 2px;
+    }
+    .pag-dropzone {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 6px;
+      padding: 26px 18px;
+      border-radius: 16px;
+      border: 1.5px dashed rgba(var(--accent-rgb), 0.28);
+      background: rgba(255, 255, 255, 0.72);
+      cursor: pointer;
+      transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+    }
+    .pag-dropzone:hover, .pag-dropzone.is-dragover {
+      border-color: var(--accent);
+      background: rgba(var(--accent-rgb), 0.05);
+    }
+    .pag-dropzone.has-file {
+      border-style: solid;
+      border-color: rgba(var(--accent-rgb), 0.26);
+      background: rgba(var(--accent-rgb), 0.04);
+    }
+    .pag-drop-ico {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: rgba(var(--accent-rgb), 0.09);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 2px;
+    }
+    .pag-drop-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-title);
+      word-break: break-word;
+    }
+    .pag-drop-meta {
+      font-size: 12px;
+      color: var(--text-meta);
+    }
+    .pag-field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+    .pag-preset-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 8px;
+    }
+    .pag-preset-btn {
+      text-align: left;
+      padding: 11px 13px;
+      border-radius: 13px;
+      border: 1px solid var(--hairline-strong);
+      background: rgba(255, 255, 255, 0.85);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+    }
+    .pag-preset-btn strong { font-size: 13px; color: var(--text-title); font-weight: 600; }
+    .pag-preset-btn span { font-size: 11.5px; color: var(--text-meta); }
+    .pag-preset-btn.active {
+      border-color: var(--accent);
+      background: rgba(var(--accent-rgb), 0.07);
+      box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.12);
+    }
+    .pag-two-col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+    .pag-checks-col {
+      justify-content: center;
+      gap: 10px;
+      padding-top: 6px;
+    }
+    .pag-check-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text-card);
+      cursor: pointer;
+    }
+    .pag-check-row input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
       flex-shrink: 0;
-      width: 100%;
-      max-width: 1120px;
-      margin: 0 auto;
-      padding: 8px 16px;
+    }
+    .pag-num-box {
+      padding: 12px 14px;
+      border-radius: 13px;
+      background: rgba(11, 42, 82, 0.035);
+      border: 1px solid var(--hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .pag-preview-line {
+      font-size: 12px;
+      color: var(--text-meta);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pag-actions-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .pag-actions-row .sheet-btn {
+      flex: 1;
+      min-width: 180px;
+      justify-content: center;
+    }
+    .pag-file-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .pag-file-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 11px;
+      border-radius: 12px;
+      background: #ffffff;
+      border: 1px solid var(--hairline);
+    }
+    .pag-file-idx {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      background: rgba(var(--accent-rgb), 0.10);
+      color: var(--accent);
+      font-size: 11.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .pag-file-info { flex: 1; min-width: 0; }
+    .pag-file-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-title);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pag-file-meta { font-size: 11.5px; color: var(--text-meta); }
+    .pag-file-ctrls { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .pag-progress-box {
+      padding: 12px 14px;
+      border-radius: 13px;
+      background: rgba(var(--accent-rgb), 0.05);
+      border: 1px solid rgba(var(--accent-rgb), 0.15);
+    }
+    .pag-progress-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-body);
+      margin-bottom: 6px;
+    }
+    .pag-progress-track {
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(11, 42, 82, 0.10);
+      overflow: hidden;
+    }
+    .pag-progress-bar {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.2s ease;
+    }
+    .pag-status-msg {
+      font-size: 12.5px;
+      font-weight: 500;
+      line-height: 1.4;
+    }
+    .pag-md-result {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--hairline);
+    }
+    .pag-md-result-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      flex-wrap: wrap;
+    }
+    .pag-md-result-acts { display: inline-flex; gap: 6px; flex-shrink: 0; }
+    .pag-md-textarea {
+      width: 100%;
+      min-height: 260px;
+      padding: 12px 14px;
+      border-radius: 13px;
+      border: 1px solid var(--hairline-strong);
+      background: #ffffff;
+      color: var(--text-card);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: 12px;
-      color: var(--text-meta);
-    }
-    @media (min-width: 768px) {
-      .pdf-toolbar { padding: 8px 28px; }
-    }
-    .pdf-iframe-wrap {
-      flex: 1;
-      min-height: 0;
-      width: 100%;
-      max-width: 1120px;
-      margin: 0 auto;
-      padding: 0 10px 10px;
-      display: flex;
-    }
-    @media (min-width: 768px) {
-      .pdf-iframe-wrap { padding: 0 28px 14px; }
-    }
-    .pdf-iframe {
-      width: 100%;
-      height: 100%;
-      border: 1px solid var(--glass-border);
-      border-radius: 18px;
-      background: #FFFFFF;
-      box-shadow: var(--glass-shadow);
+      line-height: 1.5;
+      resize: vertical;
     }
 
     /* Atalho organico PAG PDF na gaveta de detalhes */
@@ -2435,11 +2998,170 @@
       border: 1px solid rgba(var(--accent-rgb), 0.12);
     }
 
+    /* Barra e Drawer de Fila de Aprovação em Lote (Sugestões de Responsável) */
+    .sug-queue-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 11px 14px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(242, 247, 255, 0.90));
+      border: 1px solid rgba(var(--accent-rgb), 0.16);
+      box-shadow: 0 4px 14px rgba(10, 35, 70, 0.05);
+      margin-bottom: 12px;
+    }
+    .sug-queue-bar-main {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+      cursor: pointer;
+    }
+    .sug-queue-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: rgba(var(--accent-rgb), 0.09);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .sug-queue-copy { min-width: 0; }
+    .sug-queue-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-title);
+      line-height: 1.25;
+    }
+    .sug-queue-sub {
+      font-size: 11.5px;
+      color: var(--text-meta);
+      margin-top: 1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sug-queue-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+    .sug-queue-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .sug-queue-row {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 11px 12px;
+      border-radius: 14px;
+      background: #ffffff;
+      border: 1px solid var(--hairline);
+      box-shadow: 0 2px 8px rgba(10, 35, 70, 0.035);
+    }
+    .sug-queue-row-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .sug-queue-row-info { min-width: 0; flex: 1; }
+    .sug-queue-row-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-title);
+      line-height: 1.3;
+      cursor: pointer;
+    }
+    .sug-queue-row-title:hover { color: var(--accent); }
+    .sug-queue-row-meta {
+      font-size: 11.5px;
+      color: var(--text-meta);
+      margin-top: 2px;
+    }
+    .sug-queue-row-reason {
+      font-size: 11.5px;
+      color: var(--text-body);
+      margin-top: 4px;
+    }
+    .sug-queue-row-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 8px;
+      border-top: 0.5px solid var(--hairline);
+    }
+    .sug-queue-target {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-title);
+    }
+    .sug-queue-row-btns {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .sug-queue-select {
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 999px;
+      border: 1px solid var(--hairline-strong);
+      background: #f8fafd;
+      color: var(--text-body);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      max-width: 150px;
+    }
+    @media (min-width: 820px) {
+      #suggestions-backdrop {
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      #suggestions-backdrop .sheet-panel {
+        max-width: 720px;
+        max-height: 86dvh;
+        border-radius: 22px;
+        border: 1px solid rgba(255, 255, 255, 0.95);
+        padding: 18px 20px 20px;
+        transform: translate3d(0, 12px, 0) scale(0.975);
+        opacity: 0;
+        transition: transform 0.34s var(--motion-settle), opacity 0.22s var(--motion-glide);
+      }
+      #suggestions-backdrop.open .sheet-panel {
+        transform: translate3d(0, 0, 0) scale(1);
+        opacity: 1;
+      }
+      #suggestions-backdrop .sheet-handle { display: none; }
+    }
+
   </style>
   <link rel="stylesheet" href="motion.css?v=50" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
+
+  <!-- Overlay de abertura atômica (dot-matrix reveal) -->
+  <div id="scont-boot-overlay" class="boot-overlay is-hidden" aria-live="polite" aria-label="Carregando Subseção de Contratos">
+    <div id="scont-boot-dot-stage" class="boot-dot-stage" aria-hidden="true"></div>
+    <div class="boot-brand-label">Subseção de Contratos</div>
+    <div class="boot-brand-sub">BASM · Preparando painel</div>
+  </div>
 
   <!-- Tela de Login Supabase Auth -->
   <div id="auth-screen" class="auth-screen" style="display:none;">
@@ -2501,20 +3223,16 @@
 
     <main id="app-content" class="app-content"></main>
 
-    <section id="pdf-app-shell" class="pdf-app-shell" aria-label="Ferramentas PDF PAG">
-      <div class="pdf-toolbar">
-        <span style="font-weight:500;color:var(--text-body);">PAG · Numerar, dividir, comprimir e unir PDFs</span>
-        <div style="display:flex;align-items:center;gap:12px;">
-          <button type="button" class="mini-copy-link" onclick="reloadPdfApp()">Recarregar</button>
-          <a class="mini-copy-link" href="https://dornaswod.github.io/pag-basm-app/" target="_blank" rel="noopener">Abrir fora ↗</a>
-        </div>
-      </div>
-      <div class="pdf-iframe-wrap">
-        <iframe id="pag-pdf-iframe" class="pdf-iframe" title="Editor de PDF do PAG" allow="clipboard-read; clipboard-write"></iframe>
-      </div>
-    </section>
+    <section id="pdf-app-shell" class="pdf-app-shell" aria-label="Ferramentas PDF PAG"></section>
 
     <nav id="scont-tabbar" class="tab-bar tabbar-morph" aria-label="Navegação principal" style="--index:0; --count:3;">
+      <div class="sidebar-brand-head" aria-hidden="true">
+        <img src="basm-brasao.png?v=4" alt="" class="sidebar-crest" />
+        <div class="sidebar-brand-copy">
+          <div class="sidebar-brand-title">Subseção de Contratos</div>
+          <div class="sidebar-brand-sub">SCONT · BASM</div>
+        </div>
+      </div>
       <div class="tab-bar-inner">
         <button type="button" class="tab-btn active" data-tab="overview" onclick="switchTab('overview')">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
@@ -2603,6 +3321,13 @@
     </div>
   </div>
 
+  <div id="suggestions-backdrop" class="sheet-backdrop" onclick="closeSheet('suggestions', event)">
+    <div class="sheet-panel" onclick="event.stopPropagation()">
+      <div class="sheet-handle"></div>
+      <div id="suggestions-body" class="sheet-body"></div>
+    </div>
+  </div>
+
   <div id="crop-backdrop" class="sheet-backdrop" onclick="closeSheet('crop', event)">
     <div class="sheet-panel" onclick="event.stopPropagation()">
       <div class="sheet-handle"></div>
@@ -2635,7 +3360,7 @@
     </div>
   </div>
 
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="scont-toast-stack" class="scont-toast-stack" role="region" aria-label="Notificações" aria-live="polite"></div>
 
   <script>
     /* ==========================================================================
@@ -2737,7 +3462,8 @@
       detailCatPopoverOpen: false,
       redistMemberId: null,
       chargeClosing: 'Atenciosamente',
-      showPauseForm: false
+      showPauseForm: false,
+      ignoredSuggestions: new Set()
     };
 
     let isProgrammaticScroll = false;
@@ -2846,31 +3572,102 @@
     }
 
     /* ==========================================================================
+       BOOT ATÔMICO (HYDRATION GATE + DOT-MATRIX REVEAL)
+       ========================================================================== */
+    const BOOT_CREST_MATRIX = [
+      '....1111111....',
+      '..11111111111..',
+      '.1111122211111.',
+      '.1111222221111.',
+      '.1112211122111.',
+      '.1112212122111.',
+      '.1111222221111.',
+      '.1111122211111.',
+      '..11111111111..',
+      '..11112221111..',
+      '...111111111...',
+      '....1111111....',
+      '.....11111.....',
+      '......111......',
+      '.......1.......'
+    ];
+
+    function buildBootDotMatrix() {
+      const stage = document.getElementById('scont-boot-dot-stage');
+      if (!stage || stage.dataset.built === '1') return;
+      stage.dataset.built = '1';
+      const rows = BOOT_CREST_MATRIX.length;
+      const cols = BOOT_CREST_MATRIX[0].length;
+      const cx = (cols - 1) / 2;
+      const cy = (rows - 1) / 2;
+      const step = 7;
+      const dots = [];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const ch = BOOT_CREST_MATRIX[r][c];
+          if (ch === '.') continue;
+          const dist = Math.hypot(c - cx, r - cy);
+          const delayMs = Math.round(dist * 34);
+          const isGold = ch === '2';
+          const fill = isGold ? '#A66308' : '#0A2E5C';
+          const rad = isGold ? 2.45 : 2.15;
+          dots.push(
+            `<circle class="boot-dot${isGold ? ' is-accent' : ''}" cx="${(c * step + 5).toFixed(1)}" cy="${(r * step + 5).toFixed(1)}" r="${rad}" fill="${fill}" style="animation-delay:${delayMs}ms" />`
+          );
+        }
+      }
+      stage.innerHTML = `<svg class="boot-dot-svg" viewBox="0 0 ${cols * step + 10} ${rows * step + 10}" aria-hidden="true">${dots.join('')}</svg>`;
+    }
+
+    function showBootOverlay() {
+      buildBootDotMatrix();
+      const ov = document.getElementById('scont-boot-overlay');
+      if (ov) ov.classList.remove('is-hidden');
+    }
+
+    function hideBootOverlay() {
+      const ov = document.getElementById('scont-boot-overlay');
+      if (ov) ov.classList.add('is-hidden');
+    }
+
+    /* ==========================================================================
        AUTENTICAÇÃO E CARGA DO SUPABASE
        ========================================================================== */
+    let _bootInFlight = null;
+
     async function initApp() {
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js').catch(() => {});
       }
 
       if (!sb) {
+        hideBootOverlay();
         showAuthScreen('Configure SUPABASE_ANON_KEY no arquivo config.js antes de publicar.');
         return;
       }
 
+      showBootOverlay();
       const { data: { session } } = await sb.auth.getSession();
       if (session) {
         state.session = session;
         await enterApp();
       } else {
+        hideBootOverlay();
         showAuthScreen();
       }
 
-      sb.auth.onAuthStateChange(async (_event, session) => {
+      sb.auth.onAuthStateChange(async (event, session) => {
+        const prevUid = state.session?.user?.id || null;
         state.session = session;
         if (session) {
+          if (window.__SCONT_BOOTED && prevUid === session.user.id && (event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) {
+            return;
+          }
           await enterApp();
         } else {
+          window.__SCONT_BOOTED = false;
+          window.__SCONT_HYDRATING = false;
+          hideBootOverlay();
           showAuthScreen();
         }
       });
@@ -2878,7 +3675,11 @@
 
     function showAuthScreen(errMsg) {
       if (typeof window.__teardownCockpit === 'function') window.__teardownCockpit();
-      document.getElementById('app-shell').style.display = 'none';
+      const shell = document.getElementById('app-shell');
+      if (shell) {
+        shell.style.display = 'none';
+        shell.classList.remove('is-hydrating', 'is-ready');
+      }
       document.getElementById('auth-screen').style.display = 'flex';
       const errEl = document.getElementById('auth-error');
       if (errMsg) {
@@ -2967,14 +3768,25 @@
       state.movements = (payload.movementsData || []).map(mapMovementRow);
     }
 
-    function hydrateHubFromCache() {
+    function computeHubDataFingerprint() {
+      try {
+        const procs = (state.processes || []).map(p => `${p.id}:${p.coluna}:${p.assigneeId || ''}:${p.prioridade}:${p.diasParado}:${p.etapaInterna || ''}:${p.cjuStatus || ''}:${(p.notes || []).length}`).join('|');
+        const movs = (state.movements || []).slice(0, 20).map(m => `${m.id || m.doc}:${m.data || ''}`).join('|');
+        const team = (state.team || []).map(m => `${m.id}:${m.onLeave ? 1 : 0}:${m.role}`).join('|');
+        return `${procs}#${movs}#${team}#${state.settings?.ultima_varredura_ok_em || ''}`;
+      } catch {
+        return String(Date.now());
+      }
+    }
+
+    function hydrateHubFromCache(silentOnly = false) {
       try {
         const raw = localStorage.getItem(SCONT_HUB_SWR_KEY);
         if (!raw) return false;
         const snap = JSON.parse(raw);
         if (!snap || !Array.isArray(snap.processesData)) return false;
         applyHydratedPayload(snap);
-        renderAll();
+        if (!silentOnly) renderAll();
         return true;
       } catch {
         return false;
@@ -3008,19 +3820,76 @@
     }
 
     async function enterApp() {
-      document.getElementById('auth-screen').style.display = 'none';
-      document.getElementById('app-shell').style.display = 'flex';
-      bindSpeculativeProcessPrefetch();
-      hydrateHubFromCache();
-      await refreshAllData(true);
-      if (typeof window.__ensureCockpit === 'function') window.__ensureCockpit(state.session);
+      if (_bootInFlight) return _bootInFlight;
+      if (window.__SCONT_BOOTED) {
+        // Revalidação silenciosa em background sem desmontar cards
+        refreshAllData(true);
+        return;
+      }
+      _bootInFlight = (async () => {
+        const shell = document.getElementById('app-shell');
+        const authEl = document.getElementById('auth-screen');
+        if (authEl) authEl.style.display = 'none';
+        showBootOverlay();
+        if (shell) {
+          shell.classList.add('is-hydrating');
+          shell.classList.remove('is-ready');
+          shell.style.display = 'flex';
+        }
+        window.__SCONT_HYDRATING = true;
+        bindSpeculativeProcessPrefetch();
+
+        // Popula estado a partir do cache SWR sem pintar a UI ainda
+        hydrateHubFromCache(true);
+
+        // Hydration Gate atômico: carrega em paralelo pacote crítico com timeout máximo de segurança de 2s
+        const criticalTasks = [
+          refreshAllData(true, { deferRender: true }),
+          typeof window.__ensureCockpit === 'function'
+            ? window.__ensureCockpit(state.session, { deferRender: true })
+            : Promise.resolve()
+        ];
+        const gateAll = Promise.allSettled(criticalTasks);
+        const safetyTimeout = new Promise((resolve) => setTimeout(resolve, 2000));
+        await Promise.race([gateAll, safetyTimeout]);
+
+        // Commit único de estado na UI (CLS = 0)
+        window.__SCONT_HYDRATING = false;
+        window.__SCONT_BOOTED = true;
+        updateTabbarIndicator();
+        renderAll();
+        if (window.SCONT_NOTIF && typeof window.SCONT_NOTIF.refresh === 'function') {
+          window.SCONT_NOTIF.refresh({ silent: true });
+        }
+
+        requestAnimationFrame(() => {
+          if (shell) {
+            shell.classList.remove('is-hydrating');
+            shell.classList.add('is-ready');
+          }
+          hideBootOverlay();
+        });
+
+        // Se o timeout de 2s venceu antes de algum pacote lento terminar, conclui em segundo plano sem flicker
+        gateAll.then(() => {
+          updateTabbarIndicator();
+          if (window.SCONT_NOTIF && typeof window.SCONT_NOTIF.refresh === 'function') {
+            window.SCONT_NOTIF.refresh({ silent: true });
+          }
+        });
+      })().finally(() => {
+        _bootInFlight = null;
+      });
+      return _bootInFlight;
     }
 
-    async function refreshAllData(silent = false) {
+    async function refreshAllData(silent = false, opts = {}) {
       if (!sb) return;
       if (_refreshAllInFlight) return _refreshAllInFlight;
+      const deferRender = Boolean(opts.deferRender || window.__SCONT_HYDRATING);
+      const prevFingerprint = computeHubDataFingerprint();
       const btn = document.getElementById('refresh-btn');
-      if (btn) btn.classList.add('spinning');
+      if (btn && !deferRender) btn.classList.add('spinning');
       _refreshAllInFlight = (async () => {
 
       try {
@@ -3042,51 +3911,14 @@
 
         if (procErr) throw procErr;
 
-        if (settingsData) {
-          state.settings = { ...state.settings, ...settingsData };
-        }
-        state.holidays = new Set((holidaysData || []).map(h => h.data));
-        state.dispatchLogs = logsData || [];
-
-        const logsByMember = {};
-        state.dispatchLogs.forEach(l => {
-          if (!l.militar_id) return;
-          logsByMember[l.militar_id] = logsByMember[l.militar_id] || [];
-          logsByMember[l.militar_id].push(Number(l.dias_uteis) || 0);
+        applyHydratedPayload({
+          settingsData,
+          holidaysData,
+          profilesData,
+          processesData,
+          movementsData,
+          logsData
         });
-
-        state.team = (profilesData || []).map(m => {
-          const displayName = `${m.posto_grad || ''} ${m.nome_guerra || m.nome_completo || 'Militar'}`.trim();
-          return {
-            id: m.id,
-            name: displayName,
-            shortName: displayName,
-            initials: computeInitials(m.nome_guerra || displayName),
-            role: m.role || 'efetivo',
-            color: m.cor_avatar || '#0A2E5C',
-            themeId: m.tema_id || localStorage.getItem(`scont_theme_${m.id}`) || 'basm',
-            photo: m.foto_url || localStorage.getItem(`scont_photo_${m.id}`) || null,
-            onLeave: Boolean(m.em_ferias),
-            completedDays: logsByMember[m.id] || []
-          };
-        });
-
-        const uid = state.session?.user?.id;
-        state.userProfile = state.team.find(m => m.id === uid) || {
-          id: uid || 'anon',
-          name: state.session?.user?.email?.split('@')[0] || 'Usuário',
-          shortName: state.session?.user?.email?.split('@')[0] || 'Usuário',
-          initials: 'SC',
-          role: 'efetivo',
-          color: '#0A2E5C',
-          themeId: localStorage.getItem('scont_theme_fallback') || 'basm',
-          photo: null,
-          onLeave: false,
-          completedDays: []
-        };
-
-        state.processes = (processesData || []).map(mapProcessRow);
-        state.movements = (movementsData || []).map(mapMovementRow);
 
         try {
           localStorage.setItem(SCONT_HUB_SWR_KEY, JSON.stringify({
@@ -3100,19 +3932,31 @@
           }));
         } catch {}
 
-        renderAll();
-        scheduleIdlePrefetchTopProcesses();
-        if (ui.detailDoc) {
-          await loadHandoffsForProcess(ui.detailDoc, true);
-          renderDetailSheet();
-        }
-        if (!silent) {
-          showToast('Dados atualizados');
-          if (btn && window.ScontMotion) window.ScontMotion.iconFlash(btn, 'check', 1400);
+        if (!deferRender) {
+          const nextFingerprint = computeHubDataFingerprint();
+          const changed = nextFingerprint !== prevFingerprint || !_renderedTab;
+          if (changed) {
+            if (silent && ui.tab === 'kanban' && typeof updateKanbanColumnsDOM === 'function' && document.getElementById('kanban-track')) {
+              updateKanbanColumnsDOM();
+            } else {
+              renderAll();
+            }
+          }
+          scheduleIdlePrefetchTopProcesses();
+          if (ui.detailDoc) {
+            await loadHandoffsForProcess(ui.detailDoc, true);
+            renderDetailSheet();
+          }
+          if (!silent) {
+            showToast('Dados atualizados');
+            if (btn && window.ScontMotion) window.ScontMotion.iconFlash(btn, 'check', 1400);
+          }
+        } else {
+          scheduleIdlePrefetchTopProcesses();
         }
       } catch (err) {
         console.error(err);
-        showToast('Erro ao carregar dados do Supabase');
+        if (!deferRender) showToast('Erro ao carregar dados do Supabase');
       } finally {
         if (btn) btn.classList.remove('spinning');
         _refreshAllInFlight = null;
@@ -3956,14 +4800,19 @@
        SUGESTÃO INTELIGENTE DE RESPONSÁVEL (POMPEO JURÍDICO · AGUIAR OPERACIONAL)
        ========================================================================== */
     const LEGAL_ASSIGNEE_RULES = [
-      { label: 'CJU / AGU', re: /\b(cju|agu|consultoria juridica|parecer juridico|parecer referencial|parecer da cju)\b/i },
-      { label: 'Termo Aditivo', re: /\b(termo aditivo|aditivo|aditamento|prorrogacao contratual|acrescimo|supressao)\b/i },
-      { label: 'Apostilamento', re: /\b(apostilamento|termo de apostilamento|apostila)\b/i },
-      { label: 'Minuta Jurídica', re: /\b(minuta juridica|minuta de termo|minuta contratual|minuta de contrato|minuta do aditivo|analise de minuta)\b/i },
-      { label: 'Sanção / Penalidade', re: /\b(sancao|penalidade|processo sancionatorio|processo administrativo punitivo|multa contratual|advertencia|impedimento de licitar|inidoneidade|rescisao unilateral|notificacao extrajudicial|defesa previa|recurso administrativo)\b/i },
-      { label: 'Instrução Jurídica', re: /\b(instrucao juridica|analise juridica|juridic[oa]|reequilibrio economico|repactuacao|nulidade|rescisao contratual)\b/i }
+      { label: 'CJU / AGU', reason: 'Envolve análise da CJU', histReason: 'Menção à CJU nos despachos', re: /\b(cju|agu|consultoria juridica|parecer juridico|parecer referencial|parecer da cju)\b/i },
+      { label: 'Termo Aditivo', reason: 'Demanda de termo aditivo', histReason: 'Trata de termo aditivo nos despachos', re: /\b(termo aditivo|aditivo|aditamento|prorrogacao contratual|acrescimo|supressao)\b/i },
+      { label: 'Apostilamento', reason: 'Demanda de apostilamento', histReason: 'Trata de apostilamento nos despachos', re: /\b(apostilamento|termo de apostilamento|apostila)\b/i },
+      { label: 'Minuta Jurídica', reason: 'Revisão de minuta jurídica', histReason: 'Revisão de minuta citada nos despachos', re: /\b(minuta juridica|minuta de termo|minuta contratual|minuta de contrato|minuta do aditivo|analise de minuta)\b/i },
+      { label: 'Sanção / Penalidade', reason: 'Apuração ou penalidade contratual', histReason: 'Apuração de penalidade nos despachos', re: /\b(sancao|penalidade|processo sancionatorio|processo administrativo punitivo|multa contratual|advertencia|impedimento de licitar|inidoneidade|rescisao unilateral|notificacao extrajudicial|defesa previa|recurso administrativo)\b/i },
+      { label: 'Instrução Jurídica', reason: 'Requer instrução jurídica', histReason: 'Instrução jurídica citada nos despachos', re: /\b(instrucao juridica|analise juridica|juridic[oa]|reequilibrio economico|repactuacao|nulidade|rescisao contratual)\b/i }
     ];
     const LEGAL_DEMAND_TYPES = new Set(['Termo Aditivo', 'Prazo Legal / CJU', 'Apostilamento']);
+    const LEGAL_TYPE_NATURAL_REASON = {
+      'Termo Aditivo': 'Demanda de termo aditivo',
+      'Prazo Legal / CJU': 'Prazo legal ou trâmite na CJU',
+      'Apostilamento': 'Demanda de apostilamento'
+    };
 
     function normAssignText(s) {
       return String(s || '')
@@ -3989,17 +4838,17 @@
       ].join(' '));
 
       if (LEGAL_DEMAND_TYPES.has(p?.tipo)) {
-        reasons.push(`Tipo: ${p.tipo}`);
+        reasons.push(LEGAL_TYPE_NATURAL_REASON[p.tipo] || `Demanda de ${p.tipo.toLowerCase()}`);
       }
       if (p?.cjuStatus && p.cjuStatus !== 'nao_necessita') {
-        reasons.push('Trâmite CJU ativo');
+        reasons.push('Em trâmite na CJU');
       }
 
       LEGAL_ASSIGNEE_RULES.forEach(rule => {
         const hitTitle = rule.re.test(titleNorm);
         const hitHist = !hitTitle && rule.re.test(histNorm);
-        if (hitTitle) reasons.push(`${rule.label} no título/fluxo`);
-        else if (hitHist) reasons.push(`${rule.label} no histórico`);
+        if (hitTitle) reasons.push(rule.reason);
+        else if (hitHist) reasons.push(rule.histReason);
       });
 
       const isLegal = reasons.length > 0;
@@ -4009,11 +4858,12 @@
       const profileLabel = isLegal ? 'Análise Jurídica' : 'Operacional';
       const member = findOperationalMemberByKeyword(teamList, targetKeyword);
       const finalReasons = isLegal
-        ? Array.from(new Set(reasons)).slice(0, 4)
-        : ['Sem gatilhos jurídicos/CJU', 'Rotina operacional da Subseção de Contratos'];
+        ? Array.from(new Set(reasons)).slice(0, 3)
+        : ['Rotina operacional da Subseção de Contratos'];
+      const shortReason = finalReasons[0];
       const confidence = isLegal ? (reasons.length >= 2 || LEGAL_DEMAND_TYPES.has(p?.tipo) ? 'alta' : 'media') : 'alta';
       const summary = isLegal
-        ? `Sugerido ${member ? member.shortName : targetLabel} (análise jurídica) por: ${finalReasons.join(' · ')}.`
+        ? `Sugerido ${member ? member.shortName : targetLabel} (análise jurídica): ${finalReasons.join(' · ')}.`
         : `Sugerido ${member ? member.shortName : targetLabel} (rotina operacional da Subseção de Contratos).`;
 
       return {
@@ -4024,23 +4874,283 @@
         memberId: member ? member.id : null,
         confidence,
         reasons: finalReasons,
+        shortReason,
         summary,
         isAlreadyAssigned: Boolean(member && p?.assigneeId === member.id),
         onLeaveWarning: Boolean(member && member.onLeave)
       };
     }
 
-    async function applySuggestedAssignee(doc, e) {
-      if (e) e.stopPropagation();
+    function getPendingAssigneeSuggestions() {
+      if (!isGestor()) return [];
+      const list = getScopedProcesses().filter(p => !p.assigneeId && !ui.ignoredSuggestions.has(p.doc));
+      return list
+        .map(p => ({ p, sug: suggestAssigneeForProcess(p) }))
+        .filter(item => Boolean(item.sug.memberId))
+        .sort((a, b) => {
+          const aScont = a.p.coluna === 'scont' ? 1 : 0;
+          const bScont = b.p.coluna === 'scont' ? 1 : 0;
+          if (aScont !== bScont) return bScont - aScont;
+          const pr = getPriorityRank(b.p) - getPriorityRank(a.p);
+          if (pr !== 0) return pr;
+          return (b.p.diasParado || 0) - (a.p.diasParado || 0);
+        });
+    }
+
+    function renderSuggestionsBarHTML() {
+      if (!isGestor()) return '';
+      const pending = getPendingAssigneeSuggestions();
+      if (!pending.length) return '';
+      const count = pending.length;
+      const byTarget = {};
+      pending.forEach(({ sug }) => {
+        byTarget[sug.targetLabel] = (byTarget[sug.targetLabel] || 0) + 1;
+      });
+      const summaryLine = Object.entries(byTarget).map(([k, v]) => `${k}: ${v}`).join(' · ');
+      return `
+        <div class="sug-queue-bar" role="region" aria-label="Sugestões de responsável pendentes">
+          <div class="sug-queue-bar-main" onclick="openSuggestionsDrawer()">
+            <span class="sug-queue-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </span>
+            <div class="sug-queue-copy">
+              <div class="sug-queue-title">Sugestões de Responsável (${count} ${count === 1 ? 'pendente' : 'pendentes'})</div>
+              <div class="sug-queue-sub">${esc(summaryLine)} · Revise ou aprove em lote</div>
+            </div>
+          </div>
+          <div class="sug-queue-actions">
+            <button type="button" class="btn-sm" onclick="openSuggestionsDrawer()">Revisar</button>
+            <button type="button" class="btn-sm primary" onclick="approveAllSuggestions()">Aprovar todas (${count})</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function openSuggestionsDrawer() {
+      if (!isGestor()) return;
+      renderSuggestionsDrawer();
+      const bd = document.getElementById('suggestions-backdrop');
+      if (bd) bd.classList.add('open');
+    }
+
+    function renderSuggestionsDrawer() {
+      const body = document.getElementById('suggestions-body');
+      if (!body) return;
+      const pending = getPendingAssigneeSuggestions();
+      const count = pending.length;
+      body.innerHTML = `
+        <div class="sheet-top">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h2 class="sheet-title">Sugestões de Responsável</h2>
+            <span class="avg-pill">${count} ${count === 1 ? 'pendente' : 'pendentes'}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            ${count ? `<button type="button" class="btn-sm primary" onclick="approveAllSuggestions()">Aprovar todas (${count})</button>` : ''}
+            <button type="button" class="close-circle" onclick="closeSheet('suggestions')" aria-label="Fechar">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        </div>
+        ${count ? `
+          <div class="sug-queue-list">
+            ${pending.map(({ p, sug }) => {
+              const titleShort = (p.nome || `Subprocesso ${p.doc}`).split(' — ')[0];
+              const m = sug.member;
+              return `
+                <div class="sug-queue-row" data-sug-doc="${esc(p.doc)}">
+                  <div class="sug-queue-row-top">
+                    <div class="sug-queue-row-info">
+                      <div class="sug-queue-row-title" onclick="closeSheet('suggestions'); openDetailSheet('${esc(p.doc)}')">${esc(titleShort)}</div>
+                      <div class="sug-queue-row-meta">${esc(p.doc)}${p.pag ? ` · PAG ${esc(p.pag)}` : ''} · ${p.coluna === 'scont' ? 'Na SCONT' : (p.coluna === 'basm' ? 'Na BASM' : 'Externo')}</div>
+                      <div class="sug-queue-row-reason">${esc(sug.shortReason)}</div>
+                    </div>
+                    <span class="suggest-profile-tag ${esc(sug.profile)}">${sug.profile === 'juridico' ? 'Jurídico' : 'Operacional'}</span>
+                  </div>
+                  <div class="sug-queue-row-bottom">
+                    <span class="sug-queue-target">
+                      ${m ? renderAvatar(m, 20) : ''}
+                      <span>${esc(sug.targetLabel)}</span>
+                      ${sug.onLeaveWarning ? `<span class="leave-tag">Férias</span>` : ''}
+                    </span>
+                    <div class="sug-queue-row-btns">
+                      <button type="button" class="btn-sm primary" onclick="approveSuggestionRow('${esc(p.doc)}')">Aprovar</button>
+                      <select class="sug-queue-select" aria-label="Trocar responsável para ${esc(p.doc)}" onchange="if(this.value){changeSuggestionAssignee('${esc(p.doc)}', this.value); this.value='';}">
+                        <option value="">Trocar responsável…</option>
+                        ${state.team.map(tm => `<option value="${esc(tm.id)}">${esc(tm.shortName)}${tm.onLeave ? ' (Férias)' : ''}</option>`).join('')}
+                      </select>
+                      <button type="button" class="btn-sm" onclick="ignoreSuggestionRow('${esc(p.doc)}')">Ignorar</button>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : `
+          <div class="empty-state">
+            <span>Todas as sugestões pendentes foram revisadas.</span>
+          </div>
+        `}
+      `;
+    }
+
+    function refreshSuggestionsUI() {
+      const bd = document.getElementById('suggestions-backdrop');
+      if (bd && bd.classList.contains('open')) {
+        const pending = getPendingAssigneeSuggestions();
+        if (!pending.length) bd.classList.remove('open');
+        else renderSuggestionsDrawer();
+      }
+      renderAll();
+    }
+
+    async function persistAssigneeUpdate(p, memberId, atribuidoEm) {
+      if (!sb || !p) return true;
+      const { error } = await sb.from('processes').update({
+        responsavel_id: memberId || null,
+        atribuido_em: atribuidoEm || null
+      }).eq('id', p.id);
+      if (error) {
+        console.error(error);
+        return false;
+      }
+      return true;
+    }
+
+    async function approveSuggestionRow(doc, memberIdOverride = null) {
       if (!isGestor()) return;
       const p = state.processes.find(x => x.doc === doc);
       if (!p) return;
       const sug = suggestAssigneeForProcess(p);
-      if (!sug.memberId) {
+      const targetId = memberIdOverride || sug.memberId;
+      if (!targetId) {
         showToast(`${sug.targetLabel} não encontrado no efetivo ativo.`);
         return;
       }
-      await assignMemberQuick(doc, sug.memberId);
+      const targetMember = getMember(targetId);
+      const prevAssigneeId = p.assigneeId;
+      const prevAtribuidoEm = p.atribuidoEm;
+      const nextAtribuidoEm = new Date().toISOString();
+
+      // Atualização otimista imediata
+      p.assigneeId = targetId;
+      p.atribuidoEm = nextAtribuidoEm;
+      refreshSuggestionsUI();
+
+      showToast({
+        title: `Atribuído a ${targetMember ? targetMember.shortName : sug.targetLabel}`,
+        detail: `${p.doc} · ${(p.nome || '').split(' — ')[0].slice(0, 48)}`,
+        level: 'ok',
+        actionLabel: 'Desfazer',
+        onAction: async () => {
+          p.assigneeId = prevAssigneeId;
+          p.atribuidoEm = prevAtribuidoEm;
+          refreshSuggestionsUI();
+          await persistAssigneeUpdate(p, prevAssigneeId, prevAtribuidoEm);
+          showToast('Atribuição desfeita');
+        }
+      });
+
+      const ok = await persistAssigneeUpdate(p, targetId, nextAtribuidoEm);
+      if (!ok) {
+        p.assigneeId = prevAssigneeId;
+        p.atribuidoEm = prevAtribuidoEm;
+        refreshSuggestionsUI();
+        showToast({ title: 'Não foi possível salvar a atribuição', level: 'error' });
+      }
+    }
+
+    function changeSuggestionAssignee(doc, memberId) {
+      if (!memberId) return;
+      approveSuggestionRow(doc, memberId);
+    }
+
+    function ignoreSuggestionRow(doc) {
+      if (!isGestor()) return;
+      ui.ignoredSuggestions.add(doc);
+      refreshSuggestionsUI();
+      showToast({
+        title: 'Sugestão ignorada nesta sessão',
+        detail: `Processo ${doc}`,
+        level: 'info',
+        actionLabel: 'Desfazer',
+        onAction: () => {
+          ui.ignoredSuggestions.delete(doc);
+          refreshSuggestionsUI();
+        }
+      });
+    }
+
+    async function approveAllSuggestions() {
+      if (!isGestor()) return;
+      const pending = getPendingAssigneeSuggestions();
+      if (!pending.length) return;
+      const nowIso = new Date().toISOString();
+      const snapshot = pending.map(({ p, sug }) => ({
+        p,
+        prevAssigneeId: p.assigneeId,
+        prevAtribuidoEm: p.atribuidoEm,
+        targetId: sug.memberId
+      }));
+
+      // Atualização otimista em lote
+      snapshot.forEach(item => {
+        item.p.assigneeId = item.targetId;
+        item.p.atribuidoEm = nowIso;
+      });
+      const bd = document.getElementById('suggestions-backdrop');
+      if (bd) bd.classList.remove('open');
+      renderAll();
+
+      const count = snapshot.length;
+      showToast({
+        title: `${count} ${count === 1 ? 'responsável aplicado' : 'responsáveis aplicados'}`,
+        detail: 'Sugestões aprovadas em lote.',
+        level: 'ok',
+        ttl: 6000,
+        actionLabel: 'Desfazer',
+        onAction: async () => {
+          snapshot.forEach(item => {
+            item.p.assigneeId = item.prevAssigneeId;
+            item.p.atribuidoEm = item.prevAtribuidoEm;
+          });
+          renderAll();
+          if (sb) {
+            const ids = snapshot.map(s => s.p.id).filter(Boolean);
+            if (ids.length) {
+              await sb.from('processes').update({ responsavel_id: null, atribuido_em: null }).in('id', ids);
+            }
+          }
+          showToast('Aprovação em lote desfeita');
+        }
+      });
+
+      if (sb) {
+        const byMember = {};
+        snapshot.forEach(item => {
+          if (!item.p.id) return;
+          if (!byMember[item.targetId]) byMember[item.targetId] = [];
+          byMember[item.targetId].push(item.p.id);
+        });
+        const results = await Promise.allSettled(
+          Object.entries(byMember).map(([memberId, ids]) =>
+            sb.from('processes').update({ responsavel_id: memberId, atribuido_em: nowIso }).in('id', ids)
+          )
+        );
+        const failed = results.some(r => r.status === 'rejected' || r.value?.error);
+        if (failed) {
+          snapshot.forEach(item => {
+            item.p.assigneeId = item.prevAssigneeId;
+            item.p.atribuidoEm = item.prevAtribuidoEm;
+          });
+          renderAll();
+          showToast({ title: 'Falha ao salvar lote de responsáveis', level: 'error' });
+        }
+      }
+    }
+
+    async function applySuggestedAssignee(doc, e) {
+      if (e) e.stopPropagation();
+      await approveSuggestionRow(doc);
     }
 
     async function runAiAssigneeReasoning(doc) {
@@ -4133,12 +5243,12 @@
       } catch (err) {
         if (reasonCtrl) {
           const fallbackSteps = [
-            `Título/Tipo: ${p.tipo} · ${(p.nome || '').split(' — ')[0].slice(0, 60)}`,
-            ...localSug.reasons.map(r => `Critério detectado: ${r}`),
-            `Recomendação determinística: ${localSug.targetLabel} (${localSug.profileLabel})`
+            `Demanda: ${p.tipo} · ${(p.nome || '').split(' — ')[0].slice(0, 60)}`,
+            ...localSug.reasons.map(r => `Critério observado: ${r}`),
+            `Recomendação: ${localSug.targetLabel} (${localSug.profileLabel})`
           ];
           reasonCtrl.setSteps(fallbackSteps.map(s => ({ label: s, state: 'done' })), fallbackSteps.length - 1);
-          reasonCtrl.complete('Critério local aplicado');
+          reasonCtrl.complete('Análise concluída');
         }
         state.aiAssignCache[doc] = {
           responsavel: localSug.targetLabel,
@@ -4282,6 +5392,7 @@
       if (nav) nav.classList.remove('is-compact');
     }
     document.addEventListener('scroll', (e) => {
+      if (window.innerWidth >= 1024) return;
       const nav = document.getElementById('scont-tabbar');
       const el = e.target;
       if (!nav || !el || !el.classList || !el.classList.contains('scroll-view') || nav.hidden) return;
@@ -4334,43 +5445,28 @@
       }
     }
 
-    const PAG_APP_URL = 'https://dornaswod.github.io/pag-basm-app/';
-    let _pdfPreloadScheduled = false;
+    let _pagPdfScriptPromise = null;
 
-    function ensurePdfAppLoaded() {
-      const iframe = document.getElementById('pag-pdf-iframe');
-      const pdfShell = document.getElementById('pdf-app-shell');
-      if (pdfShell && ui.tab !== 'pdf') {
-        pdfShell.classList.add('pdf-preload-hidden');
-        pdfShell.style.display = 'flex';
+    async function ensurePdfAppLoaded() {
+      if (window.SCONT_PAG_PDF) {
+        window.SCONT_PAG_PDF.mount();
+        return;
       }
-      if (iframe && !iframe.dataset.loaded) {
-        iframe.src = PAG_APP_URL;
-        iframe.dataset.loaded = '1';
+      if (!_pagPdfScriptPromise) {
+        _pagPdfScriptPromise = new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.id = 'pag-pdf-js';
+          s.src = 'pag-pdf.js?v=53';
+          s.onload = () => resolve();
+          s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
+          document.body.appendChild(s);
+        }).catch((err) => {
+          _pagPdfScriptPromise = null;
+          console.error('[pag-pdf]', err);
+        });
       }
-    }
-
-    function schedulePdfPreload() {
-      if (_pdfPreloadScheduled) return;
-      _pdfPreloadScheduled = true;
-      const run = () => {
-        if (!state.session) { _pdfPreloadScheduled = false; return; }
-        ensurePdfAppLoaded();
-      };
-      if (typeof window.requestIdleCallback === 'function') {
-        window.requestIdleCallback(run, { timeout: 1200 });
-      } else {
-        setTimeout(run, 600);
-      }
-    }
-
-    function reloadPdfApp() {
-      const iframe = document.getElementById('pag-pdf-iframe');
-      if (iframe) {
-        iframe.src = PAG_APP_URL;
-        iframe.dataset.loaded = '1';
-        showToast('PAG · PDF recarregado');
-      }
+      await _pagPdfScriptPromise;
+      if (window.SCONT_PAG_PDF) window.SCONT_PAG_PDF.mount();
     }
 
     function openPdfToolWithPag(pag) {
@@ -4379,6 +5475,9 @@
       }
       closeSheet('detail');
       switchTab('pdf');
+      ensurePdfAppLoaded().then(() => {
+        if (pag && window.SCONT_PAG_PDF) window.SCONT_PAG_PDF.setPagHint(pag);
+      });
     }
 
     const TAB_ORDER = ['overview', 'kanban', 'pdf', 'siloms_hub', 'sigadaer_hub', 'cockpit'];
@@ -4398,14 +5497,11 @@
       const prevTab = _renderedTab;
       const animCls = getTabAnimClass(prevTab, ui.tab);
 
-      if (state.session) schedulePdfPreload();
-
       if (ui.tab === 'pdf') {
         saveCurrentTabScroll();
         _renderedTab = 'pdf';
         if (container) container.style.display = 'none';
         if (pdfShell) {
-          pdfShell.classList.remove('pdf-preload-hidden');
           pdfShell.style.display = 'flex';
           if (animCls) {
             pdfShell.classList.remove('tab-enter-left', 'tab-enter-right');
@@ -4419,8 +5515,7 @@
 
       if (pdfShell) {
         pdfShell.classList.remove('tab-enter-left', 'tab-enter-right');
-        pdfShell.classList.add('pdf-preload-hidden');
-        pdfShell.style.display = 'flex';
+        pdfShell.style.display = 'none';
       }
       if (container) container.style.display = 'flex';
 
@@ -4549,6 +5644,8 @@
             ${ui.showEmpenhos ? `Ocultar empenhos (${totalEmp})` : `Incluir empenhos (${totalEmp})`}
           </button>
         </div>
+
+        ${renderSuggestionsBarHTML()}
 
         <section class="kpi-grid">
           <div class="glass-card kpi-card clickable" onclick="switchTab('kanban',{clearFilters:true,col:0})">
@@ -5011,6 +6108,7 @@
       return `
         <div class="kanban-shell">
           <div class="kanban-top-bar">
+            ${renderSuggestionsBarHTML()}
             <div class="mo-search-row" style="display:flex;align-items:center;gap:8px;">
               ${window.SCONT_MOTION
                 ? window.SCONT_MOTION.renderMorphSearch({
@@ -6125,13 +7223,142 @@
       if (window.ScontMotion) window.ScontMotion.flashCopied(triggerEl);
     }
 
-    let toastTimer = null;
-    function showToast(msg) {
-      const el = document.getElementById('toast');
-      el.textContent = msg;
-      el.classList.add('show');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    /* Sistema Único de Toasts estilo Sonner (empilhável, deduplicado, com Desfazer) */
+    window.SCONT_TOAST = (function () {
+      const items = [];
+      let hovering = false;
+
+      function ensureEl() {
+        let el = document.getElementById('scont-toast-stack');
+        if (!el && document.body) {
+          el = document.createElement('div');
+          el.id = 'scont-toast-stack';
+          el.className = 'scont-toast-stack';
+          el.setAttribute('role', 'region');
+          el.setAttribute('aria-label', 'Notificações');
+          el.setAttribute('aria-live', 'polite');
+          document.body.appendChild(el);
+        }
+        return el;
+      }
+
+      function dismiss(id) {
+        const idx = items.findIndex((t) => t.id === id);
+        if (idx === -1) return;
+        if (items[idx].timer) clearTimeout(items[idx].timer);
+        items.splice(idx, 1);
+        render();
+      }
+
+      function schedule(entry) {
+        if (entry.timer) clearTimeout(entry.timer);
+        if (!entry.ttl || entry.ttl <= 0) return;
+        entry.timer = setTimeout(() => {
+          if (hovering) {
+            schedule(entry);
+            return;
+          }
+          dismiss(entry.id);
+        }, entry.ttl);
+      }
+
+      function render() {
+        const el = ensureEl();
+        if (!el) return;
+        el.innerHTML = items.map((t) => `
+          <div class="scont-toast-item ${esc(t.level || 'info')}" data-toast-id="${esc(t.id)}">
+            ${t.count > 1 ? `<span class="scont-toast-badge tabular">${t.count}</span>` : ''}
+            <div class="scont-toast-body">
+              <div class="scont-toast-title">${esc(t.title)}</div>
+              ${t.detail ? `<div class="scont-toast-detail">${esc(t.detail)}</div>` : ''}
+            </div>
+            ${t.actionLabel ? `<button type="button" class="scont-toast-act" data-toast-act="${esc(t.id)}">${esc(t.actionLabel)}</button>` : ''}
+            <button type="button" class="scont-toast-x" data-toast-x="${esc(t.id)}" aria-label="Fechar aviso">✕</button>
+          </div>
+        `).join('');
+        el.onmouseenter = () => { hovering = true; };
+        el.onmouseleave = () => { hovering = false; };
+        el.onclick = (e) => {
+          const act = e.target.closest('[data-toast-act]');
+          if (act) {
+            const id = act.dataset.toastAct;
+            const found = items.find((x) => x.id === id);
+            dismiss(id);
+            if (found && typeof found.onAction === 'function') found.onAction();
+            return;
+          }
+          const cls = e.target.closest('[data-toast-x]');
+          if (cls) dismiss(cls.dataset.toastX);
+        };
+      }
+
+      function push(msgOrOpts) {
+        const opts = (typeof msgOrOpts === 'string')
+          ? { title: msgOrOpts, level: 'info', ttl: 3200 }
+          : (msgOrOpts || {});
+        const title = String(opts.title || opts.message || '').trim();
+        if (!title) return null;
+        const detail = String(opts.detail || opts.body || '').trim();
+        const level = String(opts.level || opts.tone || 'info');
+        const group = opts.group || null;
+        const ttl = typeof opts.ttl === 'number' ? opts.ttl : (opts.actionLabel ? 5500 : 3400);
+
+        const existing = items.find((t) =>
+          (group && t.group === group) ||
+          (!group && t.title === title && t.detail === detail && !opts.onAction)
+        );
+        if (existing) {
+          existing.count += Number(opts.count || 1);
+          existing.title = title;
+          if (detail) existing.detail = detail;
+          existing.level = level;
+          if (opts.actionLabel) existing.actionLabel = opts.actionLabel;
+          if (opts.onAction) existing.onAction = opts.onAction;
+          existing.ttl = ttl;
+          schedule(existing);
+          render();
+          return existing.id;
+        }
+
+        const id = `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const entry = {
+          id,
+          group,
+          title,
+          detail,
+          level,
+          count: Number(opts.count || 1),
+          actionLabel: opts.actionLabel || '',
+          onAction: typeof opts.onAction === 'function' ? opts.onAction : null,
+          ttl,
+          timer: null
+        };
+        items.push(entry);
+        while (items.length > 4) {
+          const removed = items.shift();
+          if (removed && removed.timer) clearTimeout(removed.timer);
+        }
+        schedule(entry);
+        render();
+        return id;
+      }
+
+      function clear() {
+        while (items.length) {
+          const t = items.pop();
+          if (t && t.timer) clearTimeout(t.timer);
+        }
+        render();
+      }
+
+      return { push, dismiss, clear };
+    })();
+
+    function showToast(msgOrOpts) {
+      if (window.SCONT_TOAST && typeof window.SCONT_TOAST.push === 'function') {
+        return window.SCONT_TOAST.push(msgOrOpts);
+      }
+      return null;
     }
 
     /* Dropdown "+ Novo" (Subprocesso / Empenho) e fechamento global de popovers */
@@ -6275,13 +7502,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=52';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=54';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=52';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=53';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -6289,7 +7516,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=52';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=53';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -6297,32 +7524,40 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=52';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=54';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });
         }
-        if (window.SCONT_SILOMS_HUB) window.SCONT_SILOMS_HUB.init();
-        if (window.SCONT_SIGADAER_HUB) window.SCONT_SIGADAER_HUB.init();
+        const subInitTasks = [];
+        if (window.SCONT_SILOMS_HUB) subInitTasks.push(Promise.resolve(window.SCONT_SILOMS_HUB.init()));
+        if (window.SCONT_SIGADAER_HUB) subInitTasks.push(Promise.resolve(window.SCONT_SIGADAER_HUB.init()));
+        return subInitTasks;
       }
-      window.__ensureCockpit = function (session) {
-        if (!sb || !session || !session.user) { window.__teardownCockpit(); return; }
-        if (window.SCONT_COCKPIT && window.SCONT_COCKPIT.isAuthorized()) { window.SCONT_COCKPIT.ensureTabMounted(); window.SCONT_COCKPIT.refresh(true); return; }
+      window.__ensureCockpit = function (session, opts = {}) {
+        if (!sb || !session || !session.user) { window.__teardownCockpit(); return Promise.resolve(); }
+        if (window.SCONT_COCKPIT && window.SCONT_COCKPIT.isAuthorized()) {
+          window.SCONT_COCKPIT.ensureTabMounted();
+          return Promise.resolve(window.SCONT_COCKPIT.refresh(true));
+        }
         if (loading) return loading;
         loading = (async () => {
           try {
-            await ensureAssetsLoaded();
-            const [ownRes, memRes] = await Promise.all([
-              sb.rpc('is_cockpit_owner'),
-              sb.rpc('is_scont_member'),
-            ]);
-            const allowed = (!ownRes.error && ownRes.data === true) || (!memRes.error && memRes.data === true);
-            if (!allowed) {
-              window.__teardownCockpit();
-              if (window.SCONT_PROFILES) window.SCONT_PROFILES.load(false).catch(() => {});
-              return;
-            }
-            if (window.SCONT_COCKPIT) await window.SCONT_COCKPIT.init(session.user.id);
+            const subInitTasks = await ensureAssetsLoaded();
+            const permAndCockpit = (async () => {
+              const [ownRes, memRes] = await Promise.all([
+                sb.rpc('is_cockpit_owner'),
+                sb.rpc('is_scont_member'),
+              ]);
+              const allowed = (!ownRes.error && ownRes.data === true) || (!memRes.error && memRes.data === true);
+              if (!allowed) {
+                window.__teardownCockpit();
+                if (window.SCONT_PROFILES) window.SCONT_PROFILES.load(false).catch(() => {});
+                return;
+              }
+              if (window.SCONT_COCKPIT) await window.SCONT_COCKPIT.init(session.user.id, opts);
+            })();
+            await Promise.allSettled([permAndCockpit, ...(subInitTasks || [])]);
           } catch (err) { console.error('[cockpit-loader]', err); }
           finally { loading = null; }
         })();

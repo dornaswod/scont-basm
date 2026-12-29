@@ -240,78 +240,20 @@
   const esc = (v) => host().esc ? host().esc(String(v ?? "")) : String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmtDate = (iso) => !iso ? "—" : (host().fmtDateTimeBR ? host().fmtDateTimeBR(iso) : new Date(iso).toLocaleString("pt-BR"));
 
-  function ensureToastStack() {
-    let stack = document.getElementById("ck-toast-stack");
-    if (!stack) {
-      stack = document.createElement("div");
-      stack.id = "ck-toast-stack";
-      stack.className = "ck-toast-stack";
-      stack.setAttribute("aria-live", "polite");
-      document.body.appendChild(stack);
-    }
-    return stack;
-  }
-
-  function renderToastStack(bumpedId = null) {
-    const stack = ensureToastStack();
-    stack.innerHTML = cs.toasts.map((t) => `
-      <div class="ck-toast-item ${esc(t.level || "info")} ${t.id === bumpedId ? "bump" : ""}" data-ck-toast="${esc(t.id)}">
-        ${t.count > 1 ? `<span class="ck-toast-badge tabular">${t.count}</span>` : ""}
-        <div class="ck-toast-body">
-          <div class="ck-toast-title">${esc(t.title)}</div>
-          ${t.detail ? `<div class="ck-toast-detail">${esc(t.detail)}</div>` : ""}
-        </div>
-        ${t.actionLabel ? `<button type="button" class="ck-toast-act" data-ck-toast-act="${esc(t.id)}">${esc(t.actionLabel)}</button>` : ""}
-        <button type="button" class="ck-toast-x" data-ck-toast-x="${esc(t.id)}" aria-label="Fechar">✕</button>
-      </div>`).join("");
-    stack.onclick = (e) => {
-      const act = e.target.closest("[data-ck-toast-act]");
-      if (act) {
-        const item = cs.toasts.find((x) => x.id === act.dataset.ckToastAct);
-        if (item?.onAction) item.onAction();
-        removeToast(act.dataset.ckToastAct);
-        return;
-      }
-      const cls = e.target.closest("[data-ck-toast-x]");
-      if (cls) removeToast(cls.dataset.ckToastX);
-    };
-  }
-
-  function removeToast(id) {
-    const idx = cs.toasts.findIndex((t) => t.id === id);
-    if (idx === -1) return;
-    if (cs.toasts[idx].timer) clearTimeout(cs.toasts[idx].timer);
-    cs.toasts.splice(idx, 1);
-    renderToastStack();
-  }
-
-  function pushToast({ group = null, title, detail = "", level = "info", count = 1, actionLabel = "", onAction = null, ttl = 5200 }) {
-    const existing = group ? cs.toasts.find((t) => t.group === group) : null;
-    if (existing) {
-      existing.count += count;
-      existing.title = title;
-      if (detail) existing.detail = detail;
-      if (actionLabel) existing.actionLabel = actionLabel;
-      if (onAction) existing.onAction = onAction;
-      if (existing.timer) clearTimeout(existing.timer);
-      existing.timer = setTimeout(() => removeToast(existing.id), ttl);
-      renderToastStack(existing.id);
+  function pushToast({ group = null, title, detail = "", level = "info", count = 1, actionLabel = "", onAction = null, ttl = 4800 }) {
+    if (window.SCONT_TOAST && typeof window.SCONT_TOAST.push === "function") {
+      window.SCONT_TOAST.push({ group, title, detail, level, count, actionLabel, onAction, ttl });
       return;
     }
-    const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const entry = { id, group, title, detail, level, count, actionLabel, onAction, timer: null };
-    entry.timer = setTimeout(() => removeToast(id), ttl);
-    cs.toasts.unshift(entry);
-    while (cs.toasts.length > 3) {
-      const old = cs.toasts.pop();
-      if (old?.timer) clearTimeout(old.timer);
-    }
-    renderToastStack();
+    if (host().showToast) host().showToast(title);
   }
 
   function toast(m) {
-    if (host().ui?.tab === "cockpit") pushToast({ title: String(m || ""), level: "info", ttl: 3200 });
-    else if (host().showToast) host().showToast(m);
+    if (window.SCONT_TOAST && typeof window.SCONT_TOAST.push === "function") {
+      window.SCONT_TOAST.push(typeof m === "string" ? { title: m, level: "info", ttl: 3200 } : m);
+    } else if (host().showToast) {
+      host().showToast(m);
+    }
   }
 
   function copyText(txt, okMsg) {
@@ -3315,8 +3257,9 @@
     };
   }
 
-  async function init(userId) {
+  async function init(userId, opts = {}) {
     if (!userId || !sb()) { teardown(); return false; }
+    const deferRender = Boolean(opts.deferRender || window.__SCONT_HYDRATING);
     let isOwner = false;
     let isMember = false;
     try {
@@ -3342,9 +3285,9 @@
     loadProfilesCatalog(false).catch(() => {});
     loadFlowsCatalog(false).catch(() => {});
     loadSubprocessDocsIndex(false).catch(() => {});
-    if (hydrateCockpitCache()) { updateTabDot(); rerender(); }
+    if (hydrateCockpitCache() && !deferRender) { updateTabDot(); rerender(); }
     await refresh(true);
-    if (window.SCONT_NOTIF && typeof window.SCONT_NOTIF.refresh === "function") window.SCONT_NOTIF.refresh();
+    if (!deferRender && window.SCONT_NOTIF && typeof window.SCONT_NOTIF.refresh === "function") window.SCONT_NOTIF.refresh();
     return true;
   }
 
@@ -6400,7 +6343,8 @@
     pop.style.right = `${right}px`;
   }
 
-  function renderNotifCenter() {
+  function renderNotifCenter(opts = {}) {
+    if (window.__SCONT_HYDRATING) return;
     const btn = document.getElementById("hub-notif-btn");
     const badge = document.getElementById("hub-notif-badge");
     const pop = document.getElementById("hub-notif-popover");
@@ -6420,17 +6364,22 @@
     const badgeVal = alertCount > 0
       ? (running.length > 0 ? `${running.length}` : String(Math.min(99, failedRecent.length + dilSum.radarCount)))
       : 0;
-    if (window.ScontMotion && typeof window.ScontMotion.setBadge === "function") {
-      window.ScontMotion.setBadge(badge, badgeVal, { bellEl: btn });
-    } else if (alertCount > 0) {
-      badge.textContent = badgeVal;
-      badge.style.display = "inline-flex";
-    } else {
-      badge.style.display = "none";
-    }
-    if (alertCount > 0) {
-      badge.classList.toggle("running", running.length > 0);
-      badge.classList.toggle("error", running.length === 0 && failedRecent.length > 0);
+    const badgeKey = `${badgeVal}|${running.length > 0 ? "r" : ""}|${failedRecent.length > 0 ? "e" : ""}`;
+    if (notifState._lastBadgeKey !== badgeKey) {
+      notifState._lastBadgeKey = badgeKey;
+      if (!opts.silent && window.ScontMotion && typeof window.ScontMotion.setBadge === "function") {
+        window.ScontMotion.setBadge(badge, badgeVal, { bellEl: btn });
+      } else if (alertCount > 0) {
+        badge.textContent = String(badgeVal);
+        badge.style.display = "inline-flex";
+      } else {
+        badge.textContent = "0";
+        badge.style.display = "none";
+      }
+      if (alertCount > 0) {
+        badge.classList.toggle("running", running.length > 0);
+        badge.classList.toggle("error", running.length === 0 && failedRecent.length > 0);
+      }
     }
 
     if (!notifState.open) {
