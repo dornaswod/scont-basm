@@ -686,6 +686,13 @@
 
   let _lastLocalProbeAt = 0;
   async function detectLocalAgent(force = false) {
+    // A descoberta de estações ativas já ocorre via tabela cockpit_agent_status no Supabase.
+    // A sonda HTTP local em 127.0.0.1:8765 só é usada se explicitamente habilitada, evitando ERR_FAILED no console.
+    if (localStorage.getItem("scont_enable_local_bridge") !== "1") {
+      cs.localAgent = null;
+      cs.localAgentId = "";
+      return "";
+    }
     if (!force && (Date.now() - _lastLocalProbeAt) < 12000) return cs.localAgentId || "";
     _lastLocalProbeAt = Date.now();
     try {
@@ -702,7 +709,7 @@
         }
       }
     } catch {
-      // Sem agente local rodando nesta máquina — usará estação online disponível (ex.: iMac da base)
+      // Sem agente local rodando nesta máquina — usará estação online disponível
     }
     cs.localAgent = null;
     cs.localAgentId = "";

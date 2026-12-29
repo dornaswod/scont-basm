@@ -677,11 +677,6 @@
 
   function getSelectedItem() {
     if (!sg.selectedKey) return null;
-    if (sg.selectedKey.startsWith("zimbra:")) {
-      const zid = sg.selectedKey.slice(7);
-      const msg = window.SCONT_ZIMBRA_HUB?.getMessageById?.(zid) || null;
-      return msg ? { kind: "zimbra", data: msg } : null;
-    }
     if (sg.selectedKey.startsWith("proc:")) {
       const pid = sg.selectedKey.slice(5);
       const proc = sg.processos.find((p) => String(p.proc_id) === pid);
@@ -697,6 +692,47 @@
       return doc ? { kind: "doc", data: doc } : null;
     }
     return null;
+  }
+
+  function hydrateDocCacheFromDb(doc) {
+    if (!doc || !doc.doc_id) return null;
+    const did = String(doc.doc_id);
+    const raw = (doc.raw && typeof doc.raw === "object") ? doc.raw : {};
+    const prev = sg.detailCache[did] || {};
+    const next = { ...prev };
+    if (!next.conteudo_texto && typeof raw.conteudo_texto === "string" && raw.conteudo_texto.trim()) {
+      next.conteudo_texto = raw.conteudo_texto;
+    }
+    if ((!Array.isArray(next.anexos) || !next.anexos.length) && Array.isArray(raw.anexos) && raw.anexos.length) {
+      next.anexos = raw.anexos;
+    }
+    if ((!Array.isArray(next.expedicoes) || !next.expedicoes.length) && Array.isArray(raw.expedicoes) && raw.expedicoes.length) {
+      next.expedicoes = raw.expedicoes;
+    }
+    if (!next.pdfStoragePath && typeof raw.pdf_storage_path === "string" && raw.pdf_storage_path.trim()) {
+      next.pdfStoragePath = raw.pdf_storage_path.trim();
+    }
+    if (!next.pdfSizeBytes && raw.pdf_size_bytes) {
+      next.pdfSizeBytes = Number(raw.pdf_size_bytes || 0);
+    }
+    sg.detailCache[did] = next;
+    return next;
+  }
+
+  async function trySignCachedStoragePdf(did, doc) {
+    if (!sb() || !did) return "";
+    const storagePath = (doc?.raw && typeof doc.raw === "object" && doc.raw.pdf_storage_path)
+      ? String(doc.raw.pdf_storage_path).trim()
+      : `sigadaer/previews/${did}.pdf`;
+    try {
+      const { data, error } = await sb().storage.from("cockpit-files").createSignedUrl(storagePath, 600);
+      if (error || !data?.signedUrl) return "";
+      const head = await fetch(data.signedUrl, { method: "HEAD", mode: "cors" });
+      if (!head.ok) return "";
+      return data.signedUrl;
+    } catch (_) {
+      return "";
+    }
   }
 
   function extractAgentTelemetry(agents) {
@@ -721,26 +757,9 @@
   }
 
   async function probeLocalBridgeSilent() {
-    if (sg.localBridgeChecked || typeof window === "undefined") return;
+    // Telemetria de IA local e sessão já chega via tabela cockpit_agent_status do Supabase;
+    // não sondar 127.0.0.1:8765 no navegador evita erros CORS/ERR_FAILED no console.
     sg.localBridgeChecked = true;
-    // Apenas sonda silenciosamente em contexto local/desktop sem bloquear HTTPS mobile
-    const hostName = window.location?.hostname || "";
-    if (!/^(localhost|127\.0\.0\.1)$/i.test(hostName) && window.location?.protocol === "https:") return;
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 1100);
-      const res = await fetch("http://127.0.0.1:8765/health", { signal: ctrl.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.local_ai) {
-          sg.localAi = { ...data.local_ai, source: "local_bridge" };
-          if (isCurrentTab()) rerender();
-        }
-      }
-    } catch (_) {
-      // Silencioso: normal em iPhone ou Mac sem agente local rodando
-    }
   }
 
   function updateTabBadge() {
@@ -828,7 +847,19 @@
       sg.loaded = true;
       sg.updatedAt = new Date().toISOString();
       updateTabBadge();
-      probeLocalBridgeSilent();
+      if (isDesktopMasterDetail() && !sg.selectedKey) {
+        const firstList = getFilteredItems();
+        if (firstList.length > 0) {
+          const first = firstList[0];
+          const firstKey = sg.caixa === "PROCESSOS" && !sg.remoteSearch.active
+            ? `proc:${first.proc_id}`
+            : `doc:${first.doc_id}`;
+          sg.selectedKey = firstKey;
+          if (firstKey.startsWith("doc:")) {
+            hydrateDocCacheFromDb(first);
+          }
+        }
+      }
       if (!window.__SCONT_HYDRATING) {
         rerender();
         if (host().ui?.tab === "siloms_hub" && window.SCONT_SILOMS_HUB?.rerender) {
@@ -1156,8 +1187,14 @@
     delete sg.pendingJobs[job.id];
 
     const st = String(job.status || "").toLowerCase();
-    const summary = job.result_summary || {};
-    const items = Array.isArray(job.result_items) ? job.result_items : [];
+    // Jobs read_only e dry_run gravam o retorno em preview_summary / preview_items no Supabase;
+    // jobs execute gravam em result_summary / result_items.
+    const summary = (job.result_summary && typeof job.result_summary === "object" && Object.keys(job.result_summary).length > 0)
+      ? job.result_summary
+      : ((job.preview_summary && typeof job.preview_summary === "object") ? job.preview_summary : {});
+    const items = (Array.isArray(job.result_items) && job.result_items.length > 0)
+      ? job.result_items
+      : (Array.isArray(job.preview_items) ? job.preview_items : []);
     const ok = st === "completed";
     const awaiting = st === "awaiting_approval";
     const errMsg = job.error_message || summary.error || summary.message || "";
@@ -1633,7 +1670,7 @@
             id="sg-search-input"
             type="search"
             class="sg-search-input"
-            placeholder="Buscar NUP, assunto, origem ou contrato… (Enter busca no acervo)"
+            placeholder="Buscar NUP, assunto, origem ou contrato…"
             value="${qEsc}"
             oninput="window.SCONT_SIGADAER_HUB.setQuery(this.value)"
             onkeydown="if(event.key==='Enter'){event.preventDefault();window.SCONT_SIGADAER_HUB.triggerRemoteSearch();}"
@@ -1736,40 +1773,34 @@
   }
 
   function renderListHTML() {
-    const showSig = sg.originFilter === "all" || sg.originFilter === "sigadaer";
-    const showZm = sg.originFilter === "all" || sg.originFilter === "zimbra_inst" || sg.originFilter === "zimbra_pessoal";
-    const zmHub = window.SCONT_ZIMBRA_HUB || null;
-    const zmItems = showZm && zmHub && typeof zmHub.getUnifiedMessages === "function"
-      ? zmHub.getUnifiedMessages({ origin: sg.originFilter, query: sg.q })
-      : [];
-    const sigItems = showSig ? getFilteredItems() : [];
+    const sigItems = getFilteredItems();
 
-    if (!sg.loaded && sg.loading && showSig && !zmItems.length) {
+    if (!sg.loaded && sg.loading) {
       return `<div class="sg-empty-state">Carregando expedientes do SIGADAER…</div>`;
     }
-    if (!sigItems.length && !zmItems.length) {
+    if (!sigItems.length) {
       return `
         <div class="sg-empty-state">
-          <div class="sg-empty-title">Nenhum item encontrado</div>
+          <div class="sg-empty-title">Nenhum expediente encontrado</div>
           <div class="sg-empty-sub">
             ${sg.q
-              ? `Sem resultados locais para "${esc(sg.q)}".${showSig ? " Pressione <strong>Enter</strong> para consultar o acervo SIGADAER." : ""}`
+              ? `Sem resultados locais para "${esc(sg.q)}". Pressione <strong>Enter</strong> para consultar o acervo SIGADAER.`
               : (sg.quickFilter !== "all"
-                ? `Nenhum item corresponde ao filtro ativo. <button type="button" class="sg-ghost-link" onclick="window.SCONT_SIGADAER_HUB.clearQuickFilter()">Limpar filtro</button>`
-                : "Nenhum expediente ou e-mail sincronizado nesta visão.")}
+                ? `Nenhum expediente corresponde ao filtro ativo. <button type="button" class="sg-ghost-link" onclick="window.SCONT_SIGADAER_HUB.clearQuickFilter()">Limpar filtro</button>`
+                : "Nenhum expediente sincronizado nesta caixa.")}
           </div>
         </div>`;
     }
 
     const chunks = [];
 
-    if (showSig && sigItems.length) {
+    if (sigItems.length) {
       if (sg.caixa === "PROCESSOS" && !sg.remoteSearch.active) {
         chunks.push(sigItems.map((p) => {
           const key = `proc:${p.proc_id}`;
           const active = sg.selectedKey === key;
           return `
-            <button type="button" class="sg-mail-row ${active ? "is-selected" : ""}" onclick="window.SCONT_SIGADAER_HUB.selectItem('${esc(key)}')">
+            <button type="button" class="sg-mail-row ${active ? "is-selected" : ""}" data-sg-id="${esc(key)}" onclick="window.SCONT_SIGADAER_HUB.selectItem('${esc(key)}')">
               <div class="sg-mail-gutter"></div>
               <div class="sg-mail-content">
                 <div class="sg-mail-line1">
@@ -1796,7 +1827,7 @@
           const numLabel = d.numero || d.numero_sigad || `#${d.doc_id}`;
 
           return `
-            <button type="button" class="sg-mail-row ${active ? "is-selected" : ""} ${d.nao_lido ? "is-unread" : ""}" onclick="window.SCONT_SIGADAER_HUB.selectItem('${esc(key)}')">
+            <button type="button" class="sg-mail-row ${active ? "is-selected" : ""} ${d.nao_lido ? "is-unread" : ""}" data-sg-id="${esc(key)}" onclick="window.SCONT_SIGADAER_HUB.selectItem('${esc(key)}')">
               <div class="sg-mail-gutter">
                 ${d.nao_lido ? `<span class="sg-unread-dot" aria-label="Não lido"></span>` : ""}
               </div>
@@ -1820,10 +1851,6 @@
             </button>`;
         }).join(""));
       }
-    }
-
-    if (showZm && zmItems.length) {
-      chunks.push(zmItems.map((m) => renderUnifiedZimbraRowHTML(m)).join(""));
     }
 
     return chunks.join("");
@@ -1988,18 +2015,33 @@
     const canvas = document.getElementById(`sg-oficio-canvas-${did}`);
     if (!canvas) return;
 
+    const renderKey = `${cache.pdfUrl}|${vs.page || 1}|${vs.zoom || 100}`;
+    if (vs.rendering && vs.activeRenderKey === renderKey && vs.activeCanvas === canvas) {
+      return;
+    }
+    if (vs.activeRenderTask && typeof vs.activeRenderTask.cancel === "function") {
+      try { vs.activeRenderTask.cancel(); } catch (_) {}
+      vs.activeRenderTask = null;
+    }
+    const seq = (vs.renderSeq || 0) + 1;
+    vs.renderSeq = seq;
     vs.rendering = true;
+    vs.activeRenderKey = renderKey;
+    vs.activeCanvas = canvas;
     try {
       const pdfjs = await ensurePdfJsLoaded();
+      if (vs.renderSeq !== seq) return;
       let entry = pdfDocInstances.get(did);
       if (!entry || entry.url !== cache.pdfUrl) {
         const resp = await fetch(cache.pdfUrl, { mode: "cors" });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const buf = await resp.arrayBuffer();
+        if (vs.renderSeq !== seq) return;
         const pdfDoc = await pdfjs.getDocument({ data: buf }).promise;
         entry = { url: cache.pdfUrl, pdfDoc };
         pdfDocInstances.set(did, entry);
       }
+      if (vs.renderSeq !== seq) return;
       const total = entry.pdfDoc.numPages || 1;
       const targetPage = Math.max(1, Math.min(total, vs.page || 1));
       const changedMeta = vs.numPages !== total || vs.page !== targetPage;
@@ -2007,7 +2049,10 @@
       vs.page = targetPage;
 
       const page = await entry.pdfDoc.getPage(targetPage);
-      const stage = canvas.parentElement;
+      if (vs.renderSeq !== seq) return;
+      const curCanvas = document.getElementById(`sg-oficio-canvas-${did}`);
+      if (!curCanvas) return;
+      const stage = curCanvas.parentElement;
       const availW = Math.max(320, (stage ? stage.clientWidth - 24 : 620));
       const baseVp = page.getViewport({ scale: 1 });
       const fitScale = availW / Math.max(1, baseVp.width);
@@ -2015,14 +2060,17 @@
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const vp = page.getViewport({ scale: scale * dpr });
 
-      canvas.width = Math.round(vp.width);
-      canvas.height = Math.round(vp.height);
-      canvas.style.width = `${Math.round(vp.width / dpr)}px`;
-      canvas.style.height = `${Math.round(vp.height / dpr)}px`;
+      curCanvas.width = Math.round(vp.width);
+      curCanvas.height = Math.round(vp.height);
+      curCanvas.style.width = `${Math.round(vp.width / dpr)}px`;
+      curCanvas.style.height = `${Math.round(vp.height / dpr)}px`;
 
-      const ctx = canvas.getContext("2d");
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const ctx = curCanvas.getContext("2d");
+      ctx.clearRect(0, 0, curCanvas.width, curCanvas.height);
+      const task = page.render({ canvasContext: ctx, viewport: vp });
+      vs.activeRenderTask = task;
+      await task.promise;
+      if (vs.renderSeq !== seq) return;
 
       const pageLabel = document.getElementById(`sg-oficio-page-label-${did}`);
       if (pageLabel) pageLabel.textContent = `${vs.page} / ${vs.numPages}`;
@@ -2034,11 +2082,22 @@
         const badge = document.getElementById(`sg-oficio-pages-meta-${did}`);
         if (badge) badge.textContent = `${vs.numPages} pág.`;
       }
-    } catch (_) {
-      vs.fallbackIframe = true;
+    } catch (err) {
+      if (err && (err.name === "RenderingCancelledException" || vs.renderSeq !== seq)) return;
+      // Fallback sólido: se houver texto extraído, exibe o texto estruturado (nunca tela branca);
+      // caso contrário, exibe fallback seguro com link para abrir/baixar PDF.
+      if (String(cache.conteudo_texto || "").trim()) {
+        vs.mode = "text";
+        vs.pdfRenderFallbackNote = "Visualização em texto estruturado ativada automaticamente. Você ainda pode baixar o PDF acima.";
+      } else {
+        vs.fallbackIframe = true;
+      }
       rerender();
     } finally {
-      vs.rendering = false;
+      if (vs.renderSeq === seq) {
+        vs.rendering = false;
+        vs.activeRenderTask = null;
+      }
     }
   }
 
@@ -2093,6 +2152,7 @@
           </div>` : ""}
 
         ${cache.pdfError ? `<div class="sg-inline-err">${esc(cache.pdfError)}</div>` : ""}
+        ${vs.pdfRenderFallbackNote && activeMode === "text" ? `<div class="sg-oficio-fallback-note">${esc(vs.pdfRenderFallbackNote)}</div>` : ""}
 
         ${hasPdf && activeMode === "pdf" ? (
           vs.fallbackIframe
@@ -2102,8 +2162,7 @@
           <div class="sg-oficio-text-viewer">${esc(cache.conteudo_texto)}</div>
         ` : (!cache.pdfLoading ? `
           <div class="sg-oficio-empty">
-            <span>Clique em <strong>Carregar Ofício</strong> para visualizar o PDF diretamente aqui no Hub (sem abrir janelas extras).</span>
-            <a class="sg-ghost-link" href="${esc(deepLink)}" target="_blank" rel="noopener noreferrer">Abrir no SIGADAER ↗</a>
+            <span>Clique em <strong>Carregar Ofício</strong> para visualizar o PDF ou texto integral diretamente aqui no Hub.</span>
           </div>` : ""))}
       </section>
     `;
@@ -2358,9 +2417,7 @@
       <section class="sg-detail-card sg-actions-card">
         <div class="sg-detail-card-head">
           <span class="sg-sec-label">Ações do Expediente</span>
-          <a class="sg-ghost-link" href="${esc(deepLink)}" target="_blank" rel="noopener noreferrer" title="Abrir este documento no SIGADAER normal (para redigir, editar, aprovar ou assinar)">
-            Abrir no SIGADAER ↗
-          </a>
+          <span class="sg-sec-meta">Validação prévia antes de efetivar</span>
         </div>
 
         <div class="sg-action-tabs" role="tablist" aria-label="Ação no SIGADAER">
@@ -2483,13 +2540,6 @@
         </div>`;
     }
 
-    if (sel.kind === "zimbra") {
-      if (window.SCONT_ZIMBRA_HUB && typeof window.SCONT_ZIMBRA_HUB.renderDetailHTML === "function") {
-        return `<div class="zm-embedded-detail">${window.SCONT_ZIMBRA_HUB.renderDetailHTML(sel.data)}</div>`;
-      }
-      return `<div class="sg-muted-copy">Módulo de e-mail indisponível no momento.</div>`;
-    }
-
     if (sel.kind === "proc") {
       const p = sel.data;
       const ctt = resolveLinkedContrato(p);
@@ -2522,7 +2572,7 @@
     const ctt = resolveLinkedContrato(d);
     const prazo = fmtPrazoBadge(d, triage);
     const deepLink = buildDocDeepLink(d);
-    const cache = sg.detailCache[d.doc_id] || {};
+    const cache = hydrateDocCacheFromDb(d) || sg.detailCache[d.doc_id] || {};
     const expSt = sg.exportState[d.doc_id] || {};
     const encs = Array.isArray(cache.encaminhamentos)
       ? cache.encaminhamentos
@@ -2539,8 +2589,13 @@
 
     return `
       <div class="sg-detail-head">
-        <div class="sg-detail-kicker">
-          ${esc(d.tipo || "Documento")}${d.numero ? ` · Nº ${esc(d.numero)}` : ""}${d.numero_sigad ? ` · SIGAD ${esc(d.numero_sigad)}` : ""}
+        <div class="sg-detail-head-top">
+          <div class="sg-detail-kicker">
+            ${esc(d.tipo || "Documento")}${d.numero ? ` · Nº ${esc(d.numero)}` : ""}${d.numero_sigad ? ` · SIGAD ${esc(d.numero_sigad)}` : ""}
+          </div>
+          <a class="sg-secondary-btn sm sg-open-sigad-btn" href="${esc(deepLink)}" target="_blank" rel="noopener noreferrer" title="Abrir este expediente no SIGADAER oficial">
+            Abrir no SIGADAER ↗
+          </a>
         </div>
         <h3 class="sg-detail-title">${esc(d.assunto || "Sem assunto informado")}</h3>
         <div class="sg-detail-pills">
@@ -2630,11 +2685,18 @@
         <div class="sg-detail-section">
           <div class="sg-sec-label">Anexos (${anexos.length})</div>
           <div class="sg-mini-rows">
-            ${anexos.map((a) => `
-              <div class="sg-mini-row">
-                <strong>${esc(a.nome || "Anexo")}</strong>
-                <span>${[a.tipo, a.extensao, a.data_anexacao].filter(Boolean).map(esc).join(" · ")}</span>
-              </div>`).join("")}
+            ${anexos.map((a) => {
+              const attHref = a.url || deepLink;
+              const extBadge = String(a.extensao || "arq").toUpperCase();
+              return `
+                <a class="sg-mini-row sg-att-link" href="${esc(attHref)}" target="_blank" rel="noopener noreferrer" title="Abrir anexo no SIGADAER">
+                  <span class="sg-att-main">
+                    <span class="sg-att-ext">${esc(extBadge)}</span>
+                    <strong>${esc(a.nome || "Anexo")}</strong>
+                  </span>
+                  <span class="sg-att-meta">${[a.data_anexacao, a.adicionado_por].filter(Boolean).map(esc).join(" · ")} ↗</span>
+                </a>`;
+            }).join("")}
           </div>
         </div>` : ""}
 
@@ -2651,8 +2713,7 @@
         </div>` : ""}
 
       <div class="sg-readonly-foot">
-        Para redigir, editar, aprovar, assinar com token ou expedir este documento, abra a aba oficial do SIGADAER.
-        <a class="sg-ghost-link" href="${esc(deepLink)}" target="_blank" rel="noopener noreferrer">Abrir no SIGADAER ↗</a>
+        Para redigir, editar, aprovar, assinar com token ou expedir este documento, utilize a aba oficial do SIGADAER.
       </div>
     `;
   }
@@ -2827,14 +2888,36 @@
 
   function renderBody() {
     syncModalPortal();
-    const sel = getSelectedItem();
-    const showSigControls = sg.originFilter === "all" || sg.originFilter === "sigadaer";
+    let sel = getSelectedItem();
+    if (!sel && isDesktopMasterDetail() && sg.loaded) {
+      const items = getFilteredItems();
+      if (items.length > 0) {
+        const first = items[0];
+        sg.selectedKey = sg.caixa === "PROCESSOS" && !sg.remoteSearch.active
+          ? `proc:${first.proc_id}`
+          : `doc:${first.doc_id}`;
+        sel = getSelectedItem();
+      }
+    }
+    if (sel?.kind === "doc") {
+      const did = String(sel.data.doc_id);
+      const cache = hydrateDocCacheFromDb(sel.data);
+      if (cache?.pdfUrl) {
+        scheduleRenderPdfCanvas(did);
+      } else if (!cache?.pdfLoading && !cache?.pdfError && !cache?.autoFetchAttempted) {
+        cache.autoFetchAttempted = true;
+        window.setTimeout(() => {
+          if (isCurrentTab() && sg.selectedKey === `doc:${did}`) {
+            window.SCONT_SIGADAER_HUB.loadOficioPdf(did, true);
+          }
+        }, 60);
+      }
+    }
     return `
       <div class="sg-wrap">
         ${renderCompactHeaderHTML()}
-        ${renderOriginFilterBarHTML()}
-        ${showSigControls ? renderRemindersGridHTML() : ""}
-        ${showSigControls ? renderSegmentedControlHTML() : ""}
+        ${renderRemindersGridHTML()}
+        ${renderSegmentedControlHTML()}
         <div class="sg-workspace">
           <div class="sg-master-col">
             ${renderUnifiedSearchHTML()}
@@ -2842,7 +2925,7 @@
               ${renderListHTML()}
             </div>
           </div>
-          <aside class="sg-detail-col" id="sg-desktop-detail-slot" aria-label="Leitura e ações do expediente ou e-mail">
+          <aside class="sg-detail-col" id="sg-desktop-detail-slot" aria-label="Leitura e ações do expediente SIGADAER">
             ${renderSelectedDetailInnerHTML(sel)}
           </aside>
         </div>
@@ -3323,9 +3406,15 @@
       });
     },
     openZimbraFromOverview(msgId) {
-      sg.originFilter = "all";
-      sg.selectedKey = `zimbra:${msgId}`;
-      if (host().switchTab) host().switchTab("sigadaer_hub");
+      if (window.SCONT_ZIMBRA_HUB && typeof window.SCONT_ZIMBRA_HUB.selectMessage === "function") {
+        window.SCONT_ZIMBRA_HUB.selectMessage(msgId);
+      }
+      if (host().switchTab) host().switchTab("zimbra_hub");
+    },
+    onTabLeave() {
+      sg.overflowOpen = false;
+      sg.patternsModal.open = false;
+      syncModalPortal();
     },
     onJobUpdate(job) {
       if (!job || job.plugin !== "sigadaer") return;
@@ -3342,15 +3431,10 @@
       sg.overflowOpen = false;
       rerender();
     },
-    setOriginFilter(origin) {
-      sg.originFilter = ["all", "sigadaer", "zimbra_inst", "zimbra_pessoal"].includes(origin) ? origin : "all";
+    setOriginFilter() {
+      sg.originFilter = "sigadaer";
       sg.remoteSearch.active = false;
       sg.remoteSearch.error = "";
-      if (sg.originFilter === "zimbra_inst" || sg.originFilter === "zimbra_pessoal") {
-        if (!String(sg.selectedKey || "").startsWith("zimbra:")) sg.selectedKey = "";
-      } else if (sg.originFilter === "sigadaer") {
-        if (String(sg.selectedKey || "").startsWith("zimbra:")) sg.selectedKey = "";
-      }
       rerender();
     },
     setCaixa(caixaKey) {
@@ -3391,34 +3475,20 @@
     selectItem(key) {
       sg.selectedKey = key;
       sg.overflowOpen = false;
-      if (String(key || "").startsWith("zimbra:")) {
-        const zid = String(key).slice(7);
-        const zmHub = window.SCONT_ZIMBRA_HUB;
-        if (zmHub && zmHub._getState) {
-          const zst = zmHub._getState();
-          zst.selectedId = zid;
-          zst.readIds[zid] = true;
-          try { localStorage.setItem("scont_zimbra_read_ids_v1", JSON.stringify(zst.readIds)); } catch (_) {}
-        }
+      if (String(key || "").startsWith("doc:")) {
+        const did = String(key).slice(4);
+        const doc = sg.docs.find((d) => String(d.doc_id) === did)
+          || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === did);
+        const cache = doc ? hydrateDocCacheFromDb(doc) : (sg.detailCache[did] || {});
         rerender();
+        if (cache?.pdfUrl) {
+          scheduleRenderPdfCanvas(did);
+        } else if (doc && !cache?.pdfLoading && !cache?.pdfError) {
+          window.SCONT_SIGADAER_HUB.loadOficioPdf(did, true);
+        }
         return;
       }
       rerender();
-      if (String(key || "").startsWith("doc:")) {
-        const did = String(key).slice(4);
-        const cache = sg.detailCache[did];
-        if (cache?.pdfUrl) {
-          scheduleRenderPdfCanvas(did);
-        } else {
-          const doc = sg.docs.find((d) => String(d.doc_id) === did)
-            || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === did);
-          const inEntrada = doc && docBelongsToCaixa(doc, "CAIXA_ENTRADA");
-          const guardBlocked = inEntrada && sg.sessionHealth?.registrar_ciencia_auto === true;
-          if (doc && sg.agentOnline && sg.sessionHealth?.ok && !guardBlocked && !cache?.pdfLoading && !cache?.pdfError) {
-            window.SCONT_SIGADAER_HUB.loadOficioPdf(did, true);
-          }
-        }
-      }
     },
     closeExpandedCard() {
       sg.selectedKey = "";
@@ -3471,13 +3541,52 @@
       const doc = sg.docs.find((d) => String(d.doc_id) === did)
         || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === did);
       if (!doc) return;
+      const prevCache = hydrateDocCacheFromDb(doc) || sg.detailCache[did] || {};
+
+      // 1. Em carregamento automático (silent=true), tenta carregar direto do Storage (instantâneo, sem acionar agente)
+      if (silent && !prevCache.pdfUrl) {
+        const cachedSignedUrl = await trySignCachedStoragePdf(did, doc);
+        if (cachedSignedUrl) {
+          sg.detailCache[did] = {
+            ...prevCache,
+            pdfLoading: false,
+            pdfError: "",
+            pdfUrl: cachedSignedUrl,
+          };
+          const vs = ensurePdfViewerState(did);
+          vs.mode = "pdf";
+          vs.fallbackIframe = false;
+          vs.pdfRenderFallbackNote = "";
+          rerender();
+          scheduleRenderPdfCanvas(did);
+          return;
+        }
+      }
+
       const inEntrada = docBelongsToCaixa(doc, "CAIXA_ENTRADA");
       if (inEntrada && sg.sessionHealth?.registrar_ciencia_auto === true) {
         if (!silent) toast("Ciência automática ligada no SIGADAER. Leitura remota da Caixa de Entrada protegida.");
         return;
       }
+      if (!sg.agentOnline || !sg.sessionHealth?.ok) {
+        if (prevCache.conteudo_texto) {
+          sg.detailCache[did] = { ...prevCache, pdfLoading: false, pdfError: "" };
+          rerender();
+          return;
+        }
+        if (!silent) {
+          sg.detailCache[did] = {
+            ...prevCache,
+            pdfLoading: false,
+            pdfError: "Agente local offline ou sessão SIGADAER inativa para baixar o PDF.",
+          };
+          rerender();
+        }
+        return;
+      }
+
       sg.detailCache[did] = {
-        ...(sg.detailCache[did] || {}),
+        ...prevCache,
         pdfLoading: true,
         pdfError: "",
       };
@@ -3486,12 +3595,23 @@
         doc_id: did,
         caixa: doc.caixa || "",
         deep_link: doc.deep_link || "",
-      }, silent ? {} : {
+      }, silent ? { silentToast: true } : {
         toastTitle: "Carregando Ofício",
         toastDetail: `Extraindo PDF do SIGAD #${doc.numero_sigad || did}…`,
       });
       if (job && job.id) {
         watchJob(job.id, { type: "fetch_doc_pdf", docId: did });
+        // Trava anti-spinner infinito (35s)
+        window.setTimeout(() => {
+          const cur = sg.detailCache[did];
+          if (cur && cur.pdfLoading && sg.pendingJobs[job.id]) {
+            cur.pdfLoading = false;
+            cur.pdfError = cur.conteudo_texto
+              ? ""
+              : "Tempo limite ao extrair o PDF no agente local. Clique em Recarregar para tentar novamente.";
+            rerender();
+          }
+        }, 35000);
       } else {
         sg.detailCache[did] = {
           ...(sg.detailCache[did] || {}),

@@ -5494,6 +5494,9 @@
       if (ui.tab !== 'zimbra_hub' && window.SCONT_ZIMBRA_HUB && typeof window.SCONT_ZIMBRA_HUB.syncBatchBarPortal === 'function') {
         window.SCONT_ZIMBRA_HUB.syncBatchBarPortal();
       }
+      if (ui.tab !== 'sigadaer_hub' && window.SCONT_SIGADAER_HUB && typeof window.SCONT_SIGADAER_HUB.onTabLeave === 'function') {
+        window.SCONT_SIGADAER_HUB.onTabLeave();
+      }
       _renderedTab = ui.tab;
       if (ui.tab === 'overview') {
         container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${renderOverview()}</div></div>`;

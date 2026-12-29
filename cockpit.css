@@ -3476,12 +3476,66 @@ body.sg-modal-lock .scroll-view {
 .sg-frase-meta { font-size: 11px; color: var(--sg-muted); }
 
 .sg-action-tabs {
-  display: flex;
-  gap: 3px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
   padding: 3px;
   border-radius: 10px;
   background: rgba(118, 118, 128, 0.1);
-  overflow-x: auto;
+}
+.sg-detail-head-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sg-open-sigad-btn {
+  text-decoration: none;
+  flex-shrink: 0;
+}
+.sg-att-link {
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.sg-att-link:hover {
+  background: rgba(0, 122, 255, 0.06);
+  border-color: rgba(0, 122, 255, 0.24);
+}
+.sg-att-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sg-att-ext {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(0, 122, 255, 0.1);
+  color: #005ecb;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+}
+.sg-att-meta {
+  font-size: 11.5px;
+  color: var(--sg-ink-2, #6b7280);
+  white-space: nowrap;
+}
+.sg-oficio-fallback-note {
+  margin-bottom: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(0, 122, 255, 0.07);
+  border: 1px solid rgba(0, 122, 255, 0.16);
+  color: #0b4a8c;
+  font-size: 12px;
 }
 .sg-action-tab {
   appearance: none;
