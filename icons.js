@@ -1,6 +1,6 @@
 /* ============================================================================
  * SCONT HUB — CATÁLOGO UNIFICADO DE ÍCONES SVG (ESTILO SF SYMBOLS / LUCIDE)
- * - Traço consistente (stroke-width 1.85), cantos arredondados, 100% offline.
+ * - Traço consistente estilo SF Symbols (stroke-width 1.65), cantos arredondados, 100% offline.
  * - Elimina emojis, letras soltas (S/L/Z) e inconsistência de SVGs inline.
  * ========================================================================== */
 (function () {
@@ -69,7 +69,12 @@
     "coins": '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v9"/><path d="M9.5 10c0-1.1 1.1-2 2.5-2s2.5.9 2.5 2-1.1 2-2.5 2-2.5.9-2.5 2 1.1 2 2.5 2 2.5-.9 2.5-2"/>',
     "activity": '<path d="M22 12h-4l-3 8-6-16-3 8H2"/>',
     "layers": '<path d="m12 3 9 4.5-9 4.5-9-4.5L12 3Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
-    "sparkles": '<path d="M12 3.5 13.8 8.7 19 10.5l-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8L12 3.5Z"/><path d="M18.5 3.5v3"/><path d="M17 5h3"/><path d="M5.5 17v3"/><path d="M4 18.5h3"/>',
+    "sparkles": '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v9"/><path d="M7.5 12h9"/>',
+    "link": '<path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4.93"/><path d="M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07L13 19.07"/>',
+    "lock": '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    "wifi": '<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.5" r="0.9" fill="currentColor" stroke="none"/>',
+    "download": '<path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M4 19h16"/>',
+    "eye": '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5-9.5-6.5-9.5-6.5Z"/><circle cx="12" cy="12" r="2.75"/>',
     "clipboard-list": '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1"/><path d="M9 10h6"/><path d="M9 14h6"/><path d="M9 18h4"/>',
     "scissors": '<circle cx="6.5" cy="7.5" r="2.5"/><circle cx="6.5" cy="16.5" r="2.5"/><path d="M8.5 9.2 19 19"/><path d="M8.5 14.8 19 5"/>',
     "merge": '<path d="M6 4v6a4 4 0 0 0 4 4h8"/><path d="m15 10 4 4-4 4"/><path d="M6 20v-4"/>',
@@ -84,7 +89,7 @@
   function icon(name, opts) {
     const o = opts || {};
     const size = Number(o.size || 18);
-    const stroke = o.stroke != null ? o.stroke : 1.85;
+    const stroke = o.stroke != null ? o.stroke : 1.65;
     const cls = o.className ? ` class="${String(o.className).replace(/"/g, "&quot;")}"` : "";
     const aria = o.label ? ` role="img" aria-label="${String(o.label).replace(/"/g, "&quot;")}"` : ' aria-hidden="true"';
     const body = PATHS[name] || PATHS["file-text"];

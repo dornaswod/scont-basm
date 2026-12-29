@@ -1,6 +1,6 @@
 /* ============================================================================
  * SCONT HUB - MODULO SIGADAER (REDESIGN APPLE MAIL + LEMBRETES · IA HIBRIDA)
- * - Linguagem visual nativa macOS/iOS (porcelana, hairline 1px, Helvetica Neue)
+ * - Linguagem visual nativa macOS/iOS (porcelana, hairline 1px, SF Pro / system-ui)
  * - Header compacto (sessao, Analisar Pendentes, menu ... Action Sheet/Popover)
  * - Grade 2x2 estilo Apple Lembretes clicavel + controle segmentado + busca unica
  * - Mobile-first (lista acima da dobra) + Desktop Master-Detail (>= 1024px)
@@ -22,31 +22,40 @@
     { key: "PROCESSOS", label: "Processos", full: "Processos (PA)" },
   ];
 
+  const SG_ICONS = {
+    external: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14L21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`,
+    check: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`,
+    link: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`,
+    chevronRight: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>`,
+    chevronDown: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`,
+    refresh: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`,
+  };
+
   // Grade 2x2 estilo Apple Lembretes (4 indicadores principais clicaveis)
   const REMINDERS_CARDS = [
     {
       chave: "prazo_vencido",
       label: "Prazo vencido",
       tone: "red",
-      icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
+      icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
     },
     {
       chave: "nao_lidos",
       label: "Não lidos",
       tone: "blue",
-      icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>`,
+      icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>`,
     },
     {
       chave: "subordinados_vencidos",
       label: "Subordinados vencidos",
       tone: "orange",
-      icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+      icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
     },
     {
       chave: "expira_7_dias",
       label: "Expira em 7 dias",
       tone: "amber",
-      icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
+      icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
     },
   ];
 
@@ -106,7 +115,7 @@
         label: "Sgt Pompeo (Jurídico)",
         modo: "encaminhar",
         tipoDoc: "",
-        comando: "Encaminhar ao Sgt Pompeo para análise jurídica, apuração ou termo aditivo conforme rotina da Subseção de Contratos.",
+        comando: "Encaminhar à Sgt Pompeo para análise jurídica, apuração ou termo aditivo conforme rotina da Subseção de Contratos.",
       },
       {
         id: "aguiar",
@@ -518,6 +527,55 @@
     return null;
   }
 
+  function resolveLinkedEvent(doc, ctt) {
+    const events = window.SCONT_EVENTOS?.getEvents?.() || [];
+    if (!events.length || !doc) return null;
+    const docKeys = [doc.numero_sigad, doc.numero, doc.doc_id]
+      .map((v) => String(v || "").trim().toUpperCase())
+      .filter(Boolean);
+    const docDigits = [doc.numero_sigad, doc.doc_id]
+      .map((v) => digits(v))
+      .filter((d) => d.length >= 4);
+
+    // 1. Vínculo explícito por sigad_oficio
+    const direct = events.find((ev) => {
+      const ref = String(ev.sigad_oficio || "").trim().toUpperCase();
+      if (!ref) return false;
+      if (docKeys.some((k) => ref === k || ref.includes(k))) return true;
+      const refDigits = digits(ref);
+      return refDigits.length >= 4 && docDigits.includes(refDigits);
+    });
+    if (direct) return direct;
+
+    // 2. Vínculo por contrato (prioriza rito ativo)
+    const cttNum = String(ctt?.numero_contrato || "").trim().toUpperCase();
+    if (cttNum) {
+      const byCtt = events.filter((ev) => String(ev.numero_contrato || "").trim().toUpperCase() === cttNum);
+      if (byCtt.length) {
+        return byCtt.find((ev) => ev.status === "ativo") || byCtt[0];
+      }
+    }
+    return null;
+  }
+
+  function getCandidateEventsForDoc(doc, ctt) {
+    const events = window.SCONT_EVENTOS?.getEvents?.() || [];
+    if (!events.length) return [];
+    const active = events.filter((ev) => ev.status === "ativo");
+    const cttNum = String(ctt?.numero_contrato || "").trim().toUpperCase();
+    return active.slice().sort((a, b) => {
+      const aMatch = cttNum && String(a.numero_contrato || "").trim().toUpperCase() === cttNum ? 1 : 0;
+      const bMatch = cttNum && String(b.numero_contrato || "").trim().toUpperCase() === cttNum ? 1 : 0;
+      return bMatch - aMatch;
+    });
+  }
+
+  function formatEventRitoLabel(evRow) {
+    if (!evRow) return "";
+    const meta = window.SCONT_EVENTOS?.RITO_META?.[evRow.tipo_rito];
+    return evRow.subtipo || meta?.shortLabel || "Rito Contratual";
+  }
+
   function ensureDocUi(doc) {
     const did = String(doc.doc_id);
     const triage = getTriage(did);
@@ -534,6 +592,9 @@
         aiError: null,
         frasesOpen: false,
         frasesQuery: "",
+        detailsOpen: false,
+        ritoPickerOpen: false,
+        ritoLinking: false,
         composer: {
           initialized: false,
           acao: normalizeAcaoKey(triage?.acao_recomendada || "encaminhar"),
@@ -1729,7 +1790,7 @@
     return `
       <div class="sg-search-wrap">
         <div class="sg-search-field">
-          <svg class="sg-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <svg class="sg-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <input
             id="sg-search-input"
             type="search"
@@ -2196,7 +2257,7 @@
       : "";
 
     return `
-      <section class="sg-detail-card sg-oficio-card" aria-label="Conteúdo do Ofício">
+      <section class="sg-detail-card sg-oficio-card sg-reader-wrap" aria-label="Leitor do Ofício">
         <div class="sg-oficio-toolbar">
           <div class="sg-oficio-title-group">
             <span class="sg-sec-label">Conteúdo do Ofício</span>
@@ -2264,10 +2325,29 @@
     return chunks.join("\n\n");
   }
 
-  function renderIntelligenceBlockHTML(doc, triage, ctt, ui) {
+  function renderAiEnginePillHTML(did, ui) {
+    const localReady = isLocalAiAvailable();
+    const engineTooltip = ui.useLocalAi
+      ? (localReady
+        ? `IA Local ativa no Mac (${sg.localAi?.model || "Ollama"}). Nenhum dado sai da estação. Clique para alternar para Gemini.`
+        : "IA Local selecionada (Mac local offline ou Ollama parado). Nenhum dado é enviado para a nuvem. Clique para alternar.")
+      : "Gemini (padrão do Hub). Clique para alternar para IA Local em documentos sensíveis.";
+    return `
+      <button
+        type="button"
+        class="sg-engine-pill ${ui.useLocalAi ? "is-local" : "is-cloud"}"
+        title="${esc(engineTooltip)}"
+        onclick="window.SCONT_SIGADAER_HUB.setDocLocalAi('${esc(did)}', ${ui.useLocalAi ? "false" : "true"})"
+      >
+        <span>${ui.useLocalAi ? "IA Local" : "Gemini"}</span>
+        <span aria-hidden="true">${SG_ICONS.chevronDown}</span>
+      </button>`;
+  }
+
+  function renderIntelligenceBlockHTML(doc, triage, ctt, ui, opts = {}) {
     const did = String(doc.doc_id);
     const sensitive = isDocSensitive(doc);
-    const localReady = isLocalAiAvailable();
+    const embedded = Boolean(opts.embedded);
     const prazoEf = effectivePrazoIso(doc, triage);
     const pontos = Array.isArray(triage?.pontos_atencao) ? triage.pontos_atencao.filter(Boolean) : [];
     const refs = Array.isArray(triage?.referencias_detectadas) ? triage.referencias_detectadas : [];
@@ -2278,26 +2358,11 @@
     const showMotivo = triage?.merito_motivo && !isTextRedundant(triage.resumo_curto, triage.merito_motivo);
     const hasAttachedContext = Boolean(getAttachedRefsContextForDoc(did));
 
-    const engineTooltip = ui.useLocalAi
-      ? (localReady
-        ? `IA Local ativa no Mac (${sg.localAi?.model || "Ollama"}). Nenhum dado sai da estação. Clique para alternar para Gemini.`
-        : "IA Local selecionada (Mac local offline ou Ollama parado). Nenhum dado é enviado para a nuvem. Clique para alternar.")
-      : "Gemini (padrão do Hub). Clique para alternar para IA Local em documentos sensíveis.";
-
-    return `
-      <section class="sg-detail-card">
+    const inner = `
         <div class="sg-detail-card-head">
           <div class="sg-detail-card-title-row">
-            <span class="sg-sec-label">Análise Inteligente</span>
-            <button
-              type="button"
-              class="sg-engine-pill ${ui.useLocalAi ? "is-local" : "is-cloud"}"
-              title="${esc(engineTooltip)}"
-              onclick="window.SCONT_SIGADAER_HUB.setDocLocalAi('${esc(did)}', ${ui.useLocalAi ? "false" : "true"})"
-            >
-              <span>${ui.useLocalAi ? "IA Local" : "Gemini"}</span>
-              <span aria-hidden="true">▾</span>
-            </button>
+            <span class="sg-sec-label">Síntese para Decisão</span>
+            ${sensitive ? renderAiEnginePillHTML(did, ui) : ""}
             ${sensitive ? `<span class="sg-subtle-tag is-sens">Sensível</span>` : ""}
           </div>
           <button type="button" class="sg-secondary-btn sm ${ui.analyzing ? "is-busy" : ""}" ${ui.analyzing ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.analyzeDoc('${esc(did)}')">
@@ -2347,13 +2412,13 @@
                       return `
                         <button type="button" class="sg-ref-chip" title="${esc(r.assunto || r.ref)}" onclick="window.SCONT_SIGADAER_HUB.selectItem('doc:${esc(r.doc_id)}')">
                           <span>${esc(r.ref)}</span>
-                          <span aria-hidden="true">›</span>
+                          <span aria-hidden="true">${SG_ICONS.chevronRight}</span>
                         </button>`;
                     }
                     if (fst?.data) {
                       return `
                         <span class="sg-ref-chip is-attached" title="${esc(fst.data.assunto || r.ref)}">
-                          ✓ ${esc(r.ref)} (contexto anexado)
+                          ${SG_ICONS.check} <span>${esc(r.ref)} (contexto anexado)</span>
                         </span>`;
                     }
                     return `
@@ -2367,8 +2432,11 @@
           <div class="sg-muted-copy">
             Clique em <strong>Analisar</strong> para ler o texto integral do PDF, detectar documentos referenciados e gerar resumo factual.
           </div>`}
-      </section>
     `;
+
+    return embedded
+      ? `<div class="sg-detail-section">${inner}</div>`
+      : `<section class="sg-detail-card">${inner}</section>`;
   }
 
   function renderFrasesPickerHTML(doc, ui) {
@@ -2541,9 +2609,55 @@
     `;
   }
 
-  function renderActionComposerHTML(doc, ui) {
+  function renderRitoLinkBoxHTML(doc, ctt, linkedEvent, ui) {
+    if (!ui.ritoPickerOpen) return "";
+    const did = String(doc.doc_id);
+    const candidates = getCandidateEventsForDoc(doc, ctt);
+    const docRef = doc.numero_sigad || doc.numero || did;
+
+    return `
+      <div class="sg-frases-drawer" id="sg-rito-picker-${esc(did)}">
+        <div class="sg-frases-head">
+          <span class="sg-intel-sublabel">Vincular Ofício (${esc(docRef)}) a Evento / Rito</span>
+          <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SIGADAER_HUB.toggleRitoPicker('${esc(did)}')">Fechar</button>
+        </div>
+        ${linkedEvent ? `
+          <div class="sg-detail-actions">
+            <span class="sg-sec-meta">Vínculo ativo: <strong>${esc(formatEventRitoLabel(linkedEvent))} · ${esc(linkedEvent.numero_contrato)}</strong></span>
+            <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SIGADAER_HUB.openLinkedEvent('${esc(linkedEvent.id)}')">
+              Abrir Rito ${SG_ICONS.chevronRight}
+            </button>
+          </div>` : ""}
+        ${candidates.length ? `
+          <div class="sg-frases-list">
+            ${candidates.slice(0, 8).map((evRow) => {
+              const isCurrent = linkedEvent && linkedEvent.id === evRow.id;
+              return `
+                <button
+                  type="button"
+                  class="sg-frase-item ${isCurrent ? "is-active" : ""}"
+                  ${ui.ritoLinking ? "disabled" : ""}
+                  onclick="window.SCONT_SIGADAER_HUB.linkDocToEvent('${esc(did)}','${esc(evRow.id)}')"
+                >
+                  <span class="sg-frase-text">${esc(evRow.numero_contrato)} · ${esc(formatEventRitoLabel(evRow))}</span>
+                  <span class="sg-frase-meta">${evRow.responsavel_nome ? `Resp.: ${esc(evRow.responsavel_nome)}` : "Sem responsável"}${evRow.sigad_oficio ? ` · SIGAD ${esc(evRow.sigad_oficio)}` : ""}</span>
+                </button>`;
+            }).join("")}
+          </div>` : `
+          <div class="sg-muted-copy">
+            Nenhum rito contratual ativo encontrado.
+            <button type="button" class="sg-ghost-link" onclick="window.SCONT_SIGADAER_HUB.openEventosForDoc('${esc(did)}')">Abrir aba Eventos ›</button>
+          </div>`}
+      </div>
+    `;
+  }
+
+  function renderActionComposerHTML(doc, ui, opts = {}) {
     const c = ui.composer;
     const did = String(doc.doc_id);
+    const embedded = Boolean(opts.embedded);
+    const ctt = opts.ctt || null;
+    const linkedEvent = opts.linkedEvent || null;
     const execBusy = ui.exec.stage === "dry_run_loading" || ui.exec.stage === "executing";
     const frasesCount = getFrasesCadastradas().length;
     const acao = normalizeAcaoKey(c.acao);
@@ -2558,21 +2672,25 @@
     }
     const acOpen = sg.destAcOpenFor === did;
 
-    return `
-      <section class="sg-detail-card sg-actions-card">
+    const inner = `
         <div class="sg-detail-card-head">
-          <span class="sg-sec-label">Ações do Expediente</span>
+          <span class="sg-sec-label">Ação Direta</span>
           <span class="sg-sec-meta">Validação prévia antes de efetivar</span>
         </div>
 
         <div class="sg-action-tabs" role="tablist" aria-label="Ação no SIGADAER">
-          <button type="button" role="tab" aria-selected="${acao === "encaminhar" ? "true" : "false"}" class="sg-action-tab ${acao === "encaminhar" ? "active" : ""}" onclick="window.SCONT_SIGADAER_HUB.setComposerAction('${esc(did)}','encaminhar')">
-            Encaminhar
+          <button type="button" role="tab" aria-selected="${acao === "encaminhar" && !ui.ritoPickerOpen ? "true" : "false"}" class="sg-action-tab ${acao === "encaminhar" && !ui.ritoPickerOpen ? "active" : ""}" onclick="window.SCONT_SIGADAER_HUB.setComposerAction('${esc(did)}','encaminhar')">
+            Encaminhar / Despachar
           </button>
-          <button type="button" role="tab" aria-selected="${acao === "ciencia" ? "true" : "false"}" class="sg-action-tab ${acao === "ciencia" ? "active" : ""}" onclick="window.SCONT_SIGADAER_HUB.setComposerAction('${esc(did)}','ciencia')">
-            Registrar Ciência
+          <button type="button" role="tab" aria-selected="${acao === "ciencia" && !ui.ritoPickerOpen ? "true" : "false"}" class="sg-action-tab ${acao === "ciencia" && !ui.ritoPickerOpen ? "active" : ""}" onclick="window.SCONT_SIGADAER_HUB.setComposerAction('${esc(did)}','ciencia')">
+            Ciência
+          </button>
+          <button type="button" role="tab" aria-selected="${ui.ritoPickerOpen ? "true" : "false"}" class="sg-action-tab ${ui.ritoPickerOpen ? "active" : ""}" onclick="window.SCONT_SIGADAER_HUB.toggleRitoPicker('${esc(did)}')">
+            ${SG_ICONS.link} <span>${linkedEvent ? "Rito vinculado" : "Vincular a Rito"}</span>
           </button>
         </div>
+
+        ${renderRitoLinkBoxHTML(doc, ctt, linkedEvent, ui)}
 
         <div class="sg-composer-fields">
           ${acao === "encaminhar" ? `
@@ -2684,8 +2802,11 @@
         </div>
 
         ${renderExecPreviewBoxHTML(doc, ui)}
-      </section>
     `;
+
+    return embedded
+      ? `<div class="sg-detail-section">${inner}</div>`
+      : `<section class="sg-detail-card sg-actions-card">${inner}</section>`;
   }
 
   function renderSelectedDetailInnerHTML(sel) {
@@ -2693,7 +2814,7 @@
       return `
         <div class="sg-detail-placeholder">
           <div class="sg-placeholder-ico" aria-hidden="true">
-            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
           </div>
           <div class="sg-placeholder-title">Nenhum expediente selecionado</div>
           <div class="sg-placeholder-sub">Escolha um item na lista ao lado para ler o conteúdo, analisar com IA e encaminhar.</div>
@@ -2705,35 +2826,47 @@
       const ctt = resolveLinkedContrato(p);
       const deepLink = buildProcDeepLink(p);
       return `
-        <div class="sg-detail-head">
-          <div class="sg-detail-kicker">Processo Administrativo (PA)</div>
+        <div class="sg-detail-head sg-exec-header">
+          <div class="sg-detail-head-top sg-exec-header-top">
+            <div class="sg-detail-kicker">Processo Administrativo (PA)${p.om_origem ? ` · ${esc(p.om_origem)}` : ""}</div>
+            <a class="sg-secondary-btn sm sg-open-sigad-btn" href="${esc(deepLink)}" target="_blank" rel="noopener noreferrer">
+              <span>Abrir no SIGADAER</span> ${SG_ICONS.external}
+            </a>
+          </div>
           <h3 class="sg-detail-title">${esc(p.assunto || "Processo sem assunto")}</h3>
-          <div class="sg-detail-pills">
+          <div class="sg-detail-pills sg-exec-header-pills">
             ${p.nup ? `<span class="sg-subtle-tag tabular">NUP ${esc(p.nup)}</span>` : ""}
             ${(p.caixas || []).map((c) => `<span class="sg-subtle-tag">${esc(fmtCaixaLabel(c))}</span>`).join("")}
-            ${ctt ? `<button type="button" class="sg-contract-chip" onclick="window.SCONT_SIGADAER_HUB.openContrato('${esc(ctt.numero_contrato)}')">Contrato ${esc(ctt.numero_contrato)} ›</button>` : ""}
+            ${ctt ? `<button type="button" class="sg-contract-chip" onclick="window.SCONT_SIGADAER_HUB.openContrato('${esc(ctt.numero_contrato)}')">Contrato ${esc(ctt.numero_contrato)} ${SG_ICONS.chevronRight}</button>` : ""}
           </div>
         </div>
-        <div class="sg-meta-grid">
-          <div class="sg-meta-cell"><span>NUP</span><strong class="tabular">${esc(p.nup || "Não informado")}</strong></div>
-          <div class="sg-meta-cell"><span>OM Origem</span><strong>${esc(p.om_origem || "Não informada")}</strong></div>
-          <div class="sg-meta-cell"><span>Caixa</span><strong>${esc(fmtCaixaLabel(p.caixa))}</strong></div>
-          <div class="sg-meta-cell"><span>Atualizado</span><strong class="tabular">${esc(fmtDateShort(p.updated_at))}</strong></div>
-        </div>
-        <div class="sg-detail-actions">
-          <a class="sg-primary-btn" href="${esc(deepLink)}" target="_blank" rel="noopener noreferrer">Abrir no SIGADAER ↗</a>
-        </div>
+        <details class="sg-secondary-details">
+          <summary>
+            <span>Metadados do Processo · ${esc(fmtCaixaLabel(p.caixa))}${p.updated_at ? ` · ${esc(fmtDateShort(p.updated_at))}` : ""}</span>
+          </summary>
+          <div>
+            <div class="sg-meta-grid">
+              <div class="sg-meta-cell"><span>NUP</span><strong class="tabular">${esc(p.nup || "Não informado")}</strong></div>
+              <div class="sg-meta-cell"><span>OM Origem</span><strong>${esc(p.om_origem || "Não informada")}</strong></div>
+              <div class="sg-meta-cell"><span>Caixa</span><strong>${esc(fmtCaixaLabel(p.caixa))}</strong></div>
+              <div class="sg-meta-cell"><span>Atualizado</span><strong class="tabular">${esc(fmtDateShort(p.updated_at))}</strong></div>
+            </div>
+          </div>
+        </details>
       `;
     }
 
     const d = sel.data;
-    const triage = getTriage(d.doc_id);
+    const did = String(d.doc_id);
+    const triage = getTriage(did);
     const ui = ensureDocUi(d);
+    const sensitive = isDocSensitive(d);
     const ctt = resolveLinkedContrato(d);
+    const linkedEvent = resolveLinkedEvent(d, ctt);
     const prazo = fmtPrazoBadge(d, triage);
     const deepLink = buildDocDeepLink(d);
-    const cache = hydrateDocCacheFromDb(d) || sg.detailCache[d.doc_id] || {};
-    const expSt = sg.exportState[d.doc_id] || {};
+    const cache = hydrateDocCacheFromDb(d) || sg.detailCache[did] || {};
+    const expSt = sg.exportState[did] || {};
     const encs = Array.isArray(cache.encaminhamentos)
       ? cache.encaminhamentos
       : (Array.isArray(d.encaminhamentos) ? d.encaminhamentos : []);
@@ -2743,138 +2876,164 @@
     const cienciaGuardBlocked = inCaixaEntrada && sg.sessionHealth?.registrar_ciencia_auto === true;
 
     const cleanEstadoParts = getCleanEstadoParts(d, triage);
+    const estadoBrutoLabel = [d.estado, ...cleanEstadoParts].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" · ") || "Não informado";
     const cttMeta = ctt
       ? [ctt.empresa || ctt.fornecedor || "", ctt.vigencia_fim || ctt.data_final ? `Vig. ${ctt.vigencia_fim || ctt.data_final}` : ""].filter(Boolean).join(" · ")
       : "";
+    const summaryCounters = [
+      `Encaminhamentos (${encs.length})`,
+      `Anexos (${anexos.length})`,
+      `Expedições (${expedicoes.length})`,
+    ].join(" · ");
 
     return `
-      <div class="sg-detail-head">
-        <div class="sg-detail-head-top">
+      <!-- 1. Cabeçalho Executivo -->
+      <header class="sg-detail-head sg-exec-header">
+        <div class="sg-detail-head-top sg-exec-header-top">
           <div class="sg-detail-kicker">
-            ${esc(d.tipo || "Documento")}${d.numero ? ` · Nº ${esc(d.numero)}` : ""}${d.numero_sigad ? ` · SIGAD ${esc(d.numero_sigad)}` : ""}
+            <span>${esc(d.tipo || "Ofício")}${d.numero ? ` · Nº ${esc(d.numero)}` : ""}</span>
+            ${d.om_origem ? ` · <strong>${esc(d.om_origem)}</strong>` : ""}
           </div>
           <a class="sg-secondary-btn sm sg-open-sigad-btn" href="${esc(deepLink)}" target="_blank" rel="noopener noreferrer" title="Abrir este expediente no SIGADAER oficial">
-            Abrir no SIGADAER ↗
+            <span>Abrir no SIGADAER</span> ${SG_ICONS.external}
           </a>
         </div>
         <h3 class="sg-detail-title">${esc(d.assunto || "Sem assunto informado")}</h3>
-        <div class="sg-detail-pills">
+        <div class="sg-detail-pills sg-exec-header-pills">
           ${renderPriorityPillHTML(triage)}
+          ${prazo ? `<span class="sg-prazo-pill ${prazo.cls} tabular">${esc(prazo.text)}</span>` : ""}
           ${d.nao_lido ? `<span class="sg-prazo-pill info">Não lido</span>` : ""}
-          ${prazo ? `<span class="sg-prazo-pill ${prazo.cls}">${esc(prazo.text)}</span>` : ""}
-          ${cleanEstadoParts.map((ep) => `<span class="sg-subtle-tag">${esc(ep)}</span>`).join("")}
-          ${ctt ? `<button type="button" class="sg-contract-chip" title="${esc(cttMeta || `Abrir ficha do Contrato ${ctt.numero_contrato}`)}" onclick="window.SCONT_SIGADAER_HUB.openContrato('${esc(ctt.numero_contrato)}')">Contrato ${esc(ctt.numero_contrato)} ›</button>` : ""}
-          ${cttMeta ? `<span class="sg-contract-inline-meta">${esc(cttMeta)}</span>` : ""}
+          ${ctt ? `<button type="button" class="sg-contract-chip" title="${esc(cttMeta || `Abrir ficha do Contrato ${ctt.numero_contrato}`)}" onclick="window.SCONT_SIGADAER_HUB.openContrato('${esc(ctt.numero_contrato)}')"><span>Contrato ${esc(ctt.numero_contrato)}</span> ${SG_ICONS.chevronRight}</button>` : ""}
+          ${cttMeta ? `<span class="sg-contract-inline-meta tabular">${esc(cttMeta)}</span>` : ""}
+          ${linkedEvent ? `<button type="button" class="sg-ref-chip" title="Abrir acompanhamento deste Evento/Rito" onclick="window.SCONT_SIGADAER_HUB.openLinkedEvent('${esc(linkedEvent.id)}')">${SG_ICONS.link} <span>${esc(formatEventRitoLabel(linkedEvent))}</span> ${SG_ICONS.chevronRight}</button>` : ""}
         </div>
-      </div>
+      </header>
 
-      ${renderIntelligenceBlockHTML(d, triage, ctt, ui)}
+      <!-- 2. Síntese + Ação Direta -->
+      <section class="sg-detail-card sg-exec-decision" aria-label="Síntese e Ação Direta">
+        ${renderIntelligenceBlockHTML(d, triage, ctt, ui, { embedded: true })}
+        ${renderActionComposerHTML(d, ui, { embedded: true, ctt, linkedEvent })}
+      </section>
+
+      <!-- 3. Leitor PDF/Texto -->
       ${renderIntegratedOficioViewerHTML(d, cache, deepLink, cienciaGuardBlocked)}
-      ${renderActionComposerHTML(d, ui)}
 
-      <div class="sg-meta-grid">
-        <div class="sg-meta-cell"><span>NUP</span><strong class="tabular">${esc(d.nup || "Não informado")}</strong></div>
-        <div class="sg-meta-cell"><span>OM Origem</span><strong>${esc(d.om_origem || "Não informada")}</strong></div>
-        <div class="sg-meta-cell"><span>Autor</span><strong>${esc(d.autor || "Não informado")}</strong></div>
-        <div class="sg-meta-cell"><span>Data</span><strong class="tabular">${esc(d.data_documento || "Não informada")}</strong></div>
-        <div class="sg-meta-cell"><span>Última ação</span><strong>${esc(d.ultima_acao || "Não informada")}</strong></div>
-        <div class="sg-meta-cell"><span>Último encaminhamento</span><strong>${esc(d.ultimo_enc || "Não informado")}</strong></div>
-      </div>
+      <!-- 4. Metadados & Trâmite Completo (recolhido por padrão) -->
+      <details class="sg-secondary-details" ${ui.detailsOpen ? "open" : ""} ontoggle="window.SCONT_SIGADAER_HUB.setDetailsOpen('${esc(did)}', this.open)">
+        <summary>
+          <span>Metadados & Trâmite Completo · <span class="sg-sec-meta tabular">${esc(summaryCounters)}</span></span>
+        </summary>
 
-      ${Array.isArray(d.marcadores) && d.marcadores.length ? `
-        <div class="sg-detail-section">
-          <div class="sg-sec-label">Marcadores</div>
-          <div class="sg-tags-wrap">
-            ${d.marcadores.map((m) => `<span class="sg-subtle-tag">${esc(m)}</span>`).join("")}
+        <div>
+          <div class="sg-meta-grid">
+            <div class="sg-meta-cell"><span>NUP</span><strong class="tabular">${esc(d.nup || "Não informado")}</strong></div>
+            <div class="sg-meta-cell"><span>Nº SIGAD</span><strong class="tabular">${esc(d.numero_sigad || "Não informado")}</strong></div>
+            <div class="sg-meta-cell"><span>Autor</span><strong>${esc(d.autor || "Não informado")}</strong></div>
+            <div class="sg-meta-cell"><span>Data do documento</span><strong class="tabular">${esc(d.data_documento || "Não informada")}</strong></div>
+            <div class="sg-meta-cell"><span>Estado bruto</span><strong>${esc(estadoBrutoLabel)}</strong></div>
+            <div class="sg-meta-cell"><span>Última ação</span><strong>${esc(d.ultima_acao || "Não informada")}</strong></div>
+            <div class="sg-meta-cell"><span>Último encaminhamento</span><strong>${esc(d.ultimo_enc || "Não informado")}</strong></div>
           </div>
-        </div>` : ""}
 
-      <div class="sg-detail-actions">
-        <button
-          type="button"
-          class="sg-secondary-btn sm"
-          ${cache.loading || cienciaGuardBlocked ? "disabled" : ""}
-          onclick="window.SCONT_SIGADAER_HUB.loadDocDetail('${esc(d.doc_id)}')"
-        >
-          ${cache.loading ? "Carregando…" : "Carregar encaminhamentos"}
-        </button>
-        <button
-          type="button"
-          class="sg-secondary-btn sm"
-          ${expSt.loading || cienciaGuardBlocked ? "disabled" : ""}
-          onclick="window.SCONT_SIGADAER_HUB.exportDocCsv('${esc(d.doc_id)}')"
-        >
-          ${expSt.loading ? "Exportando…" : "Exportar CSV"}
-        </button>
-      </div>
+          ${Array.isArray(d.marcadores) && d.marcadores.length ? `
+            <div class="sg-detail-section">
+              <div class="sg-sec-label">Marcadores</div>
+              <div class="sg-tags-wrap">
+                ${d.marcadores.map((m) => `<span class="sg-subtle-tag">${esc(m)}</span>`).join("")}
+              </div>
+            </div>` : ""}
 
-      ${cienciaGuardBlocked ? `
-        <div class="sg-guard-note">
-          A ciência automática está ligada no SIGADAER. A consulta remota de itens da Caixa de Entrada permanece protegida.
-        </div>` : ""}
+          <div class="sg-detail-actions">
+            <button
+              type="button"
+              class="sg-secondary-btn sm"
+              ${cache.loading || cienciaGuardBlocked ? "disabled" : ""}
+              onclick="window.SCONT_SIGADAER_HUB.loadDocDetail('${esc(did)}')"
+            >
+              ${SG_ICONS.refresh} <span>${cache.loading ? "Carregando…" : "Recarregar encaminhamentos"}</span>
+            </button>
+            <button
+              type="button"
+              class="sg-secondary-btn sm"
+              ${expSt.loading || cienciaGuardBlocked ? "disabled" : ""}
+              onclick="window.SCONT_SIGADAER_HUB.exportDocCsv('${esc(did)}')"
+            >
+              ${expSt.loading ? "Exportando…" : "Exportar CSV"}
+            </button>
+            ${!sensitive ? `
+              <span class="sg-sec-meta">Motor IA:</span>
+              ${renderAiEnginePillHTML(did, ui)}` : ""}
+          </div>
 
-      ${cache.error ? `<div class="sg-inline-err">${esc(cache.error)}</div>` : ""}
-      ${expSt.error ? `<div class="sg-inline-err">${esc(expSt.error)}</div>` : ""}
-      ${expSt.url ? `<div class="sg-inline-ok">CSV pronto: <a href="${esc(expSt.url)}" target="_blank" rel="noopener noreferrer">${esc(expSt.filename || "Baixar CSV")} ↗</a></div>` : ""}
+          ${cienciaGuardBlocked ? `
+            <div class="sg-guard-note">
+              A ciência automática está ligada no SIGADAER. A consulta remota de itens da Caixa de Entrada permanece protegida.
+            </div>` : ""}
 
-      <div class="sg-detail-section">
-        <div class="sg-sec-head">
-          <span class="sg-sec-label">Encaminhamentos (${encs.length})</span>
-          ${cache.loadedAt ? `<span class="sg-sec-meta">Atualizado às ${esc(fmtDateShort(cache.loadedAt))}</span>` : ""}
+          ${cache.error ? `<div class="sg-inline-err">${esc(cache.error)}</div>` : ""}
+          ${expSt.error ? `<div class="sg-inline-err">${esc(expSt.error)}</div>` : ""}
+          ${expSt.url ? `<div class="sg-inline-ok">CSV pronto: <a href="${esc(expSt.url)}" target="_blank" rel="noopener noreferrer">${esc(expSt.filename || "Baixar CSV")} ↗</a></div>` : ""}
+
+          <div class="sg-detail-section">
+            <div class="sg-sec-head">
+              <span class="sg-sec-label">Encaminhamentos (<span class="tabular">${encs.length}</span>)</span>
+              ${cache.loadedAt ? `<span class="sg-sec-meta tabular">Atualizado às ${esc(fmtDateShort(cache.loadedAt))}</span>` : ""}
+            </div>
+            ${encs.length ? `
+              <div class="sg-enc-list">
+                ${encs.map((e) => `
+                  <div class="sg-enc-row">
+                    <div class="sg-enc-top">
+                      <strong>${esc(e.de_ao || "Encaminhamento")}</strong>
+                      <span class="tabular sg-enc-date">${esc(e.data || "")}</span>
+                    </div>
+                    ${e.despacho ? `<div class="sg-enc-despacho">${esc(e.despacho)}</div>` : ""}
+                    <div class="sg-enc-flags">
+                      ${e.prazo ? `<span class="sg-prazo-pill warn tabular">Prazo: ${esc(e.prazo)}</span>` : ""}
+                      ${e.recebido ? `<span class="sg-subtle-tag">Recebido: ${esc(e.recebido)}</span>` : ""}
+                      ${e.ciente ? `<span class="sg-subtle-tag">Ciente: ${esc(e.ciente)}</span>` : ""}
+                      ${e.resolvido ? `<span class="sg-subtle-tag">Resolvido: ${esc(e.resolvido)}</span>` : ""}
+                    </div>
+                  </div>`).join("")}
+              </div>` : `<div class="sg-muted-copy">Nenhum encaminhamento em cache. Clique em <strong>Recarregar encaminhamentos</strong> para consultar ao vivo.</div>`}
+          </div>
+
+          <div class="sg-detail-section">
+            <div class="sg-sec-label">Anexos (<span class="tabular">${anexos.length}</span>)</div>
+            ${anexos.length ? `
+              <div class="sg-mini-rows">
+                ${anexos.map((a) => {
+                  const attHref = a.url || deepLink;
+                  const extBadge = String(a.extensao || "arq").toUpperCase();
+                  return `
+                    <a class="sg-mini-row sg-att-link" href="${esc(attHref)}" target="_blank" rel="noopener noreferrer" title="Abrir anexo no SIGADAER">
+                      <span class="sg-att-main">
+                        <span class="sg-att-ext">${esc(extBadge)}</span>
+                        <strong>${esc(a.nome || "Anexo")}</strong>
+                      </span>
+                      <span class="sg-att-meta tabular">${[a.data_anexacao, a.adicionado_por].filter(Boolean).map(esc).join(" · ")} ${SG_ICONS.external}</span>
+                    </a>`;
+                }).join("")}
+              </div>` : `<div class="sg-muted-copy">Nenhum anexo listado em cache.</div>`}
+          </div>
+
+          <div class="sg-detail-section">
+            <div class="sg-sec-label">Expedições (<span class="tabular">${expedicoes.length}</span>)</div>
+            ${expedicoes.length ? `
+              <div class="sg-mini-rows">
+                ${expedicoes.map((ex) => `
+                  <div class="sg-mini-row">
+                    <strong>${esc(ex.numero_expedicao || "Expedição")}</strong>
+                    <span class="tabular">${[ex.om_destino, ex.meio, ex.status, ex.data_expedicao].filter(Boolean).map(esc).join(" · ")}</span>
+                  </div>`).join("")}
+              </div>` : `<div class="sg-muted-copy">Nenhuma expedição registrada em cache.</div>`}
+          </div>
+
+          <div class="sg-readonly-foot">
+            Para redigir, editar, aprovar, assinar com token ou expedir este documento, utilize a aba oficial do SIGADAER.
+          </div>
         </div>
-        ${encs.length ? `
-          <div class="sg-enc-list">
-            ${encs.map((e) => `
-              <div class="sg-enc-row">
-                <div class="sg-enc-top">
-                  <strong>${esc(e.de_ao || "Encaminhamento")}</strong>
-                  <span class="tabular sg-enc-date">${esc(e.data || "")}</span>
-                </div>
-                ${e.despacho ? `<div class="sg-enc-despacho">${esc(e.despacho)}</div>` : ""}
-                <div class="sg-enc-flags">
-                  ${e.prazo ? `<span class="sg-prazo-pill warn">Prazo: ${esc(e.prazo)}</span>` : ""}
-                  ${e.recebido ? `<span class="sg-subtle-tag">Recebido: ${esc(e.recebido)}</span>` : ""}
-                  ${e.ciente ? `<span class="sg-subtle-tag">Ciente: ${esc(e.ciente)}</span>` : ""}
-                  ${e.resolvido ? `<span class="sg-subtle-tag">Resolvido: ${esc(e.resolvido)}</span>` : ""}
-                </div>
-              </div>`).join("")}
-          </div>` : `<div class="sg-muted-copy">Nenhum encaminhamento em cache. Clique em <strong>Carregar encaminhamentos</strong> para consultar ao vivo.</div>`}
-      </div>
-
-      ${anexos.length ? `
-        <div class="sg-detail-section">
-          <div class="sg-sec-label">Anexos (${anexos.length})</div>
-          <div class="sg-mini-rows">
-            ${anexos.map((a) => {
-              const attHref = a.url || deepLink;
-              const extBadge = String(a.extensao || "arq").toUpperCase();
-              return `
-                <a class="sg-mini-row sg-att-link" href="${esc(attHref)}" target="_blank" rel="noopener noreferrer" title="Abrir anexo no SIGADAER">
-                  <span class="sg-att-main">
-                    <span class="sg-att-ext">${esc(extBadge)}</span>
-                    <strong>${esc(a.nome || "Anexo")}</strong>
-                  </span>
-                  <span class="sg-att-meta">${[a.data_anexacao, a.adicionado_por].filter(Boolean).map(esc).join(" · ")} ↗</span>
-                </a>`;
-            }).join("")}
-          </div>
-        </div>` : ""}
-
-      ${expedicoes.length ? `
-        <div class="sg-detail-section">
-          <div class="sg-sec-label">Expedições (${expedicoes.length})</div>
-          <div class="sg-mini-rows">
-            ${expedicoes.map((ex) => `
-              <div class="sg-mini-row">
-                <strong>${esc(ex.numero_expedicao || "Expedição")}</strong>
-                <span>${[ex.om_destino, ex.meio, ex.status, ex.data_expedicao].filter(Boolean).map(esc).join(" · ")}</span>
-              </div>`).join("")}
-          </div>
-        </div>` : ""}
-
-      <div class="sg-readonly-foot">
-        Para redigir, editar, aprovar, assinar com token ou expedir este documento, utilize a aba oficial do SIGADAER.
-      </div>
+      </details>
     `;
   }
 
@@ -3849,6 +4008,58 @@
         window.SCONT_SILOMS_HUB.openContrato(numeroContrato);
       }
     },
+    openLinkedEvent(eventId) {
+      if (window.SCONT_EVENTOS && typeof window.SCONT_EVENTOS.openEventOrAlert === "function") {
+        window.SCONT_EVENTOS.openEventOrAlert(eventId);
+      }
+    },
+    openEventosForDoc() {
+      if (window.SCONT_SILOMS_HUB?.openMobileSection) {
+        window.SCONT_SILOMS_HUB.openMobileSection("eventos");
+      } else if (window.SCONT_SILOMS_HUB?.setSubtab) {
+        window.SCONT_SILOMS_HUB.setSubtab("eventos");
+      }
+      if (host().switchTab) host().switchTab("siloms_hub", { preserveSublevel: true });
+    },
+    toggleRitoPicker(docId) {
+      const doc = sg.docs.find((d) => String(d.doc_id) === String(docId)) || { doc_id: docId };
+      const ui = ensureDocUi(doc);
+      ui.ritoPickerOpen = !ui.ritoPickerOpen;
+      rerender();
+    },
+    async linkDocToEvent(docId, eventId) {
+      const did = String(docId || "");
+      const doc = sg.docs.find((d) => String(d.doc_id) === did)
+        || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === did);
+      if (!doc || !eventId) return;
+      const ui = ensureDocUi(doc);
+      const refVal = String(doc.numero_sigad || doc.numero || did).trim();
+      ui.ritoLinking = true;
+      rerender();
+      try {
+        if (!sb()) throw new Error("Supabase indisponível.");
+        const { error } = await sb()
+          .from("contract_events")
+          .update({ sigad_oficio: refVal })
+          .eq("id", eventId);
+        if (error) throw error;
+        if (window.SCONT_EVENTOS?.reload) {
+          await window.SCONT_EVENTOS.reload();
+        }
+        ui.ritoPickerOpen = false;
+        toast(`Ofício ${refVal} vinculado ao Rito com sucesso.`);
+      } catch (err) {
+        toast(`Não foi possível vincular ao Rito: ${err?.message || "erro desconhecido"}`);
+      } finally {
+        ui.ritoLinking = false;
+        rerender();
+      }
+    },
+    setDetailsOpen(docId, isOpen) {
+      const doc = sg.docs.find((d) => String(d.doc_id) === String(docId)) || { doc_id: docId };
+      const ui = ensureDocUi(doc);
+      ui.detailsOpen = Boolean(isOpen);
+    },
     setDocLocalAi(docId, enabled) {
       const doc = sg.docs.find((d) => String(d.doc_id) === String(docId)) || { doc_id: docId };
       const ui = ensureDocUi(doc);
@@ -4119,6 +4330,7 @@
     setComposerAction(docId, acao) {
       const doc = sg.docs.find((d) => String(d.doc_id) === String(docId)) || { doc_id: docId };
       const ui = ensureDocUi(doc);
+      ui.ritoPickerOpen = false;
       ui.composer.acao = normalizeAcaoKey(acao);
       ui.exec = { stage: "idle", dryRunJobId: "", executeJobId: "", action: "", summary: null, error: "" };
       rerender();

@@ -26,6 +26,8 @@
     dismissedBgIds: new Set(),
     bgPollCounter: 0,
     toasts: [],
+    verifyWaveAt: 0,
+    verifyWaveJobIds: [],
     slotCache: { topbar: "", banner: "", toolbar: "", bg: "", body: "" },
   };
 
@@ -37,6 +39,59 @@
 
   function isOwnerAiAllowed() {
     return cs.userId === OWNER_UUID;
+  }
+
+  function isGestorUser() {
+    const h = host();
+    if (typeof h.isGestor === "function") return Boolean(h.isGestor());
+    return Boolean(cs.isOwner);
+  }
+
+  function classifyEmpenhoBadge(code = "", tipo = "") {
+    const raw = String(code || "").trim().toUpperCase();
+    const t = String(tipo || "").trim().toLowerCase();
+    if (/^\d{2}S\d*/.test(raw) || t === "solicitacao" || t === "solicitação") {
+      return { kind: "26s", cls: "ck-emp-badge-26s", label: "Solicitação de Empenho" };
+    }
+    if (/^\d{2}M\d*/.test(raw) || t === "anulacao_reforco" || t === "reforco" || t === "anulacao") {
+      return { kind: "26m", cls: "ck-emp-badge-26m", label: "Solicitação de Anulação/Reforço" };
+    }
+    if (/^(?:20\d{2}NE\d*|\d{2}E\d*)/.test(raw) || t === "empenho") {
+      return { kind: "26e", cls: "ck-emp-badge-26e", label: "Empenho" };
+    }
+    return null;
+  }
+
+  function renderEmpenhoBadgeHtml(code = "", tipo = "") {
+    const b = classifyEmpenhoBadge(code, tipo);
+    if (!b) return "";
+    return `<span class="${b.cls}" title="${esc(b.label)}">${esc(b.label)}</span>`;
+  }
+
+  function getVpnState(agent) {
+    const a = agent || cs.agent || null;
+    const net = a?.session_health?.network || null;
+    const metaVpn = a?.meta?.vpn || a?.session_health?.vpn || null;
+    const connected = Boolean(
+      a?.vpn_connected ?? metaVpn?.vpn_connected ?? metaVpn?.connected ?? net?.vpn_connected ?? false
+    );
+    const rawMode = String(
+      a?.vpn_mode || metaVpn?.vpn_mode || metaVpn?.mode || net?.vpn_mode || "on_demand"
+    ).trim().toLowerCase();
+    const mode = rawMode === "always_on" || rawMode === "plantao" ? "always_on" : "on_demand";
+    const idleDisconnectAt =
+      a?.vpn_idle_disconnect_at || metaVpn?.vpn_idle_disconnect_at || metaVpn?.idle_disconnect_at || net?.vpn_idle_disconnect_at || null;
+    return { connected, mode, idleDisconnectAt };
+  }
+
+  function fmtVpnCountdown(iso) {
+    if (!iso) return "";
+    const ms = new Date(iso).getTime() - Date.now();
+    if (!Number.isFinite(ms) || ms <= 0) return "00:00";
+    const totalSec = Math.floor(ms / 1000);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   }
 
   function getSilomsDirectUrl(al) {
@@ -667,43 +722,46 @@
     return raw.replace(/[\[\]']/g, "");
   }
 
-  function renderStationStateIconSvg(code, net) {
+  function renderStationStateIconSvg(code, net, vpnState = null) {
     const c = String(code || "offline");
     const isVpn = Boolean(net && net.is_macbook);
-    const vpnOn = Boolean(net && net.vpn_connected);
+    const vpnOn = Boolean(vpnState ? vpnState.connected : (net && net.vpn_connected));
     if (c === "busy") {
-      return `<span class="ck-station-ico busy" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></span>`;
+      return `<span class="ck-station-ico busy" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></span>`;
     }
     if (c === "waiting_auth") {
-      return `<span class="ck-station-ico warn" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>`;
+      return `<span class="ck-station-ico warn" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>`;
     }
     if (c === "online") {
       if (isVpn && vpnOn) {
-        return `<span class="ck-station-ico online" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>`;
+        return `<span class="ck-station-ico online" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>`;
       }
-      return `<span class="ck-station-ico online" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg></span>`;
+      return `<span class="ck-station-ico online" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg></span>`;
     }
-    return `<span class="ck-station-ico offline" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg></span>`;
+    return `<span class="ck-station-ico offline" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg></span>`;
   }
 
   function agentStatus() {
     const a = cs.agent;
     const isLocal = Boolean(cs.localAgentId && a && a.agent_id === cs.localAgentId);
     const net = a?.session_health?.network || null;
+    const vpn = getVpnState(a);
     if (!a || !a.last_heartbeat_at) {
       if (cs.localAgent && cs.localAgent.ok) {
-        return { code: "online", tone: "online", online: true, label: "Este computador conectado", isLocal: true, net };
+        return { code: "online", tone: "online", online: true, label: "Este computador conectado", isLocal: true, net, vpn, isMacBook: false };
       }
-      return { code: "offline", tone: "offline", online: false, label: "Estação desconectada", isLocal: false, net };
+      return { code: "offline", tone: "offline", online: false, label: "Estação desconectada", isLocal: false, net, vpn, isMacBook: false };
     }
     if ((Date.now() - new Date(a.last_heartbeat_at).getTime()) / 1000 > STALE_SEC) {
-      return { code: "offline", tone: "offline", online: false, label: "Estação sem sinal", isLocal, net };
+      return { code: "offline", tone: "offline", online: false, label: "Estação sem sinal", isLocal, net, vpn, isMacBook: false };
     }
     const isMacBook = Boolean(net?.is_macbook || /macbook/i.test(`${a.agent_id || ""} ${a.hostname || ""}`));
     const baseLabel = isLocal
       ? "Este computador"
       : (isMacBook ? "MacBook" : (a.agent_id === "imac-basm-intraer" ? "Estação da Base" : "Estação"));
-    const vpnTag = isMacBook ? (net?.vpn_connected ? " · VPN ativa" : " · VPN sob demanda") : " · INTRAER";
+    const vpnTag = isMacBook
+      ? (vpn.connected ? (vpn.mode === "always_on" ? " · VPN Plantão" : " · VPN ativa") : " · VPN sob demanda")
+      : " · INTRAER";
     const code = a.status || "online";
     const m = {
       online: `${baseLabel}${vpnTag}`,
@@ -713,7 +771,7 @@
       offline: "Estação desconectada",
     };
     const online = code === "online" || code === "busy" || code === "waiting_auth";
-    return { code, tone: code, online, label: m[code] || `${baseLabel} conectada`, isLocal, net, isMacBook };
+    return { code, tone: code, online, label: m[code] || `${baseLabel} conectada`, isLocal, net, vpn, isMacBook };
   }
 
   let _lastLocalProbeAt = 0;
@@ -831,6 +889,10 @@
     if (j.plugin === "collector") return "Atualização do Painel SCONT";
     if (j.plugin === "system" && j.action === "ping") return "Verificação de conexão da estação";
     if (j.plugin === "system" && j.action === "self_update") return "Atualização do agente";
+    if (j.plugin === "system" && j.action === "vpn_connect") return "Conexão da VPN Intraer";
+    if (j.plugin === "system" && j.action === "vpn_disconnect") return "Desconexão da VPN Intraer";
+    if (j.plugin === "system" && j.action === "vpn_status") return "Verificação de status da VPN Intraer";
+    if (j.plugin === "system" && j.action === "vpn_set_mode") return j.params?.mode === "always_on" ? "Ativação do modo Plantão INTRAER" : "Retorno da VPN ao modo sob demanda";
     return "Operação na estação da base";
   }
 
@@ -1015,71 +1077,156 @@
     return cs.jobs.find((j) => ["pending", "claimed", "running"].includes(j.status) && isBackgroundJob(j)) || null;
   }
 
-  function getMissionModel(job, jobLogs) {
-    const nowMs = Date.now();
-    const elapsedSec = Math.max(0, (nowMs - new Date(job.created_at).getTime()) / 1000);
-    const logsText = jobLogs.map((l) => String(l.message || "").toLowerCase()).join(" | ");
-    const sum = job.preview_summary || {};
-    const isAuth = job.action === "auth" || job.action === "session_check";
-    const isDispatch = job.action === "dispatch" || job.action === "forward" || (job.action === "run" && job.mode === "execute");
-    const isPdfAudit = job.action === "audit_pdfs" || job.action === "audit_pdf_single";
-    const isProfiles = job.action === "profiles" || job.action === "flows";
+  function getActivePrimaryJobs() {
+    return cs.jobs.filter((j) => ["pending", "claimed", "running"].includes(j.status) && !isBackgroundJob(j));
+  }
 
-    // Última atividade real nos logs (para detectar travamento com precisão)
-    const lastLogIso = jobLogs[0]?.created_at || job.started_at || job.created_at;
-    const idleSec = Math.max(0, Math.round((nowMs - new Date(lastLogIso).getTime()) / 1000));
-    const stalled = job.status === "running" && !isAuth && idleSec >= 45;
+  function getMultiSourceBannerJobs() {
+    const active = getActivePrimaryJobs();
+    if (!active.length) return [];
+    const VERIFY_KEYS = new Set(["sigadaer:sync", "sigadaer:audit_portarias", "siloms:run", "zimbra:sync_zimbra_now", "zimbra:sync"]);
+    const waveIds = new Set(cs.verifyWaveJobIds || []);
+    const recentWave = cs.verifyWaveAt && (Date.now() - cs.verifyWaveAt) < 180000;
 
-    // 1. Etapas amigáveis (sem nenhum texto técnico de CLI)
-    const steps = isAuth
-      ? ["Conexão", "Login", "Validação"]
-      : isDispatch
-        ? ["Conexão", "Fluxo", "Despacho", "Confirmação"]
-        : isPdfAudit
-          ? ["Conexão", "Anexos", "Atualização"]
-          : isProfiles
-            ? ["Conexão", "Catálogo", "Sincronia"]
-            : ["Conexão", "Caixa", "Processos", "Resumo"];
+    if (recentWave && waveIds.size >= 2) {
+      const waveJobs = cs.jobs.filter((j) => waveIds.has(String(j.id)));
+      if (waveJobs.length >= 2 && waveJobs.some((j) => ["pending", "claimed", "running"].includes(j.status))) {
+        return waveJobs;
+      }
+    }
 
-    let stageKey = "scan";
-    let stepIdx = 0;
-    let title = isPdfAudit
-      ? (job.action === "audit_pdf_single" ? `Conferindo anexo · Doc ${job.params?.doc_id || ""}` : "Conferindo anexos em segundo plano")
-      : isProfiles
-        ? (job.action === "flows" ? "Sincronizando catálogo de fluxos" : "Sincronizando catálogo de perfis")
-        : "Verificando caixa no SILOMS";
-    let subtitle = "Conectando com a estação da base…";
+    if (active.length >= 2) return active;
 
-    // Extrai progresso estruturado (meta.progress) ou contagem X de Y nos logs
-    let parsedCount = null;
-    let faseAtual = "";
-    let hostAtivo = "";
-    let activeDocId = String(job.params?.doc_id || "").trim();
-    let activeTitulo = String(job.params?.card_title || "").trim();
-    for (const l of jobLogs) {
-      const pMeta = l.meta?.progress;
-      if (!faseAtual && pMeta?.fase) faseAtual = String(pMeta.fase);
-      if (pMeta?.doc_id && (!activeDocId || isDispatch)) activeDocId = String(pMeta.doc_id).trim();
-      if (pMeta?.titulo && (!activeTitulo || (isDispatch && job.action !== "dispatch"))) activeTitulo = String(pMeta.titulo).trim();
+    // Se apenas 1 job de verify_all ainda está rodando, mas irmãos da mesma onda terminaram há <= 90s, mostra o resumo multi-fonte
+    const lead = active[0];
+    if (lead && VERIFY_KEYS.has(`${lead.plugin}:${lead.action}`)) {
+      const leadTs = new Date(lead.created_at).getTime();
+      const siblings = cs.jobs.filter((j) => {
+        if (isBackgroundJob(j)) return false;
+        if (!VERIFY_KEYS.has(`${j.plugin}:${j.action}`)) return false;
+        const ts = new Date(j.created_at).getTime();
+        return Math.abs(ts - leadTs) <= 15000;
+      });
+      if (siblings.length >= 2) return siblings;
+    }
+
+    return [];
+  }
+
+  function extractRealProgress(job, jobLogs) {
+    const live = job?.preview_summary?.live_progress;
+    let latestMeta = (live && typeof live === "object") ? live : null;
+    let latestMetaTs = latestMeta?.updated_at ? new Date(latestMeta.updated_at).getTime() : 0;
+    let hostAtivo = String(latestMeta?.host || "").trim();
+    let activeDocId = String(latestMeta?.doc_id || job?.params?.doc_id || "").trim();
+    let activeTitulo = String(latestMeta?.titulo || job?.params?.card_title || "").trim();
+
+    for (const l of (jobLogs || [])) {
+      const pMeta = l?.meta?.progress;
+      if (pMeta && typeof pMeta === "object") {
+        const lTs = l.created_at ? new Date(l.created_at).getTime() : 0;
+        if (!latestMeta || lTs >= latestMetaTs) {
+          latestMeta = pMeta;
+          latestMetaTs = lTs;
+        }
+        if (!hostAtivo && pMeta.host) hostAtivo = String(pMeta.host).trim();
+        if (!activeDocId && pMeta.doc_id) activeDocId = String(pMeta.doc_id).trim();
+        if (!activeTitulo && pMeta.titulo) activeTitulo = String(pMeta.titulo).trim();
+      }
       if (!hostAtivo && /servidor siloms em uso:\s*(\S+)/i.test(String(l.message || ""))) {
         hostAtivo = String(l.message).match(/servidor siloms em uso:\s*(\S+)/i)[1];
       }
-      if (!parsedCount && pMeta && Number(pMeta.tot) > 0 && Number(pMeta.cur) >= 0) {
-        const cur = Math.min(Number(pMeta.cur), Number(pMeta.tot));
-        const tot = Number(pMeta.tot);
-        parsedCount = { cur, tot };
-      }
-      if (!parsedCount) {
-        const msg = String(l.message || "");
-        const m = msg.match(/\b(\d{1,3})\s*(?:\/|de)\s*(\d{1,3})\b/i);
-        if (m && Number(m[2]) > 0 && Number(m[1]) <= Number(m[2]) && !/min|seg/i.test(msg)) {
-          parsedCount = { cur: Number(m[1]), tot: Number(m[2]) };
-        }
-      }
-      if (parsedCount && faseAtual && hostAtivo && activeDocId && activeTitulo) break;
     }
 
-    // Fallback de título do card via estado do Hub se ainda não veio nos logs
+    const stage = String(latestMeta?.stage || latestMeta?.fase || "").trim().toLowerCase();
+    const label = String(latestMeta?.label || "").trim();
+    const stepIdxRaw = latestMeta?.step_idx;
+    const totalStepsRaw = latestMeta?.total_steps;
+    const curRaw = latestMeta?.cur;
+    const totRaw = latestMeta?.tot;
+    const elapsedMs = latestMeta?.elapsed_ms != null ? Number(latestMeta.elapsed_ms) : null;
+
+    const hasStep = stepIdxRaw != null && totalStepsRaw != null && Number(totalStepsRaw) > 0;
+    const hasCount = curRaw != null && totRaw != null && Number(totRaw) > 0;
+    const parsedCount = hasCount
+      ? { cur: Math.min(Number(curRaw), Number(totRaw)), tot: Number(totRaw) }
+      : null;
+
+    return {
+      hasRealProgress: Boolean(latestMeta && (label || stage || hasStep || hasCount)),
+      stage,
+      label,
+      stepIdx: hasStep ? Math.max(0, Number(stepIdxRaw)) : null,
+      totalSteps: hasStep ? Math.max(1, Number(totalStepsRaw)) : null,
+      parsedCount,
+      elapsedMs,
+      hostAtivo,
+      activeDocId,
+      activeTitulo,
+    };
+  }
+
+  function getMissionModel(job, jobLogs) {
+    const nowMs = Date.now();
+    const plugin = String(job.plugin || "").trim().toLowerCase();
+    const action = String(job.action || "").trim().toLowerCase();
+    const sum = job.preview_summary || {};
+    const prog = extractRealProgress(job, jobLogs);
+
+    const isSiloms = plugin === "siloms";
+    const isSigadaer = plugin === "sigadaer";
+    const isZimbra = plugin === "zimbra";
+    const isSystem = plugin === "system";
+    const isCollector = plugin === "collector";
+
+    const isAuth = isSiloms && (action === "auth" || action === "session_check");
+    const isDispatch = isSiloms && (action === "dispatch" || action === "forward" || (action === "run" && job.mode === "execute"));
+    const isPdfAudit = isSiloms && (action === "audit_pdfs" || action === "audit_pdf_single");
+    const isProfiles = isSiloms && (action === "profiles" || action === "flows");
+
+    // Última atividade real nos logs (para detectar travamento com precisão)
+    const lastLogIso = (jobLogs && jobLogs[0]?.created_at) || job.started_at || job.created_at;
+    const idleSec = Math.max(0, Math.round((nowMs - new Date(lastLogIso).getTime()) / 1000));
+    const stalled = job.status === "running" && !isAuth && idleSec >= 55;
+
+    const pluginLabel = isSigadaer
+      ? "SIGADAER"
+      : isZimbra
+        ? "Zimbra"
+        : isSystem
+          ? "Estação"
+          : isCollector
+            ? "Painel SCONT"
+            : "SILOMS";
+
+    // 1. Etapas específicas por (plugin, action)
+    let steps;
+    if (isSigadaer) {
+      steps = action === "audit_portarias"
+        ? ["Sessão", "Portarias", "Gabarito", "Fila"]
+        : ["Sessão", "Caixas", "Expedientes", "Resumo"];
+    } else if (isZimbra) {
+      steps = ["IMAP", "Caixas", "Triagem", "Resumo"];
+    } else if (isSystem) {
+      steps = (action === "vpn_connect" || action === "vpn_disconnect" || action === "vpn_set_mode")
+        ? ["Estação", "VPN Intraer", "Confirmação"]
+        : ["Estação", "Execução", "Confirmação"];
+    } else if (isCollector) {
+      steps = ["Conexão", "Coleta", "Sincronia"];
+    } else if (isAuth) {
+      steps = ["Conexão", "Login", "Validação"];
+    } else if (isDispatch) {
+      steps = ["Conexão", "Fluxo", "Despacho", "Confirmação"];
+    } else if (isPdfAudit) {
+      steps = ["Conexão", "Anexos", "Atualização"];
+    } else if (isProfiles) {
+      steps = ["Conexão", "Catálogo", "Sincronia"];
+    } else {
+      steps = ["Conexão", "Caixa", "Processos", "Resumo"];
+    }
+
+    let activeDocId = prog.activeDocId;
+    let activeTitulo = prog.activeTitulo;
     if (isDispatch && activeDocId && !activeTitulo) {
       const hubProc = (host().state?.processes || []).find((x) => String(x.doc) === activeDocId);
       if (hubProc?.nome) activeTitulo = String(hubProc.nome).split(" — ")[0].trim();
@@ -1088,115 +1235,152 @@
       ? (activeTitulo && activeTitulo !== activeDocId ? `#${activeDocId} · ${cleanTitle(activeTitulo)}` : `#${activeDocId}`)
       : (activeTitulo ? cleanTitle(activeTitulo) : "");
 
+    let stageKey = isSystem || isAuth ? "auth" : (isDispatch ? "dispatch" : "scan");
+    let stepIdx = 0;
+    let title = jobTitle(job);
+    let subtitle = "";
+
+    // 2. Estado real por (plugin, action) — ZERO texto hardcoded de SILOMS para outros plugins
     if (job.status === "pending") {
       stageKey = "auth";
       stepIdx = 0;
-      title = isDispatch
-        ? (activeIdent ? `Encaminhando ${activeIdent}` : "Preparando encaminhamento")
-        : (isPdfAudit || isProfiles ? title : "Iniciando verificação");
-      subtitle = "Aguardando a estação da base assumir a solicitação…";
+      subtitle = `Na fila · aguardando a estação assumir (${pluginLabel})…`;
+    } else if (job.status === "claimed") {
+      stageKey = "auth";
+      stepIdx = 0;
+      subtitle = prog.label || `Estação assumiu · iniciando ${pluginLabel}…`;
+    } else if (prog.hasRealProgress) {
+      // Consome telemetria real meta.progress / preview_summary.live_progress
+      if (prog.stage === "etapa" || prog.stage === "insert") stageKey = "insert";
+      else if (prog.stage === "dispatch" || prog.stage === "despacho") stageKey = "dispatch";
+      else if (prog.stage === "auth" || prog.stage === "login" || prog.stage === "vpn") stageKey = "auth";
+      else stageKey = "scan";
+
+      if (prog.stepIdx != null && prog.totalSteps != null) {
+        const ratio = prog.stepIdx / Math.max(1, prog.totalSteps);
+        stepIdx = Math.min(steps.length - 1, Math.max(0, Math.round(ratio * (steps.length - 1))));
+      } else if (prog.stage === "consolidando" || prog.stage === "done" || prog.stage === "resumo") {
+        stepIdx = steps.length - 1;
+      } else if (prog.parsedCount) {
+        stepIdx = Math.min(steps.length - 2, 2);
+      } else {
+        stepIdx = Math.min(steps.length - 1, 1);
+      }
+
+      const countTxt = prog.parsedCount ? `${prog.parsedCount.cur}/${prog.parsedCount.tot}` : "";
+      const hostTxt = prog.hostAtivo ? ` · ${prog.hostAtivo}` : "";
+      if (prog.label) {
+        const hasCountInLabel = countTxt && prog.label.includes(countTxt);
+        subtitle = `${prog.label}${countTxt && !hasCountInLabel ? ` (${countTxt})` : ""}${hostTxt && !prog.label.includes(prog.hostAtivo) ? hostTxt : ""}`;
+      } else if (prog.parsedCount) {
+        subtitle = `${prog.parsedCount.cur} de ${prog.parsedCount.tot} itens processados${hostTxt}`;
+      } else {
+        subtitle = `Executando etapa ${prog.stage || "ativa"} (${pluginLabel})${hostTxt}…`;
+      }
+    } else if (isSigadaer) {
+      stageKey = "scan";
+      stepIdx = 1;
+      if (action === "audit_portarias") {
+        subtitle = "Auditando portarias pendentes no SIGADAER…";
+      } else if (action === "sync") {
+        subtitle = "Consultando caixas e expedientes no SIGADAER…";
+      } else if (action === "fetch_doc_pdf") {
+        subtitle = "Baixando PDF do ofício no SIGADAER…";
+      } else {
+        subtitle = "Executando operação no SIGADAER…";
+      }
+    } else if (isZimbra) {
+      stageKey = "scan";
+      stepIdx = 1;
+      subtitle = (action === "sync" || action === "sync_zimbra_now")
+        ? "Sincronizando caixas IMAP do Zimbra…"
+        : "Executando operação no Zimbra…";
+    } else if (isSystem) {
+      stageKey = "auth";
+      stepIdx = 1;
+      if (action === "vpn_connect") subtitle = "Acionando VPN Intraer no MacBook…";
+      else if (action === "vpn_disconnect") subtitle = "Encerrando conexão VPN Intraer…";
+      else if (action === "vpn_set_mode") subtitle = job.params?.mode === "always_on" ? "Ativando modo Plantão INTRAER…" : "Alterando VPN para modo sob demanda…";
+      else if (action === "self_update") subtitle = "Atualizando código do agente na estação…";
+      else subtitle = "Verificando resposta da estação…";
+    } else if (isCollector) {
+      stageKey = "scan";
+      stepIdx = 1;
+      subtitle = "Sincronizando dados do Painel SCONT…";
     } else if (isPdfAudit) {
       stageKey = "scan";
-      stepIdx = parsedCount ? 1 : (job.status === "claimed" || elapsedSec < 3 ? 0 : 1);
-      subtitle = parsedCount
-        ? `${parsedCount.cur} de ${plural(parsedCount.tot, "anexo conferido", "anexos conferidos")}`
-        : (job.action === "audit_pdf_single"
-          ? "Prioridade máxima · lendo comprovante de e-mail…"
-          : "Lendo comprovantes inéditos em segundo plano…");
+      stepIdx = 1;
+      subtitle = action === "audit_pdf_single"
+        ? "Lendo comprovante de e-mail anexado…"
+        : "Conferindo anexos em segundo plano…";
     } else if (isProfiles) {
       stageKey = "scan";
-      stepIdx = job.status === "claimed" || elapsedSec < 3 ? 0 : 1;
-      subtitle = "Consultando apenas alterações nos perfis do SILOMS…";
+      stepIdx = 1;
+      subtitle = action === "flows"
+        ? "Consultando catálogo de fluxos do SILOMS…"
+        : "Consultando catálogo de perfis do SILOMS…";
     } else if (isAuth) {
       stageKey = "auth";
-      stepIdx = elapsedSec < 4 ? 0 : 1;
-      title = "Renovando acesso ao SILOMS";
-      subtitle = "Aguardando confirmação de login na estação…";
+      stepIdx = 1;
+      subtitle = "Aguardando confirmação de login no SILOMS…";
     } else if (isDispatch) {
-      const batchPrefix = parsedCount && parsedCount.tot > 1 ? `(${parsedCount.cur} de ${parsedCount.tot}) ` : "";
       const destSub = job.params?.destino_label ? ` → ${job.params.destino_label}` : "";
-      if (faseAtual === "etapa" || /inser|etapa|perfil/.test(logsText)) {
-        stageKey = "insert";
-        stepIdx = 1;
-        title = activeIdent ? `Ajustando fluxo ${batchPrefix}· ${activeIdent}` : "Ajustando fluxo do subprocesso";
-        subtitle = `Inserindo etapa no roteiro de tramitação${destSub}…`;
-      } else if (job.status === "claimed" && !activeIdent) {
-        stageKey = "auth";
-        stepIdx = 0;
-        title = "Acessando o subprocesso no SILOMS";
-        subtitle = "Abrindo a sessão segura na INTRAER…";
-      } else {
-        stageKey = "dispatch";
-        stepIdx = job.mode === "execute" ? 2 : 1;
-        title = job.mode === "execute"
-          ? (activeIdent ? `Encaminhando ${batchPrefix}${activeIdent}` : "Encaminhando processo no SILOMS")
-          : (activeIdent ? `Preparando ${activeIdent}` : "Preparando encaminhamento");
-        subtitle = job.mode === "execute"
-          ? `Registrando despacho e avançando no SILOMS${destSub}…`
-          : "Validando o roteiro e a etapa de destino…";
-      }
+      stageKey = "dispatch";
+      stepIdx = job.mode === "execute" ? 2 : 1;
+      title = job.mode === "execute"
+        ? (activeIdent ? `Encaminhando ${activeIdent}` : "Encaminhando processo no SILOMS")
+        : (activeIdent ? `Preparando ${activeIdent}` : "Preparando encaminhamento");
+      subtitle = job.mode === "execute"
+        ? `Registrando despacho no SILOMS${destSub}…`
+        : `Validando roteiro e etapa de destino${destSub}…`;
     } else {
-      // Varredura principal (scan/run)
-      if (faseAtual === "consolidando" || /consolidando/.test(logsText)) {
-        stageKey = "scan";
-        stepIdx = 3;
-        title = "Finalizando verificação";
-        subtitle = "Consolidando processos e pendências da caixa…";
-      } else if (parsedCount || Number(sum.inspecionados) > 0) {
-        stageKey = "scan";
-        stepIdx = 2;
-        title = "Verificando processos da caixa";
-        subtitle = parsedCount
-          ? `${parsedCount.cur} de ${parsedCount.tot} processos conferidos${hostAtivo ? ` · ${hostAtivo}` : ""}`
-          : "Conferindo processos e histórico de tramitação…";
-      } else if (faseAtual === "caixa" || /consultando a caixa/.test(logsText)) {
-        stageKey = "scan";
-        stepIdx = 1;
-        title = "Consultando a caixa de processos";
-        subtitle = hostAtivo ? `Lendo subprocessos em ${hostAtivo}…` : "Lendo os subprocessos disponíveis no SILOMS…";
-      } else {
-        stageKey = "auth";
-        stepIdx = 0;
-        title = "Conectando ao SILOMS";
-        subtitle = hostAtivo ? `Sessão validada em ${hostAtivo}…` : "Validando sessão e servidor saudável na INTRAER…";
-      }
+      stageKey = "scan";
+      stepIdx = Number(sum.inspecionados) > 0 ? 2 : 1;
+      subtitle = Number(sum.inspecionados) > 0 && Number(sum.total_na_grid) > 0
+        ? `${sum.inspecionados} de ${sum.total_na_grid} processos conferidos${prog.hostAtivo ? ` · ${prog.hostAtivo}` : ""}`
+        : (prog.hostAtivo ? `Consultando SILOMS em ${prog.hostAtivo}…` : "Executando consulta no SILOMS…");
     }
 
-    // 2. Progresso por faixas contínuas + trava estritamente monotônica (NUNCA regride!)
-    let pct = 6;
-    if (faseAtual === "consolidando" || /consolidando/.test(logsText)) {
-      pct = 96;
+    // 3. Percentual ESTRITAMENTE real — ZERO curva exponencial fake por tempo decorrido
+    let pct = null;
+    let pctLabel = job.status === "pending" ? "Na fila" : (job.status === "claimed" ? "Iniciando" : "Em curso");
+    if (job.status === "completed") {
+      pct = 100;
+      pctLabel = "100%";
+      stepIdx = steps.length - 1;
+    } else if (prog.stage === "done") {
+      pct = 100;
+      pctLabel = "100%";
+      stepIdx = steps.length - 1;
+    } else if (prog.stage === "consolidando") {
+      pct = 95;
+      pctLabel = "95%";
+      stepIdx = steps.length - 1;
+    } else if (prog.parsedCount) {
+      pct = Math.min(98, Math.max(1, Math.round((prog.parsedCount.cur / prog.parsedCount.tot) * 100)));
+      pctLabel = `${pct}%`;
     } else if (Number(sum.total_na_grid) > 0 && sum.inspecionados != null) {
       const cur = Math.min(Number(sum.inspecionados), Number(sum.total_na_grid));
       const tot = Number(sum.total_na_grid);
-      pct = Math.min(95, Math.round(25 + (cur / tot) * 69));
-      subtitle = `${cur} de ${tot} processos conferidos`;
-    } else if (parsedCount) {
-      const base = isPdfAudit ? 22 : 25;
-      const span = isPdfAudit ? 72 : 69;
-      pct = Math.min(95, Math.round(base + (parsedCount.cur / parsedCount.tot) * span));
-    } else if (job.status === "pending") {
-      pct = Math.min(9, Math.round(4 + elapsedSec * 0.8));
-    } else if (job.status === "claimed") {
-      pct = Math.min(14, Math.round(9 + elapsedSec * 0.9));
-    } else if (isDispatch || isAuth || isProfiles) {
-      const expectedSec = isDispatch ? 24 : 20;
-      const norm = 1 - Math.exp(-elapsedSec / (expectedSec * 0.6));
-      pct = Math.min(90, Math.max(15, Math.round(15 + norm * 75)));
-    } else {
-      // Antes do 1º item do scan/audit_pdfs, mantém teto em 22% para nunca despencar quando entrar no 1/N
-      const cap = (faseAtual === "caixa" || /consultando a caixa/.test(logsText)) ? 22 : 17;
-      const norm = 1 - Math.exp(-elapsedSec / 14);
-      pct = Math.min(cap, Math.max(12, Math.round(12 + norm * (cap - 12))));
+      pct = Math.min(98, Math.max(1, Math.round((cur / tot) * 100)));
+      pctLabel = `${pct}%`;
+    } else if (prog.stepIdx != null && prog.totalSteps != null) {
+      pct = Math.min(95, Math.max(5, Math.round(((prog.stepIdx + 1) / prog.totalSteps) * 90)));
+      pctLabel = `${pct}%`;
     }
 
-    const prevMax = cs.maxPctByJob[job.id] || 0;
-    if (pct < prevMax) pct = prevMax;
-    cs.maxPctByJob[job.id] = pct;
+    // Trava monotônica apenas quando há percentual real medido
+    if (pct != null) {
+      const prevMax = cs.maxPctByJob[job.id] || 0;
+      if (pct < prevMax) {
+        pct = prevMax;
+        pctLabel = `${pct}%`;
+      }
+      cs.maxPctByJob[job.id] = pct;
+    }
 
-    if (pct >= 94 && stepIdx < steps.length - 1) stepIdx = steps.length - 1;
     if (stalled) {
-      subtitle = `Sem avanço há ${idleSec}s — SILOMS lento ou travado (clique em Parar se necessário)`;
+      subtitle = `Sem avanço há ${idleSec}s — ${pluginLabel} lento ou sem resposta (clique em Parar se necessário)`;
     }
 
     return {
@@ -1206,11 +1390,15 @@
       steps,
       stepIdx,
       pct,
+      pctLabel,
+      indeterminate: pct == null,
       elapsed: relAge(job.created_at),
+      elapsedMs: prog.elapsedMs,
       idleSec,
       stalled,
-      parsedCount,
-      hostAtivo,
+      parsedCount: prog.parsedCount,
+      hostAtivo: prog.hostAtivo,
+      pluginLabel,
     };
   }
 
@@ -1943,7 +2131,7 @@
             ${neProc ? `
               <div class="ck-as-cell">
                 <span class="ck-as-k">Nota de empenho</span>
-                <span class="ck-as-v tabular">${esc(neProc)}</span>
+                <span class="ck-as-v tabular">${esc(neProc)}${Array.isArray(al.nes_processo) && al.nes_processo[0] ? ` ${renderEmpenhoBadgeHtml(al.nes_processo[0])}` : ""}</span>
               </div>` : ""}
           </div>
           ${al.etapa_anterior_despacho ? `
@@ -2013,7 +2201,7 @@
         <div class="ck-field">
           <div class="ck-as-field-head">
             <label class="ck-label" for="ck-draft-despacho" style="margin:0;">${isReturnMode ? "Ressalva / despacho de devolução" : "Despacho no SILOMS"}</label>
-            ${isOwnerAiAllowed() ? `<button type="button" class="ck-ai-gen-btn" id="ck-ai-stream-btn">${ic("sparkles", 13)}<span>Gerar com IA</span></button>` : ""}
+            ${isOwnerAiAllowed() ? `<button type="button" class="ck-ai-gen-btn" id="ck-ai-stream-btn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg><span>Gerar com IA</span></button>` : ""}
           </div>
           <textarea id="ck-draft-despacho" class="ck-textarea" placeholder="${isReturnMode ? "Descreva a ressalva para devolução..." : "Escreva o despacho ou gere com IA..."}">${esc(spec.draftDespacho ?? chosen.despacho ?? "")}</textarea>
         </div>
@@ -2223,12 +2411,22 @@
     const sessTxt = !sh.session_exists ? "Sessão ausente" : (sh.session_age_hours < 1 ? "SILOMS ativo" : `SILOMS há ${sh.session_age_hours}h`);
     const dotTone = st.code || (st.online ? "online" : "offline");
     const cleanLogs = cs.logs.slice(0, 12);
+    const canControlVpn = Boolean(st.isMacBook && isGestorUser());
+    const vpn = st.vpn || getVpnState(a);
+    const vpnCountdown = (vpn.connected && vpn.mode !== "always_on" && vpn.idleDisconnectAt)
+      ? fmtVpnCountdown(vpn.idleDisconnectAt)
+      : "";
+    const vpnStatusLine = vpn.connected
+      ? (vpn.mode === "always_on"
+        ? "Conectada · Plantão INTRAER ativo"
+        : (vpnCountdown ? `Conectada · auto-desconexão em ${vpnCountdown}` : "Conectada · auto-desconexão ociosa (5 min)"))
+      : "Desconectada · sobe automaticamente sob demanda";
 
     return `
       <div class="ck-st-hero">
         <div class="ck-st-hero-top">
           <div class="ck-st-id">
-            ${renderStationStateIconSvg(dotTone, st.net)}
+            ${renderStationStateIconSvg(dotTone, st.net, vpn)}
             <div>
               <div class="ck-st-name">${esc(st.label || "Estação da Base")}</div>
               <div class="ck-st-meta">${esc(a?.os_version || "macOS")} · contato ${esc(relAge(a?.last_heartbeat_at))}</div>
@@ -2238,26 +2436,48 @@
         </div>
       </div>
 
+      ${canControlVpn ? `
+      <div class="ck-group">
+        <div class="ck-group-label">VPN Intraer (MacBook)</div>
+        <div class="ck-st-card">
+          <button type="button" class="ck-st-tile ck-vpn-tile ${vpn.connected ? "is-connected" : ""}" data-st-act="${vpn.connected ? "vpn_disconnect" : "vpn_connect"}">
+            <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>${vpn.connected ? `<path d="m9 12 2 2 4-4"/>` : `<path d="M12 8v4"/><path d="M12 16h.01"/>`}</svg></span>
+            <span class="ck-st-tile-title">${vpn.connected ? "Desconectar VPN Intraer" : "Conectar VPN Intraer"}</span>
+            <span class="ck-st-tile-sub ck-vpn-countdown tabular" data-vpn-countdown data-idle-at="${esc(vpn.idleDisconnectAt || "")}" data-vpn-connected="${vpn.connected ? "1" : "0"}" data-vpn-mode="${esc(vpn.mode)}">${esc(vpnStatusLine)}</span>
+          </button>
+          <div class="ck-st-row ck-vpn-plantao">
+            <div>
+              <div class="ck-st-row-title">Ping ao vivo INTRAER (Plantão)</div>
+              <div class="ck-st-row-sub">Mantém a VPN ativa no MacBook para ping SILOMS/SIGADAER; ao desligar, volta à auto-desconexão ociosa</div>
+            </div>
+            <label class="ck-switch">
+              <input id="ck-sh-vpn-plantao" type="checkbox" ${vpn.mode === "always_on" ? "checked" : ""} />
+              <span class="ck-switch-track"></span>
+            </label>
+          </div>
+        </div>
+      </div>` : ""}
+
       <div class="ck-group">
         <div class="ck-group-label">Ações rápidas</div>
         <div class="ck-st-grid">
           <button type="button" class="ck-st-tile primary" data-st-act="siloms_auth">
-            <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+            <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
             <span class="ck-st-tile-title">Renovar SILOMS</span>
-            <span class="ck-st-tile-sub">Login manual no iMac</span>
+            <span class="ck-st-tile-sub">Login manual na estação</span>
           </button>
           <button type="button" class="ck-st-tile" data-st-act="collector_sync">
-            <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></span>
+            <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></span>
             <span class="ck-st-tile-title">Atualizar SCONT</span>
             <span class="ck-st-tile-sub">Sincronizar painel</span>
           </button>
           <button type="button" class="ck-st-tile" data-st-act="ping">
-            <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
+            <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
             <span class="ck-st-tile-title">Verificar conexão</span>
             <span class="ck-st-tile-sub">Verificar resposta</span>
           </button>
           <button type="button" class="ck-st-tile" data-st-act="self_update">
-            <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></span>
+            <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></span>
             <span class="ck-st-tile-title">Atualizar agente</span>
             <span class="ck-st-tile-sub">Baixar última versão</span>
           </button>
@@ -2517,6 +2737,18 @@
       if (lm) lm.oninput = () => (cs.form.limit = lm.value);
       const hd = bodyEl.querySelector("#ck-sh-headless");
       if (hd) hd.onchange = () => (cs.form.headless = hd.checked);
+      const vp = bodyEl.querySelector("#ck-sh-vpn-plantao");
+      if (vp) {
+        vp.onchange = () => {
+          const nextMode = vp.checked ? "always_on" : "on_demand";
+          enqueueJob("system", "vpn_set_mode", "read_only", { mode: nextMode }, {
+            toastTitle: nextMode === "always_on" ? "Modo Plantão INTRAER ativado" : "VPN em modo sob demanda",
+            toastDetail: nextMode === "always_on"
+              ? "Mantendo VPN Intraer ativa no MacBook para ping ao vivo."
+              : "VPN voltará a desconectar após 5 min de ociosidade.",
+          });
+        };
+      }
       bodyEl.querySelectorAll("[data-st-act]").forEach((b) => {
         b.onclick = () => {
           const k = b.dataset.stAct;
@@ -2524,8 +2756,20 @@
           else if (k === "collector_sync") enqueueJob("collector", "sync", "read_only", {});
           else if (k === "ping") enqueueJob("system", "ping", "read_only", {});
           else if (k === "self_update") enqueueJob("system", "self_update", "read_only", {});
+          else if (k === "vpn_connect") {
+            enqueueJob("system", "vpn_connect", "read_only", {}, {
+              toastTitle: "Conectando VPN Intraer",
+              toastDetail: "Acionando túnel INTRAER no MacBook…",
+            });
+          } else if (k === "vpn_disconnect") {
+            enqueueJob("system", "vpn_disconnect", "read_only", {}, {
+              toastTitle: "Desconectando VPN Intraer",
+              toastDetail: "Encerrando túnel INTRAER no MacBook…",
+            });
+          }
         };
       });
+      syncMissionTimer();
     } else if (cs.sheet.type === "new_subprocess") {
       titleEl.textContent = "Novo Subprocesso no SILOMS";
       bodyEl.innerHTML = renderNewSubprocessSheet();
@@ -2690,18 +2934,41 @@
     return _refreshInFlight;
   }
 
+  function patchVpnCountdownLive() {
+    const el = document.querySelector("[data-vpn-countdown]");
+    if (!el) return;
+    const connected = el.dataset.vpnConnected === "1";
+    const mode = el.dataset.vpnMode || "on_demand";
+    const idleAt = el.dataset.idleAt || "";
+    if (connected && mode !== "always_on" && idleAt) {
+      const rem = fmtVpnCountdown(idleAt);
+      const txt = rem ? `Conectada · auto-desconexão em ${rem}` : "Conectada · encerrando por ociosidade…";
+      if (el.textContent !== txt) el.textContent = txt;
+    }
+  }
+
   function syncMissionTimer() {
     const hasActive = cs.jobs.some((j) => ["pending", "claimed", "running"].includes(j.status));
-    if (hasActive && (host().ui?.tab === "cockpit" || cs.sheet)) {
+    const hasVpnCountdown = Boolean(cs.sheet?.type === "station" && document.querySelector("[data-vpn-countdown][data-vpn-connected='1'][data-idle-at]:not([data-idle-at=''])"));
+    if ((hasActive && (host().ui?.tab === "cockpit" || cs.sheet)) || hasVpnCountdown) {
       if (!cs.missionTimer) {
         cs.bgPollCounter = 0;
         cs.missionTimer = setInterval(() => {
-          if (host().ui?.tab !== "cockpit" && !cs.sheet) { clearInterval(cs.missionTimer); cs.missionTimer = null; return; }
-          patchActiveMissionBanner();
-          patchBgStrip();
-          // Polling leve de garantia a cada ~3.6s enquanto houver tarefa ativa (principal ou 2º plano)
-          cs.bgPollCounter = (cs.bgPollCounter + 1) % 4;
-          if (cs.bgPollCounter === 0 && !document.hidden) refresh(true);
+          const stillActive = cs.jobs.some((j) => ["pending", "claimed", "running"].includes(j.status));
+          const stillVpn = Boolean(cs.sheet?.type === "station" && document.querySelector("[data-vpn-countdown][data-vpn-connected='1'][data-idle-at]:not([data-idle-at=''])"));
+          if ((!stillActive || (host().ui?.tab !== "cockpit" && !cs.sheet)) && !stillVpn) {
+            clearInterval(cs.missionTimer);
+            cs.missionTimer = null;
+            return;
+          }
+          patchVpnCountdownLive();
+          if (stillActive) {
+            patchActiveMissionBanner();
+            patchBgStrip();
+            // Polling leve de garantia a cada ~3.6s enquanto houver tarefa ativa (principal ou 2º plano)
+            cs.bgPollCounter = (cs.bgPollCounter + 1) % 4;
+            if (cs.bgPollCounter === 0 && !document.hidden) refresh(true);
+          }
         }, 900);
       }
     } else if (cs.missionTimer) {
@@ -2710,10 +2977,99 @@
     }
   }
 
+  function multiSourceLabel(job) {
+    const p = String(job?.plugin || "").toLowerCase();
+    const a = String(job?.action || "").toLowerCase();
+    if (p === "sigadaer" && a === "audit_portarias") return "Portarias";
+    if (p === "sigadaer") return "SIGADAER";
+    if (p === "zimbra") return "Zimbra";
+    if (p === "siloms") return "SILOMS";
+    if (p === "collector") return "SCONT";
+    if (p === "system") return "Estação";
+    return (p || "Fonte").toUpperCase();
+  }
+
+  function fmtJobDurationShort(job, m) {
+    if (m?.elapsedMs != null && Number.isFinite(m.elapsedMs) && m.elapsedMs > 0) {
+      return `${(m.elapsedMs / 1000).toFixed(1).replace(".", ",")}s`;
+    }
+    const startMs = new Date(job.started_at || job.created_at).getTime();
+    const endMs = job.finished_at ? new Date(job.finished_at).getTime() : Date.now();
+    const sec = Math.max(0.1, (endMs - startMs) / 1000);
+    return sec < 60 ? `${sec.toFixed(1).replace(".", ",")}s` : `${Math.floor(sec / 60)}m${Math.round(sec % 60)}s`;
+  }
+
+  function renderMultiProgressItemsHtml(jobs) {
+    const order = { sigadaer: 1, zimbra: 2, siloms: 3, collector: 4, system: 5 };
+    const sorted = [...jobs].sort((a, b) => {
+      const oa = order[String(a.plugin || "").toLowerCase()] || 9;
+      const ob = order[String(b.plugin || "").toLowerCase()] || 9;
+      if (oa !== ob) return oa - ob;
+      return String(a.action || "").localeCompare(String(b.action || ""));
+    });
+    return sorted.map((j) => {
+      const jLogs = cs.logs.filter((l) => l.job_id === j.id);
+      const m = getMissionModel(j, jLogs);
+      const st = j.status;
+      const isDone = st === "completed" || st === "awaiting_approval" || st === "approved";
+      const isFail = st === "failed" || st === "cancelled" || st === "expired";
+      const isPending = st === "pending";
+      const stateCls = isDone ? "is-done" : (isFail ? "is-error" : (isPending ? "is-pending" : "is-running"));
+      const icoSvg = isDone
+        ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`
+        : isFail
+          ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`
+          : isPending
+            ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>`
+            : `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
+      const statusTxt = isDone
+        ? fmtJobDurationShort(j, m)
+        : isFail
+          ? (st === "cancelled" ? "Parado" : "Falhou")
+          : isPending
+            ? "Na fila"
+            : (m.parsedCount
+              ? `${m.parsedCount.cur}/${m.parsedCount.tot}`
+              : (m.pct != null ? `${m.pct}%` : (m.subtitle.length > 34 ? `${m.subtitle.slice(0, 34)}…` : m.subtitle)));
+      return `
+        <div class="ck-mp-item ${stateCls}" data-open-job="${esc(j.id)}" title="${esc(m.subtitle)}">
+          <span class="ck-mp-ico">${icoSvg}</span>
+          <span class="ck-mp-name">${esc(multiSourceLabel(j))}</span>
+          <span class="ck-mp-status tabular">${esc(statusTxt)}</span>
+        </div>`;
+    }).join("");
+  }
+
   function patchActiveMissionBanner() {
-    const active = getPrimaryActiveJob();
     const banner = document.getElementById("ck-mission-banner");
-    if (!active || !banner || banner.dataset.jobId !== String(active.id)) return false;
+    if (!banner) return false;
+
+    const multiJobs = getMultiSourceBannerJobs();
+    if (banner.dataset.multiMode === "1") {
+      if (multiJobs.length < 2) return false;
+      const listEl = banner.querySelector(".ck-multi-progress");
+      if (listEl) listEl.innerHTML = renderMultiProgressItemsHtml(multiJobs);
+      const runningCount = multiJobs.filter((j) => ["pending", "claimed", "running"].includes(j.status)).length;
+      const doneCount = multiJobs.length - runningCount;
+      const subEl = banner.querySelector("[data-m-sub]");
+      const activeFirst = multiJobs.find((j) => j.status === "running") || multiJobs.find((j) => ["claimed", "pending"].includes(j.status));
+      const activeModel = activeFirst ? getMissionModel(activeFirst, cs.logs.filter((l) => l.job_id === activeFirst.id)) : null;
+      const nextSub = activeModel
+        ? `${multiSourceLabel(activeFirst)}: ${activeModel.subtitle}`
+        : `${doneCount} de ${multiJobs.length} fontes concluídas`;
+      if (subEl && subEl.textContent !== nextSub) subEl.textContent = nextSub;
+      const pctEl = banner.querySelector("[data-m-pct]");
+      const fillEl = banner.querySelector("[data-m-fill]");
+      const wavePct = Math.round((doneCount / multiJobs.length) * 100);
+      if (pctEl) pctEl.textContent = `${doneCount}/${multiJobs.length}`;
+      if (fillEl) fillEl.style.transform = `scaleX(${Math.max(0.08, wavePct / 100)}) translateZ(0)`;
+      const footEl = banner.querySelector("[data-m-foot]");
+      if (footEl && multiJobs[0]) footEl.textContent = relAge(multiJobs[0].created_at);
+      return true;
+    }
+
+    const active = getPrimaryActiveJob();
+    if (!active || banner.dataset.jobId !== String(active.id)) return false;
 
     const jobLogs = cs.logs.filter((l) => l.job_id === active.id);
     const m = getMissionModel(active, jobLogs);
@@ -2734,11 +3090,17 @@
     const subEl = banner.querySelector("[data-m-sub]");
     if (subEl && subEl.textContent !== m.subtitle) subEl.textContent = m.subtitle;
 
+    const trackEl = banner.querySelector(".ck-progress-track");
+    if (trackEl) trackEl.classList.toggle("is-indeterminate", Boolean(m.indeterminate));
+
     const fillEl = banner.querySelector("[data-m-fill]");
-    if (fillEl) fillEl.style.transform = `scaleX(${Math.max(0.05, Math.min(1, m.pct / 100))}) translateZ(0)`;
+    if (fillEl) {
+      const scale = m.pct != null ? Math.max(0.05, Math.min(1, m.pct / 100)) : 0.25;
+      fillEl.style.transform = `scaleX(${scale}) translateZ(0)`;
+    }
 
     const pctEl = banner.querySelector("[data-m-pct]");
-    if (pctEl) pctEl.textContent = `${m.pct}%`;
+    if (pctEl) pctEl.textContent = m.pctLabel;
 
     const footEl = banner.querySelector("[data-m-foot]");
     if (footEl) footEl.textContent = m.elapsed;
@@ -2768,9 +3130,12 @@
     const subEl = strip.querySelector("[data-bg-sub]");
     if (subEl && subEl.textContent !== m.subtitle) subEl.textContent = m.subtitle;
     const pctEl = strip.querySelector("[data-bg-pct]");
-    if (pctEl) pctEl.textContent = `${m.pct}%`;
+    if (pctEl) pctEl.textContent = m.pctLabel;
     const fillEl = strip.querySelector("[data-bg-fill]");
-    if (fillEl) fillEl.style.transform = `scaleX(${Math.max(0.05, Math.min(1, m.pct / 100))}) translateZ(0)`;
+    if (fillEl) {
+      const scale = m.pct != null ? Math.max(0.05, Math.min(1, m.pct / 100)) : 0.25;
+      fillEl.style.transform = `scaleX(${scale}) translateZ(0)`;
+    }
     const ageEl = strip.querySelector("[data-bg-age]");
     if (ageEl) ageEl.textContent = m.elapsed;
     return true;
@@ -2929,9 +3294,12 @@
 
     const banEl = root.querySelector("#ck-slot-banner");
     if (banEl) {
+      const multiJobs = getMultiSourceBannerJobs();
       const active = getPrimaryActiveJob();
       const existingMission = banEl.querySelector("#ck-mission-banner");
-      if (active && existingMission && existingMission.dataset.jobId === String(active.id)) {
+      const sameMulti = multiJobs.length >= 2 && existingMission && existingMission.dataset.multiMode === "1";
+      const sameSingle = multiJobs.length < 2 && active && existingMission && existingMission.dataset.multiMode !== "1" && existingMission.dataset.jobId === String(active.id);
+      if (sameMulti || sameSingle) {
         patchActiveMissionBanner();
       } else if (parts.banner !== cs.slotCache.banner) {
         cs.slotCache.banner = parts.banner;
@@ -3283,8 +3651,9 @@
         if (seenEmpenho.has(empKey)) return;
         seenEmpenho.add(empKey);
         if (eventType === "INSERT") {
-          const num = rec.numero_empenho || rec.nr_solicitacao || "Empenho";
-          const title = `SILOMS · ${rec.tipo_registro || "Empenho"} ${num}`;
+          const num = rec.numero_empenho || rec.nr_solicitacao || rec.identificador || "Empenho";
+          const empBadge = classifyEmpenhoBadge(num, rec.tipo_registro);
+          const title = `SILOMS · ${empBadge ? empBadge.label : "Empenho"} ${num}`;
           const body = [rec.fornecedor, rec.numero_contrato ? `Ctt ${rec.numero_contrato}` : "", rec.plano_interno ? `PI ${rec.plano_interno}` : ""]
             .filter(Boolean).join(" · ") || "Nova movimentação de empenho registrada.";
           const onClick = () => window.SCONT_SILOMS_HUB?.openEmpenhosMovs?.();
@@ -3467,9 +3836,10 @@
 
   async function enqueueJob(plugin, action, mode, params, opts = {}) {
     if (!cs.authorized) { toast("Ação disponível apenas para o titular autenticado na estação."); return null; }
-    if (cs.busy && !opts.background) return null;
+    if (cs.busy && !opts.background && !opts.allowConcurrent) return null;
     if (mode === "execute") { toast("Faça a verificação prévia antes de enviar."); return null; }
-    if (!opts.background) cs.busy = true;
+    const lockBusy = !opts.background && !opts.allowConcurrent;
+    if (lockBusy) cs.busy = true;
     try {
       const localId = await detectLocalAgent(true);
       const finalParams = { ...(params || {}) };
@@ -3480,16 +3850,16 @@
         .select("*")
         .single();
       if (error) throw error;
-      if (!opts.silentToast) {
+      if (!opts.silentToast && !opts.silent) {
         const whereHint = localId ? `Executando neste computador (${localId}).` : "Acompanhe o progresso na estação.";
         pushToast({ group: `enqueue_${action}`, title: opts.toastTitle || "Solicitação enviada à estação", detail: opts.toastDetail || whereHint, level: "info", ttl: 3200 });
       }
-      await refresh(true);
+      if (!opts.skipRefresh) await refresh(true);
       return data || null;
     } catch (err) {
       pushToast({ group: "enqueue_err", title: "Não foi possível enviar o comando", detail: String(err.message || err), level: "error" });
       return null;
-    } finally { if (!opts.background) cs.busy = false; }
+    } finally { if (lockBusy) cs.busy = false; }
   }
 
   async function enqueueDirectDispatch(params, opts = {}) {
@@ -3567,10 +3937,52 @@
   }
 
   function renderBanner(st) {
+    const multiJobs = getMultiSourceBannerJobs();
+    if (multiJobs.length >= 2) {
+      const runningCount = multiJobs.filter((j) => ["pending", "claimed", "running"].includes(j.status)).length;
+      const doneCount = multiJobs.length - runningCount;
+      const activeFirst = multiJobs.find((j) => j.status === "running") || multiJobs.find((j) => ["claimed", "pending"].includes(j.status)) || multiJobs[0];
+      const activeModel = activeFirst ? getMissionModel(activeFirst, cs.logs.filter((l) => l.job_id === activeFirst.id)) : null;
+      const wavePct = Math.round((doneCount / multiJobs.length) * 100);
+      const subTxt = activeModel
+        ? `${multiSourceLabel(activeFirst)}: ${activeModel.subtitle}`
+        : `${doneCount} de ${multiJobs.length} fontes concluídas`;
+      return `<div class="ck-banner mission" id="ck-mission-banner" data-multi-mode="1" data-job-id="${esc(activeFirst?.id || "")}">
+        <div class="ck-mission-head">
+          <div class="ck-mission-lead">
+            <div class="ck-stage-icon" data-m-icon data-stage="scan">${stageIconHtml("scan")}</div>
+            <div class="ck-mission-titles">
+              <div class="ck-mission-title" data-m-title data-val="Atualização simultânea do Hub">Atualização simultânea do Hub</div>
+              <div class="ck-mission-sub" data-m-sub>${esc(subTxt)}</div>
+            </div>
+          </div>
+          <div class="ck-banner-actions">
+            ${activeFirst ? `<button type="button" class="ck-btn" data-open-job="${esc(activeFirst.id)}">Detalhes</button>` : ""}
+          </div>
+        </div>
+        <div class="ck-multi-progress" aria-label="Progresso por fonte">
+          ${renderMultiProgressItemsHtml(multiJobs)}
+        </div>
+        <div class="ck-progress-wrap">
+          <div class="ck-progress-row">
+            <div class="ck-progress-track">
+              <div class="ck-progress-fill" data-m-fill style="transform:scaleX(${Math.max(0.08, wavePct / 100)}) translateZ(0);"></div>
+              <div class="ck-progress-sheen"></div>
+            </div>
+            <span class="ck-progress-pct tabular" data-m-pct>${doneCount}/${multiJobs.length}</span>
+          </div>
+          <div class="ck-steps">
+            <span class="ck-mission-foot" data-m-foot>${esc(relAge(multiJobs[0]?.created_at))}</span>
+          </div>
+        </div>
+      </div>`;
+    }
+
     const active = getPrimaryActiveJob();
     if (active) {
       const jobLogs = cs.logs.filter((l) => l.job_id === active.id);
       const m = getMissionModel(active, jobLogs);
+      const fillScale = m.pct != null ? Math.max(0.05, Math.min(1, m.pct / 100)) : 0.25;
       return `<div class="ck-banner mission ${m.stalled ? "stalled" : ""}" id="ck-mission-banner" data-job-id="${esc(active.id)}">
         <div class="ck-mission-head">
           <div class="ck-mission-lead">
@@ -3587,11 +3999,11 @@
         </div>
         <div class="ck-progress-wrap">
           <div class="ck-progress-row">
-            <div class="ck-progress-track">
-              <div class="ck-progress-fill" data-m-fill style="transform:scaleX(${Math.max(0.05, m.pct / 100)}) translateZ(0);"></div>
+            <div class="ck-progress-track ${m.indeterminate ? "is-indeterminate" : ""}">
+              <div class="ck-progress-fill" data-m-fill style="transform:scaleX(${fillScale}) translateZ(0);"></div>
               <div class="ck-progress-sheen"></div>
             </div>
-            <span class="ck-progress-pct" data-m-pct>${m.pct}%</span>
+            <span class="ck-progress-pct tabular" data-m-pct>${esc(m.pctLabel)}</span>
           </div>
           <div class="ck-steps">
             <div class="ck-step-list">
@@ -4022,7 +4434,7 @@
           </div>
           <div class="ck-top-right">
             <button type="button" class="ck-station-pill ${esc(st.code)}" data-ck-act="station" title="Situação da estação e preferências">
-              ${renderStationStateIconSvg(st.code, st.net)}
+              ${renderStationStateIconSvg(st.code, st.net, st.vpn)}
               <span data-station-label>${esc(st.label)}</span>
             </button>
           </div>
@@ -4071,11 +4483,6 @@
                   <span class="sh-rem-row-count tabular">${sortedInbox.length}</span>
                   <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
                 </button>` : ""}
-              <button type="button" class="sh-rem-row" data-ck-act="verify_routine">
-                <span class="sh-rem-row-ico amber">${ic("list-checks", 15)}</span>
-                <span class="sh-rem-row-label">Despachos rotineiros (SILOMS + Portarias)</span>
-                <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
-              </button>
               <button type="button" class="sh-rem-row" data-ck-act="station">
                 <span class="sh-rem-row-ico purple">${ic("sliders", 15)}</span>
                 <span class="sh-rem-row-label">Estação da base e preferências</span>
@@ -4133,7 +4540,7 @@
       </div>
       <div class="ck-top-right">
         <button type="button" class="ck-station-pill ${esc(st.code)}" data-ck-act="station" title="Situação da estação e preferências">
-          ${renderStationStateIconSvg(st.code, st.net)}
+          ${renderStationStateIconSvg(st.code, st.net, st.vpn)}
           <span data-station-label>${esc(st.label)}</span>
         </button>
         <button type="button" class="ck-btn icon-only" data-ck-act="cmd" title="Atalhos (⌘K)">${ic("command", 14)}</button>
@@ -4348,16 +4755,25 @@
           const pSil = { rotina: cs.form.rotina, all_flows: cs.form.allFlows, headless: cs.form.headless };
           if (cs.form.limit) pSil.limit = Number(cs.form.limit);
           if (cs.form.despacho.trim()) pSil.despacho = cs.form.despacho.trim();
+          const batchOpts = { silentToast: true, allowConcurrent: true, skipRefresh: true };
           Promise.all([
-            enqueueJob("sigadaer", "sync", "read_only", { scope: "fast" }, { silent: true }),
-            enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, { silent: true }),
-            enqueueJob("siloms", "run", "dry_run", pSil, { silent: true }),
-            enqueueJob("zimbra", "sync_zimbra_now", "read_only", { run_triage: true }, { silent: true }),
-          ]).then(() => {
-            showActionToast({
+            enqueueJob("sigadaer", "sync", "read_only", { scope: "fast" }, batchOpts),
+            enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, batchOpts),
+            enqueueJob("siloms", "run", "dry_run", pSil, batchOpts),
+            enqueueJob("zimbra", "sync_zimbra_now", "read_only", { run_triage: true }, batchOpts),
+          ]).then((created) => {
+            const ids = created.filter(Boolean).map((j) => String(j.id));
+            if (ids.length >= 2) {
+              cs.verifyWaveAt = Date.now();
+              cs.verifyWaveJobIds = ids;
+            }
+            refresh(true);
+            pushToast({
+              group: "verify_all",
               title: "Conferência completa iniciada",
-              detail: "SIGADAER, SILOMS e Zimbra colocados na fila da estação.",
-              tone: "info",
+              detail: "SIGADAER, SILOMS e Zimbra em andamento paralelo.",
+              level: "info",
+              ttl: 3600,
             });
           });
           return;
@@ -4394,14 +4810,23 @@
           rerender();
           const pRot = { rotina: "todas", all_flows: false, headless: cs.form.headless };
           if (cs.form.limit) pRot.limit = Number(cs.form.limit);
+          const batchOpts = { silentToast: true, allowConcurrent: true, skipRefresh: true };
           Promise.all([
-            enqueueJob("siloms", "run", "dry_run", pRot, { silent: true }),
-            enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, { silent: true }),
-          ]).then(() => {
-            showActionToast({
+            enqueueJob("siloms", "run", "dry_run", pRot, batchOpts),
+            enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, batchOpts),
+          ]).then((created) => {
+            const ids = created.filter(Boolean).map((j) => String(j.id));
+            if (ids.length >= 2) {
+              cs.verifyWaveAt = Date.now();
+              cs.verifyWaveJobIds = ids;
+            }
+            refresh(true);
+            pushToast({
+              group: "verify_routine",
               title: "Despachos rotineiros em andamento",
               detail: "Empenhos (fiscal e autuação SILOMS) + conferência de Portarias (SIGADAER).",
-              tone: "info",
+              level: "info",
+              ttl: 3600,
             });
           });
           return;
@@ -6354,10 +6779,10 @@
       });
     };
     team.forEach(addTeamMember);
-    // Garante atalhos rápidos de Sgt Pompeo e Sgt Aguiar mesmo antes do carregamento completo da equipe
+    // Garante atalhos rápidos da Sgt Pompeo (feminino) e do Sgt Aguiar (masculino) mesmo antes do carregamento completo da equipe
     [
-      { id: "shortcut_pompeo", name: "Sgt Pompeo", role: "efetivo" },
-      { id: "shortcut_aguiar", name: "Sgt Aguiar", role: "efetivo" },
+      { id: "shortcut_pompeo", name: "Sgt Pompeo", role: "efetivo", gender: "f" },
+      { id: "shortcut_aguiar", name: "Sgt Aguiar", role: "efetivo", gender: "m" },
     ].forEach(addTeamMember);
     return opts;
   }
@@ -6727,12 +7152,12 @@
                     ${!isDefault ? `<button type="button" class="mini-copy-link" id="ns-resp-epag-reset">Restaurar padrão</button>` : `<span class="ck-ns-resp-pill">Padrão da Subseção</span>`}
                   </div>
                   <div class="mo-dd-wrap mo-dd-block" id="ns-resp-epag-dd">
-                    <button type="button" class="mo-dd-trigger" id="ns-resp-epag-btn" aria-haspopup="listbox" aria-expanded="${newSubState.responsavelEpagOpen ? "true" : "false"}">
-                      <span class="mo-dd-trigger-main">
-                        <span class="mo-dd-value">${esc(triggerLabel)}</span>
+                    <button type="button" class="mo-dd-trigger" id="ns-resp-epag-btn" aria-haspopup="listbox" aria-expanded="${newSubState.responsavelEpagOpen ? "true" : "false"}" title="${esc(triggerLabel)}">
+                      <span class="mo-dd-trigger-main" style="min-width:0;flex-wrap:wrap;">
+                        <span class="mo-dd-value" style="white-space:normal;overflow:visible;text-overflow:clip;">${esc(triggerLabel)}</span>
                         ${isDefault ? `<span class="mo-dd-badge">Padrão</span>` : ""}
                       </span>
-                      <svg class="mo-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                      <svg class="mo-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                     </button>
                     <div class="mo-dd-menu ${newSubState.responsavelEpagOpen ? "open" : ""}" id="ns-resp-epag-menu" role="listbox" aria-label="Selecionar responsável da Unidade do ePAG">
                       <div class="ck-ns-resp-search-wrap">
@@ -7661,7 +8086,7 @@
       <div class="hub-notif-head">
         <div>
           <strong>Central de Atividades</strong>
-          <div class="hub-notif-sub">${renderStationStateIconSvg(st.code, st.net)}<span>${esc(st.label || "Estação")}</span></div>
+          <div class="hub-notif-sub">${renderStationStateIconSvg(st.code, st.net, st.vpn)}<span>${esc(st.label || "Estação")}</span></div>
         </div>
         <button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" onclick="window.SCONT_NOTIF.close()">Fechar</button>
       </div>
@@ -7684,7 +8109,8 @@
         <div class="hub-notif-sec">
           <div class="hub-notif-sec-lbl">Executando agora (${running.length})</div>
           ${running.map((j) => {
-            const pTxt = j.progress_message || (j.params?.doc_id ? `Subprocesso #${j.params.doc_id}${j.params?.card_title ? ` · ${cleanTitle(j.params.card_title)}` : ""}` : "Em processamento no SILOMS…");
+            const m = getMissionModel(j, cs.logs.filter((l) => l.job_id === j.id));
+            const pTxt = j.progress_message || m.subtitle;
             return `
               <div class="hub-notif-item running">
                 <div class="hub-notif-item-top">
@@ -9025,7 +9451,7 @@
     const prefillHtml = !c ? "" : (empModalState.prefillSource
       ? `<div class="emp-prefill-notice">
           <span class="emp-prefill-dot"></span>
-          <span>Campos preenchidos com base ${empModalState.prefillSource.tipo.startsWith("última") ? "na" : "no"} ${esc(empModalState.prefillSource.tipo)}${empModalState.prefillSource.data ? ` de <strong>${esc(empModalState.prefillSource.data)}</strong>` : ""} (<strong>${esc(empModalState.prefillSource.numero)}</strong>). Informe apenas o novo valor.</span>
+          <span>Campos preenchidos com base ${empModalState.prefillSource.tipo.startsWith("última") ? "na" : "no"} ${esc(empModalState.prefillSource.tipo)}${empModalState.prefillSource.data ? ` de <strong>${esc(empModalState.prefillSource.data)}</strong>` : ""} (<strong>${esc(empModalState.prefillSource.numero)}</strong> ${renderEmpenhoBadgeHtml(empModalState.prefillSource.numero)}). Informe apenas o novo valor.</span>
         </div>`
       : `<div class="emp-prefill-notice empty">
           <span class="emp-prefill-dot"></span>
@@ -9174,8 +9600,8 @@
             </button>
             ${selectedNe ? `
               <div class="emp-ne-cross-strip">
-                <span class="emp-ctt-chip"><strong>NE:</strong> ${esc(selectedNe.ne || "—")}</span>
-                ${selectedNe.identificador ? `<span class="emp-ctt-chip"><strong>ID:</strong> ${esc(selectedNe.identificador)}</span>` : ""}
+                <span class="emp-ctt-chip"><strong>NE:</strong> ${esc(selectedNe.ne || "—")} ${renderEmpenhoBadgeHtml(selectedNe.ne || selectedNe.identificador, "empenho")}</span>
+                ${selectedNe.identificador ? `<span class="emp-ctt-chip"><strong>ID:</strong> ${esc(selectedNe.identificador)} ${renderEmpenhoBadgeHtml(selectedNe.identificador)}</span>` : ""}
                 ${selectedNe.credito ? `<span class="emp-ctt-chip"><strong>${(empModalState.tipo === "reforco" && selectedNe.saldoReforco > 0) ? "Crédito Disponível:" : "IL vinculado:"}</strong> ${esc(selectedNe.credito)}</span>` : ""}
                 ${selectedNe.pi ? `<span class="emp-ctt-chip"><strong>PI:</strong> ${esc(selectedNe.pi)}</span>` : ""}
                 ${selectedNe.ptres ? `<span class="emp-ctt-chip"><strong>PTRES:</strong> ${esc(selectedNe.ptres)}</span>` : ""}
@@ -9195,7 +9621,7 @@
                     return `
                       <button type="button" class="mo-dd-opt ${active ? "active" : ""}" data-emp-ne="${esc(item.ne)}" data-emp-ident="${esc(item.identificador)}" data-emp-ne-cred="${esc(item.credito || "")}" data-emp-ne-saldo="${esc(String(item.saldoReforco || 0))}">
                         <span class="mo-dd-opt-body">
-                          <span>${esc(item.ne || item.identificador)}${item.identificador && item.ne ? ` · ${esc(item.identificador)}` : ""}</span>
+                          <span>${esc(item.ne || item.identificador)}${item.identificador && item.ne ? ` · ${esc(item.identificador)}` : ""} ${renderEmpenhoBadgeHtml(item.identificador || item.ne, "empenho")}</span>
                           <span class="mo-dd-opt-sub">${[
                             item.credito ? `${(empModalState.tipo === "reforco" && item.saldoReforco > 0) ? "Crédito" : "IL"} ${item.credito}` : "Sem IL vinculado",
                             empModalState.tipo === "reforco" ? (item.saldoReforco > 0 ? `Saldo livre: ${empFmtBRL(item.saldoReforco)}` : "Sem saldo p/ reforço (R$ 0,00)") : `A liquidar: ${empFmtBRL(item.saldoLiquidar)}`,
@@ -9266,39 +9692,125 @@
   function empRenderCreditOptionsHtml(query = "") {
     const q = normSearchText(query);
     const qUp = String(query || "").trim().toUpperCase();
+    const c = empGetSelectedContrato();
+    const cNumRaw = String(c?.numero_contrato || "").trim().toUpperCase();
+    const cNumNorm = c ? empNormContractCode(c.numero_contrato) : "";
+
+    // Extrai indicadores e PIs vinculados ao contrato via v_empenhos_credito_disponivel e histórico do contrato
+    const linkedRecords = c ? empGetLinkedRecords(c) : [];
+    const linkedCodes = new Set();
+    const contractPis = new Set();
+    const contractNds = new Set();
+    const formNd = String(empModalState.natureza || "").replace(/\D+/g, "").slice(0, 6);
+    if (formNd.length === 6) contractNds.add(formNd);
+
+    linkedRecords.forEach((rec) => {
+      const cr = String(rec.indicador_lotacao || rec.lotacao_indicador || rec.raw?.["I/Lotação"] || rec.raw?.["Indicador Lotação"] || "").trim().toUpperCase();
+      if (cr) linkedCodes.add(cr);
+      const pi = String(rec.plano_interno || rec.lotacao_pi || rec.raw?.["Plano Interno"] || rec.raw?.PI || "").trim().toUpperCase();
+      if (pi) contractPis.add(pi);
+      const ndDig = String(rec.nd_efetiva || rec.nd || rec.lotacao_natureza || "").replace(/\D+/g, "").slice(0, 6);
+      if (ndDig.length === 6) contractNds.add(ndDig);
+    });
+    if (empModalState.linkedZeroCredito?.indicador) {
+      linkedCodes.add(String(empModalState.linkedZeroCredito.indicador).trim().toUpperCase());
+    }
+
+    const isLinkedToContract = (il) => {
+      const code = String(il.indicador || "").trim().toUpperCase();
+      if (code && linkedCodes.has(code)) return true;
+      if (cNumRaw && Array.isArray(il.contratos_vinculados)) {
+        return il.contratos_vinculados.some((cv) => {
+          const cvStr = String(typeof cv === "object" ? (cv?.numero_contrato || cv?.contrato || "") : cv).trim().toUpperCase();
+          return cvStr && (cvStr === cNumRaw || (cNumNorm && empNormContractCode(cvStr) === cNumNorm));
+        });
+      }
+      if (cNumRaw && typeof il.contratos_vinculados === "string") {
+        const cvUp = il.contratos_vinculados.toUpperCase();
+        if (cvUp.includes(cNumRaw)) return true;
+      }
+      return false;
+    };
+
+    const isCompatibleNdPi = (il) => {
+      const ilNd = String(il.natureza || "").replace(/\D+/g, "").slice(0, 6);
+      const ilPi = String(il.plano_interno || "").trim().toUpperCase();
+      if (ilNd.length === 6 && contractNds.has(ilNd)) return true;
+      if (ilPi && contractPis.has(ilPi)) return true;
+      return false;
+    };
+
     const list = (empModalState.creditos || []).filter((il) => {
       if (!q) return true;
       return normSearchText(`${il.indicador} ${il.natureza} ${il.subelemento} ${il.ptres} ${il.plano_interno} ${il.acao} ${il.notas_credito}`).includes(q);
     });
-    const comSaldo = list
-      .filter((il) => Number(il.saldo || 0) > 0)
-      .sort((a, b) => Number(b.saldo || 0) - Number(a.saldo || 0));
-    const zerados = list.filter((il) => Number(il.saldo || 0) <= 0);
 
-    const renderOpt = (il, isZero) => {
+    const sortBySaldoDesc = (a, b) => Number(b.saldo || 0) - Number(a.saldo || 0);
+
+    // Seção 1: Vinculados a este contrato (com saldo no topo; zerados mantidos como referência com alerta)
+    const sec1 = [];
+    const sec2 = [];
+    const sec3 = [];
+    const otherZeroed = [];
+
+    list.forEach((il) => {
+      const saldo = Number(il.saldo || 0);
+      if (isLinkedToContract(il)) {
+        sec1.push(il);
+      } else if (saldo > 0 && isCompatibleNdPi(il)) {
+        sec2.push(il);
+      } else if (saldo > 0) {
+        sec3.push(il);
+      } else {
+        otherZeroed.push(il);
+      }
+    });
+
+    sec1.sort((a, b) => {
+      const aPos = Number(a.saldo || 0) > 0 ? 1 : 0;
+      const bPos = Number(b.saldo || 0) > 0 ? 1 : 0;
+      if (bPos !== aPos) return bPos - aPos;
+      return sortBySaldoDesc(a, b);
+    });
+    sec2.sort(sortBySaldoDesc);
+    sec3.sort(sortBySaldoDesc);
+
+    const renderOpt = (il, isZero, extraHint = "") => {
       const code = String(il.indicador || "").trim().toUpperCase();
       const active = code === String(empModalState.creditoDisponivel || "").toUpperCase();
       const saldo = Number(il.saldo || 0);
       return `
-        <button type="button" class="mo-dd-opt ${active ? "active" : ""} ${isZero ? "is-zero-disabled" : ""}" ${isZero ? `disabled aria-disabled="true" title="Indicador zerado (R$ 0,00) — sem crédito disponível para empenhar"` : `data-emp-cred="${esc(code)}"`}>
+        <button type="button" class="mo-dd-opt ${active ? "active" : ""} ${isZero ? "is-zero-disabled" : ""}" ${isZero ? `disabled aria-disabled="true" title="Indicador zerado (R$ 0,00) — referência do contrato, sem crédito disponível para empenhar"` : `data-emp-cred="${esc(code)}"`}>
           <span class="mo-dd-opt-body">
             <span>${esc(code)}${il.plano_interno ? ` · PI ${esc(il.plano_interno)}` : ""}</span>
-            <span class="mo-dd-opt-sub">${[il.natureza ? `ND ${il.natureza}` : "", il.ptres ? `PTRES ${il.ptres}` : "", il.acao ? `Ação ${il.acao}` : "", isZero ? "Sem saldo para empenhar" : ""].filter(Boolean).join(" · ")}</span>
+            <span class="mo-dd-opt-sub">${[il.natureza ? `ND ${il.natureza}` : "", il.ptres ? `PTRES ${il.ptres}` : "", il.acao ? `Ação ${il.acao}` : "", extraHint || (isZero ? "Zerado · referência do contrato" : "")].filter(Boolean).join(" · ")}</span>
           </span>
-          <span class="emp-saldo-badge ${isZero ? "zero" : ""}">${esc(isZero ? "Zerado" : empFmtBRL(saldo))}</span>
+          <span class="emp-saldo-badge tabular ${isZero ? "zero" : ""}">${esc(isZero ? "Zerado" : empFmtBRL(saldo))}</span>
         </button>`;
     };
 
     const parts = [];
-    if (comSaldo.length) {
-      parts.push(`<div class="emp-dd-group-lbl">Com saldo disponível (${comSaldo.length})</div>`);
-      parts.push(...comSaldo.slice(0, 50).map((il) => renderOpt(il, false)));
-    } else {
+    if (sec1.length) {
+      parts.push(`<div class="ck-emp-group-hdr">Vinculados a este contrato (${sec1.length})</div>`);
+      parts.push(...sec1.map((il) => {
+        const isZero = Number(il.saldo || 0) <= 0;
+        return renderOpt(il, isZero, isZero ? "Sem saldo livre · referência do contrato" : "Vinculado ao contrato");
+      }));
+    }
+    if (sec2.length) {
+      parts.push(`<div class="ck-emp-group-hdr">Compatíveis · ND/PI do contrato (${sec2.length})</div>`);
+      parts.push(...sec2.slice(0, 40).map((il) => renderOpt(il, false)));
+    }
+    if (sec3.length) {
+      parts.push(`<div class="ck-emp-group-hdr">Outros créditos disponíveis na BASM (${sec3.length})</div>`);
+      parts.push(...sec3.slice(0, 50).map((il) => renderOpt(il, false)));
+    }
+    if (!sec1.length && !sec2.length && !sec3.length) {
       parts.push(`<div class="ck-ns-resp-empty">Nenhum indicador com saldo disponível corresponde à busca.</div>`);
     }
-    if (zerados.length && (q || !comSaldo.length)) {
-      parts.push(`<div class="emp-dd-group-lbl is-muted">Indicadores vinculados sem saldo (indisponíveis para empenho · ${zerados.length})</div>`);
-      parts.push(...zerados.slice(0, 20).map((il) => renderOpt(il, true)));
+    if (otherZeroed.length && q) {
+      parts.push(`<div class="ck-emp-group-hdr is-muted">Outros indicadores zerados (${otherZeroed.length})</div>`);
+      parts.push(...otherZeroed.slice(0, 15).map((il) => renderOpt(il, true, "Sem saldo para empenhar")));
     }
     if (qUp && !list.some((il) => String(il.indicador || "").toUpperCase() === qUp)) {
       parts.push(`

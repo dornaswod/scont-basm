@@ -4,19 +4,23 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Subseção de Contratos" />
-  <meta name="theme-color" content="#EDF1F7" />
+  <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: dark)" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=69" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=69" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=69" />
   <title>Subseção de Contratos</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
-  <script src="icons.js?v=68"></script>
+  <script src="icons.js?v=69"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=68"></script>
+  <script defer src="motion.js?v=69"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -51,7 +55,7 @@
       --text-meta: #5A6D84;
       --text-subtle: #7C8EA3;
 
-      --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
       --radius-card: 20px;
       --radius-md: 13px;
       --radius-sm: 9px;
@@ -88,13 +92,15 @@
       overscroll-behavior: none;
       background-color: var(--bg-base);
       font-family: var(--font-sans);
+      font-variant-numeric: tabular-nums;
       color: var(--text-card);
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
       line-height: 1.42;
     }
 
-    button, input, select, textarea { font-family: inherit; }
+    button, input, select, textarea { font-family: inherit; touch-action: manipulation; }
+    a, [role="tab"], [role="button"], .segmented-btn, .filter-chip, .sh-rem-tile, .sh-rem-row, .sug-queue-select { touch-action: manipulation; }
     .tabular { font-variant-numeric: tabular-nums; }
 
     .ambient-bg {
@@ -596,6 +602,15 @@
         overflow-x: clip !important;
       }
     }
+    @supports (-webkit-touch-callout: none) {
+      @media (max-width: 1023px) {
+        input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+        textarea,
+        select {
+          font-size: 16px !important;
+        }
+      }
+    }
 
     @media (min-width: 680px) {
       .overload-banner { flex-direction: row; align-items: center; justify-content: space-between; }
@@ -867,24 +882,27 @@
     }
 
     .segmented-control {
+      --seg-count: 3;
       position: relative;
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(var(--seg-count, 3), minmax(0, 1fr));
       padding: 3px;
       background: rgba(11, 42, 82, 0.075);
       border-radius: 11px;
     }
+    .segmented-control.seg-cols-2 { --seg-count: 2; }
+    .segmented-control.seg-cols-3 { --seg-count: 3; }
 
     .segmented-thumb {
       position: absolute;
       top: 3px;
       bottom: 3px;
       left: 3px;
-      width: calc((100% - 6px) / 3);
+      width: calc((100% - 6px) / var(--seg-count, 3));
       background: rgba(255, 255, 255, 0.96);
       border-radius: 8.5px;
       box-shadow: 0 1px 4px rgba(11, 42, 82, 0.10);
-      transition: transform 0.24s var(--ease);
+      transition: transform 0.28s var(--ease-spring, var(--ease));
       pointer-events: none;
     }
 
@@ -3347,27 +3365,42 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 600;
       color: var(--text-title);
+      min-width: 0;
+      flex-wrap: wrap;
     }
     .sug-queue-row-btns {
-      display: inline-flex;
+      display: flex;
       align-items: center;
       gap: 6px;
       flex-wrap: wrap;
+      min-width: 0;
+      flex: 1 1 auto;
+      justify-content: flex-end;
     }
     .sug-queue-select {
-      height: 28px;
-      padding: 0 8px;
+      min-height: 32px;
+      padding: 4px 10px;
       border-radius: 999px;
       border: 1px solid var(--hairline-strong);
       background: #f8fafd;
       color: var(--text-body);
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 500;
       cursor: pointer;
-      max-width: 150px;
+      min-width: 168px;
+      max-width: 100%;
+    }
+    @media (max-width: 600px) {
+      .sug-queue-row-btns {
+        width: 100%;
+        justify-content: flex-start;
+      }
+      .sug-queue-select {
+        flex: 1 1 180px;
+      }
     }
     @media (min-width: 820px) {
       #suggestions-backdrop {
@@ -3393,7 +3426,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="motion.css?v=68" />
+  <link rel="stylesheet" href="motion.css?v=69" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -5292,9 +5325,12 @@
         : ['Rotina operacional da Subseção de Contratos'];
       const shortReason = finalReasons[0];
       const confidence = isLegal ? (reasons.length >= 2 || LEGAL_DEMAND_TYPES.has(p?.tipo) ? 'alta' : 'media') : 'alta';
+      const targetName = member ? member.shortName : targetLabel;
+      const isPompeo = /pompeo/i.test(targetName);
+      const suggestedPrefix = isPompeo ? 'Sugerida a' : 'Sugerido o';
       const summary = isLegal
-        ? `Sugerido ${member ? member.shortName : targetLabel} (análise jurídica): ${finalReasons.join(' · ')}.`
-        : `Sugerido ${member ? member.shortName : targetLabel} (rotina operacional da Subseção de Contratos).`;
+        ? `${suggestedPrefix} ${targetName} (análise jurídica): ${finalReasons.join(' · ')}.`
+        : `${suggestedPrefix} ${targetName} (rotina operacional da Subseção de Contratos).`;
 
       return {
         profile,
@@ -5653,7 +5689,9 @@
                 data.justificativa || localSug.summary
               ];
           reasonCtrl.setSteps(aiSteps.map(s => ({ label: String(s), state: 'done' })), aiSteps.length - 1);
-          reasonCtrl.complete(`Sugerido: ${data.responsavel || localSug.targetLabel}`);
+          const aiResp = data.responsavel || localSug.targetLabel;
+          const aiSugPrefix = /pompeo/i.test(aiResp) ? 'Sugerida' : 'Sugerido';
+          reasonCtrl.complete(`${aiSugPrefix}: ${aiResp}`);
         }
 
         state.aiAssignCache[doc] = {
@@ -5928,7 +5966,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=68';
+          s.src = 'pag-pdf.js?v=69';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -7094,10 +7132,18 @@
     /* ==========================================================================
        ABA 3: QUADRO (KANBAN)
        ========================================================================== */
+    function isExternoProcess(p) {
+      return Boolean(p && (p.coluna === 'externo' || p.cjuStatus === 'enviado_cju'));
+    }
+
     function filterForColumn(colKey) {
       const q = ui.kanbanSearch.trim().toLowerCase();
       return getScopedProcesses().filter(p => {
-        if (p.coluna !== colKey) return false;
+        if (colKey === 'externo') {
+          if (!isExternoProcess(p)) return false;
+        } else {
+          if (isExternoProcess(p) || p.coluna !== colKey) return false;
+        }
         if (ui.kanbanPriority === 'urgente' && p.prioridade !== 'urgente') return false;
         if (ui.kanbanPriority === 'prioritarias' && p.prioridade === 'normal') return false;
         if (ui.kanbanType !== 'all' && p.tipo !== ui.kanbanType) return false;
@@ -7131,10 +7177,11 @@
       for (const p of columns.flatMap(c => c.items)) {
         const status = getProcessStatus(p);
         const cju = p.cjuStatus === 'enviado_cju';
+        const isExt = isExternoProcess(p);
         const expected = cju && p.cjuExpectedDate ? String(p.cjuExpectedDate).slice(0, 10) : '';
         const critical = p.prioridade === 'urgente' || status.key === 'overdue' || (expected && expected <= today);
-        const group = status.key === 'snoozed' ? 4 : critical ? 0 : cju || p.coluna === 'externo' ? 3 : p.coluna === 'basm' ? 2 : 1;
-        const place = cju ? 'CJU' : p.coluna === 'externo' ? 'Externo' : p.coluna === 'basm' ? 'BASM' : 'Subseção';
+        const group = status.key === 'snoozed' ? 4 : critical ? 0 : isExt ? 3 : p.coluna === 'basm' ? 2 : 1;
+        const place = cju ? 'CJU' : isExt ? 'Externo' : p.coluna === 'basm' ? 'BASM' : 'Subseção';
         const facts = [place, getMember(p.assigneeId)?.shortName || 'Sem responsável', expected && 'Previsão CJU ' + fmtShortDateBR(expected), p.prioridade !== 'normal' && PRIORITY_META[p.prioridade].label].filter(Boolean);
         groups[group].rows.push({p, status, facts});
       }
@@ -7246,6 +7293,9 @@
 
     function updateKanbanColumnsDOM() {
       const built = buildKanbanColumnsHTML();
+      if (built.visibleCount > 0 && ui.kanbanCol >= built.visibleCount) {
+        ui.kanbanCol = 0;
+      }
       if (ui.actionQueue) {
         const queue = document.getElementById('kb-queue');
         if (queue) queue.innerHTML = built.html;
@@ -7278,7 +7328,10 @@
     }
 
     function openKanbanMobileCol(colIdx, extra = {}) {
-      if (typeof colIdx === 'number') ui.kanbanCol = colIdx;
+      if (typeof colIdx === 'number') {
+        const hasExt = getScopedProcesses().some(isExternoProcess);
+        ui.kanbanCol = (colIdx === 2 && !hasExt) ? 0 : Math.max(0, Math.min(hasExt ? 2 : 1, colIdx));
+      }
       if (extra.clear) {
         ui.kanbanMember = 'all';
         ui.kanbanPriority = 'all';
@@ -7303,9 +7356,10 @@
       const prioCount = base.filter(p => p.prioridade !== 'normal').length;
 
       if (isMob && !ui.kanbanMobileColOpen && !ui.actionQueue) {
-        const scCnt = getScopedProcesses().filter(p => p.coluna === 'scont').length;
-        const baCnt = getScopedProcesses().filter(p => p.coluna === 'basm').length;
-        const exCnt = getScopedProcesses().filter(p => p.coluna === 'externo').length;
+        const scoped = getScopedProcesses();
+        const scCnt = scoped.filter(p => !isExternoProcess(p) && p.coluna === 'scont').length;
+        const baCnt = scoped.filter(p => !isExternoProcess(p) && p.coluna === 'basm').length;
+        const exCnt = scoped.filter(isExternoProcess).length;
         const unCnt = base.filter(p => !p.assigneeId).length;
         return `
           <div class="scroll-view">
@@ -7336,13 +7390,14 @@
                   </div>
                   <span class="sh-rem-label">Na BASM</span>
                 </button>
+                ${exCnt > 0 ? `
                 <button type="button" class="sh-rem-tile" onclick="openKanbanMobileCol(2,{clear:true})">
                   <div class="sh-rem-tile-top">
                     <span class="sh-rem-ico amber">${kIc('external-link', 16)}</span>
                     <strong class="sh-rem-count tabular">${exCnt}</strong>
                   </div>
                   <span class="sh-rem-label">Externos</span>
-                </button>
+                </button>` : ''}
                 <button type="button" class="sh-rem-tile" onclick="openKanbanMobileCol(0,{clear:true,priority:'urgente'})">
                   <div class="sh-rem-tile-top">
                     <span class="sh-rem-ico red">${kIc('flag', 16)}</span>
@@ -7383,7 +7438,11 @@
       if (ui.kanbanSector !== 'all') activeFilterParts.push(ui.kanbanSector);
       if (ui.kanbanType !== 'all') activeFilterParts.push(ui.kanbanType);
 
-      const colTitles = ['Na SCONT', 'Na BASM', 'Externos'];
+      const hasExternos = (built.counts[2] || 0) > 0;
+      const segCount = hasExternos ? 3 : 2;
+      if (ui.kanbanCol < 0 || ui.kanbanCol >= segCount) ui.kanbanCol = 0;
+
+      const colTitles = hasExternos ? ['Na SCONT', 'Na BASM', 'Externos'] : ['Na SCONT', 'Na BASM'];
       const mobL2Title = ui.kanbanPriority === 'urgente'
         ? 'Urgentes'
         : (ui.kanbanMember !== 'all'
@@ -7404,11 +7463,11 @@
                 </div>
                 <span class="row-meta tabular">${built.counts[ui.kanbanCol] ?? 0}</span>
               </div>
-              <div class="segmented-control" role="tablist" aria-label="Colunas do Quadro">
-                <div class="segmented-thumb" style="transform:translateX(${Math.min(2, ui.kanbanCol) * 100}%);"></div>
-                <button type="button" role="tab" class="segmented-btn ${ui.kanbanCol === 0 ? 'active' : ''}" onclick="jumpToColumn(0,true);ui.kanbanCol=0;renderAll();">Na SCONT (${built.counts[0] || 0})</button>
-                <button type="button" role="tab" class="segmented-btn ${ui.kanbanCol === 1 ? 'active' : ''}" onclick="jumpToColumn(1,true);ui.kanbanCol=1;renderAll();">Na BASM (${built.counts[1] || 0})</button>
-                <button type="button" role="tab" class="segmented-btn ${ui.kanbanCol === 2 ? 'active' : ''}" onclick="jumpToColumn(2,true);ui.kanbanCol=2;renderAll();">Externos (${built.counts[2] || 0})</button>
+              <div class="segmented-control seg-cols-${segCount}" style="--seg-count:${segCount};" role="tablist" aria-label="Colunas do Quadro">
+                <div class="segmented-thumb" style="transform:translateX(${Math.min(segCount - 1, Math.max(0, ui.kanbanCol)) * 100}%);"></div>
+                <button type="button" role="tab" aria-selected="${ui.kanbanCol === 0 ? 'true' : 'false'}" class="segmented-btn ${ui.kanbanCol === 0 ? 'active' : ''}" onclick="jumpToColumn(0,true);renderAll();">Na SCONT (${built.counts[0] || 0})</button>
+                <button type="button" role="tab" aria-selected="${ui.kanbanCol === 1 ? 'true' : 'false'}" class="segmented-btn ${ui.kanbanCol === 1 ? 'active' : ''}" onclick="jumpToColumn(1,true);renderAll();">Na BASM (${built.counts[1] || 0})</button>
+                ${hasExternos ? `<button type="button" role="tab" aria-selected="${ui.kanbanCol === 2 ? 'true' : 'false'}" class="segmented-btn ${ui.kanbanCol === 2 ? 'active' : ''}" onclick="jumpToColumn(2,true);renderAll();">Externos (${built.counts[2] || 0})</button>` : ''}
               </div>
             ` : isMob ? '' : renderSuggestionsBarHTML()}
             <div class="mo-search-row" style="display:flex;align-items:center;gap:8px;">
@@ -7463,20 +7522,30 @@
 
     function jumpToColumn(idx, smooth = true) {
       const track = document.getElementById('kanban-track');
-      const maxCol = track ? Math.max(0, track.querySelectorAll('.kanban-col').length - 1) : 1;
-      const clamped = Math.max(0, Math.min(maxCol, idx));
-      updateSegmentedUI(clamped);
+      const colCount = track ? track.querySelectorAll('.kanban-col').length : 0;
+      if (colCount > 0) {
+        if (idx < 0 || idx >= colCount) {
+          const safeIdx = ui.kanbanCol >= 0 && ui.kanbanCol < colCount ? ui.kanbanCol : 0;
+          updateSegmentedUI(safeIdx);
+          return;
+        }
+      } else if (idx < 0 || idx > 2) {
+        updateSegmentedUI(0);
+        return;
+      }
+      updateSegmentedUI(idx);
       if (!track || window.innerWidth >= 1024) return;
       isProgrammaticScroll = true;
       clearTimeout(progTimer);
       progTimer = setTimeout(() => { isProgrammaticScroll = false; }, 420);
-      track.scrollTo({ left: clamped * track.clientWidth, behavior: smooth ? 'smooth' : 'instant' });
+      track.scrollTo({ left: idx * track.clientWidth, behavior: smooth ? 'smooth' : 'instant' });
     }
 
     function syncFromScroll() {
       const track = document.getElementById('kanban-track');
       if (!track || window.innerWidth >= 1024 || track.clientWidth === 0 || isProgrammaticScroll) return;
-      const idx = Math.max(0, Math.min(2, Math.round(track.scrollLeft / track.clientWidth)));
+      const maxCol = Math.max(0, track.querySelectorAll('.kanban-col').length - 1);
+      const idx = Math.max(0, Math.min(maxCol, Math.round(track.scrollLeft / track.clientWidth)));
       if (idx !== ui.kanbanCol) updateSegmentedUI(idx);
     }
 
@@ -8806,13 +8875,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=68';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=69';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=68';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=69';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -8820,7 +8889,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=68';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=69';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -8828,7 +8897,7 @@
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
-            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=68';
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=69';
             s4.onload = resolve; s4.onerror = reject;
             document.body.appendChild(s4);
           });
@@ -8836,7 +8905,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=68';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=69';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });
@@ -8844,7 +8913,7 @@
         if (!window.SCONT_EVENTOS) {
           await new Promise((resolve, reject) => {
             const se = document.createElement('script');
-            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=68';
+            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=69';
             se.onload = resolve; se.onerror = reject;
             document.body.appendChild(se);
           });

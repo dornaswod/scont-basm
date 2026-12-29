@@ -1,4 +1,4 @@
-const CACHE_NAME = "scont-basm-shell-v68";
+const CACHE_NAME = "scont-basm-shell-v69";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -15,6 +15,8 @@ const SHELL_ASSETS = [
   "./config.js",
   "./manifest.webmanifest",
   "./icon.svg",
+  "./apple-touch-icon.png",
+  "./favicon-32.png",
   "./basm-banner.png",
   "./basm-brasao.png"
 ];

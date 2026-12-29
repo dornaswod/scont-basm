@@ -142,6 +142,12 @@
         responsavel_nome: prev.responsavel_nome || "",
         prazo: prev.prazo || "",
         observacoes: prev.observacoes || "",
+        auto_verified: Boolean(prev.auto_verified),
+        evidence_mode: prev.evidence_mode || "",
+        evidence_source: prev.evidence_source || "",
+        evidence_id: prev.evidence_id || "",
+        evidence_date: prev.evidence_date || "",
+        evidence_label: prev.evidence_label || "",
       };
     });
   }
@@ -150,6 +156,11 @@
     loaded: false,
     loading: false,
     events: [],
+    links360: [],
+    suggestions: [],
+    linksAvailable: true,
+    suggestionsAvailable: true,
+    confirmingIds: {},
     filter: "ativos", // ativos | radar | concluidos | todos
     q: "",
     selectedId: "",
@@ -162,6 +173,29 @@
 
   function host() { return window.SCONT_COCKPIT_HOST || {}; }
   function sb() { return host().sb || null; }
+  function isGestorUser() {
+    const h = host();
+    if (typeof h.isGestor === "function") return Boolean(h.isGestor());
+    const prof = typeof h.getActiveProfile === "function" ? h.getActiveProfile() : null;
+    if (prof && prof.role) return String(prof.role).toLowerCase() === "gestor";
+    return false;
+  }
+  function sfIcon(kind, size = 14) {
+    const paths = {
+      check: '<path d="M20 6 9 17l-5-5"/>',
+      "check-circle": '<circle cx="12" cy="12" r="9"/><path d="m8.75 12.25 2.25 2.25 4.5-4.75"/>',
+      "lightbulb": '<circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><circle cx="12" cy="16" r="0.75" fill="currentColor" stroke="none"/>',
+      "hand": '<circle cx="12" cy="12" r="9"/><path d="M9 12h6"/>',
+      link: '<path d="M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.5 5.43"/><path d="M14 11a5 5 0 0 0-7.07 0L4.81 13.12a5 5 0 0 0 7.07 7.07l1.61-1.61"/>',
+      sigadaer: '<path d="M3 20h18"/><path d="M5 20V10"/><path d="M10 20V10"/><path d="M14 20V10"/><path d="M19 20V10"/><path d="M3 10 12 4l9 6Z"/>',
+      siloms: '<path d="M14 2.5H6.5A2 2 0 0 0 4.5 4.5v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8Z"/><path d="M14 2.5V8h5.5"/><path d="M8.5 13h7"/><path d="M8.5 16.5h4.5"/>',
+      zimbra: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3.5 7 8.5 6 8.5-6"/>',
+      contrato: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8.5 7V5.2A1.7 1.7 0 0 1 10.2 3.5h3.6a1.7 1.7 0 0 1 1.7 1.7V7"/><path d="M3 12.5h18"/>',
+      compras: '<circle cx="12" cy="12" r="9"/><path d="M3.5 12h17"/><path d="M12 3a13.5 13.5 0 0 1 0 18"/><path d="M12 3a13.5 13.5 0 0 0 0 18"/>',
+    };
+    const body = paths[kind] || paths.link;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  }
   function esc(v) {
     return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
@@ -201,16 +235,88 @@
     }
   }
 
+  function isMissingTableError(err) {
+    if (!err) return false;
+    const code = String(err.code || "").toUpperCase();
+    const msg = String(err.message || err.details || "").toLowerCase();
+    return code === "42P01" || code === "PGRST205" || msg.includes("does not exist") || msg.includes("could not find the table");
+  }
+
+  function isRecordPersonalOnly(rec) {
+    if (!rec || typeof rec !== "object") return false;
+    if (rec.is_personal_only === true) return true;
+    const meta = (rec.metadata && typeof rec.metadata === "object")
+      ? rec.metadata
+      : ((rec.evidence_meta && typeof rec.evidence_meta === "object") ? rec.evidence_meta : {});
+    if (meta.is_personal_only === true) return true;
+    const acct = String(
+      rec.account || rec.primary_account || rec.mailbox ||
+      meta.account || meta.primary_account || meta.mailbox || ""
+    ).toLowerCase();
+    if (acct.includes("dornaswod") || acct === "pessoal") return true;
+    if (Array.isArray(meta.mailboxes) && meta.mailboxes.length === 1 && meta.mailboxes[0] === "pessoal") return true;
+    return false;
+  }
+
+  async function loadLinksAndSuggestions() {
+    if (!sb()) return;
+    const allowPersonal = isGestorUser();
+    const tasks = [];
+
+    if (ev.linksAvailable) {
+      tasks.push(
+        Promise.resolve()
+          .then(() => sb().from("hub_entity_links").select("*").order("created_at", { ascending: false }).limit(500))
+          .then((res) => {
+            if (res?.error) {
+              if (isMissingTableError(res.error)) ev.linksAvailable = false;
+              ev.links360 = [];
+              return;
+            }
+            const rows = Array.isArray(res?.data) ? res.data : [];
+            ev.links360 = allowPersonal ? rows : rows.filter((r) => !isRecordPersonalOnly(r));
+          })
+          .catch(() => {
+            ev.links360 = [];
+          })
+      );
+    }
+
+    if (ev.suggestionsAvailable) {
+      tasks.push(
+        Promise.resolve()
+          .then(() => sb().from("rite_evidence_suggestions").select("*").order("created_at", { ascending: false }).limit(500))
+          .then((res) => {
+            if (res?.error) {
+              if (isMissingTableError(res.error)) ev.suggestionsAvailable = false;
+              ev.suggestions = [];
+              return;
+            }
+            const rows = Array.isArray(res?.data) ? res.data : [];
+            ev.suggestions = allowPersonal ? rows : rows.filter((r) => !isRecordPersonalOnly(r));
+          })
+          .catch(() => {
+            ev.suggestions = [];
+          })
+      );
+    }
+
+    if (tasks.length) await Promise.all(tasks);
+  }
+
   async function loadAll(force = false) {
     if (!sb() || ev.loading) return;
     if (ev.loaded && !force) return;
     ev.loading = true;
     try {
-      const res = await sb()
-        .from("contract_event_workflows")
-        .select("*")
-        .order("updated_at", { ascending: false })
-        .limit(300);
+      const [res] = await Promise.all([
+        sb()
+          .from("contract_event_workflows")
+          .select("*")
+          .order("updated_at", { ascending: false })
+          .limit(300),
+        loadLinksAndSuggestions(),
+      ]);
       if (!res.error && Array.isArray(res.data)) {
         ev.events = res.data.map((row) => ({
           ...row,
@@ -513,6 +619,376 @@
     return { label: "Em andamento", cls: "info" };
   }
 
+  function normContratoKey(v) {
+    return norm(v).replace(/\s+/g, "");
+  }
+
+  function digitsOnly(v) {
+    return String(v || "").replace(/\D/g, "");
+  }
+
+  function normalizeEntityType(raw) {
+    const t = norm(raw);
+    if (t.includes("sigad")) return "sigadaer";
+    if (t.includes("subproc") || t.includes("siloms") || t === "process" || t === "processo") return "siloms";
+    if (t.includes("zimbra") || t.includes("mail") || t.includes("email")) return "zimbra";
+    if (t.includes("contrat") && !t.includes("gov")) return "contrato";
+    if (t.includes("compras") || t.includes("pncp") || t.includes("dou")) return "compras";
+    if (t.includes("event") || t.includes("rito") || t.includes("workflow")) return "evento";
+    return t || "outro";
+  }
+
+  function entityTypeLabel(type) {
+    if (type === "sigadaer") return "SIGADAER";
+    if (type === "siloms") return "SILOMS";
+    if (type === "zimbra") return "Zimbra";
+    if (type === "contrato") return "Contrato";
+    if (type === "compras") return "Compras.gov / PNCP";
+    if (type === "evento") return "Rito";
+    return "Documento";
+  }
+
+  function normalizeLinkMode(rawMode, confidence) {
+    const m = norm(rawMode);
+    if (m === "auto" || m === "auto_det" || m === "deterministic" || m === "verified") return "auto";
+    if (m === "heuristic" || m === "sugestao" || m === "suggestion" || m === "pending") return "sugestao";
+    if (m === "manual" || m === "confirmed" || m === "confirmed_suggestion") return "manual";
+    if (typeof confidence === "number" && confidence >= 0.95) return "auto";
+    if (typeof confidence === "number" && confidence > 0 && confidence < 0.95) return "sugestao";
+    return "manual";
+  }
+
+  function fmtShortEvidenceDate(raw) {
+    if (!raw) return "";
+    const s = String(raw).trim();
+    if (/^\d{2}\/\d{2}\/\d{4}/.test(s)) return s.slice(0, 16);
+    const d = new Date(s);
+    if (!Number.isFinite(d.getTime())) return s.slice(0, 16);
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const yyyy = d.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  }
+
+  function getLinks360ForEvent(row) {
+    if (!row) return [];
+    const allowPersonal = isGestorUser();
+    const ctKey = normContratoKey(row.numero_contrato);
+    const silomsId = String(row.siloms_doc_id || "").trim();
+    const sigadId = String(row.sigad_oficio || "").trim();
+    const contratos = window.SCONT_SILOMS_HUB?.getContratos?.() || [];
+    const matchedCtt = contratos.find((c) => normContratoKey(c.numero_contrato) === ctKey) || null;
+    const pagDig = digitsOnly(matchedCtt?.pag || matchedCtt?.nup || "");
+
+    const seen = new Set();
+    const out = [];
+    const pushItem = (item) => {
+      const k = `${item.type}::${String(item.entityId || "").trim().toLowerCase()}`;
+      if (!item.entityId || seen.has(k)) return;
+      seen.add(k);
+      out.push(item);
+    };
+
+    (ev.links360 || []).forEach((link) => {
+      if (!link || norm(link.status) === "rejected") return;
+      if (!allowPersonal && isRecordPersonalOnly(link)) return;
+      const meta = (link.metadata && typeof link.metadata === "object") ? link.metadata : {};
+      const sType = normalizeEntityType(link.source_type);
+      const tType = normalizeEntityType(link.target_type);
+      const sId = String(link.source_id || "").trim();
+      const tId = String(link.target_id || "").trim();
+      const linkCt = normContratoKey(link.numero_contrato || link.contrato_numero || meta.numero_contrato || "");
+      const linkPag = digitsOnly(link.pag || meta.pag || "");
+
+      const matchesEvent =
+        (link.workflow_id && String(link.workflow_id) === String(row.id)) ||
+        (link.event_id && String(link.event_id) === String(row.id)) ||
+        (sType === "evento" && sId === String(row.id)) ||
+        (tType === "evento" && tId === String(row.id)) ||
+        (ctKey && (linkCt === ctKey || (sType === "contrato" && normContratoKey(sId) === ctKey) || (tType === "contrato" && normContratoKey(tId) === ctKey))) ||
+        (silomsId && ((sType === "siloms" && sId === silomsId) || (tType === "siloms" && tId === silomsId))) ||
+        (sigadId && ((sType === "sigadaer" && sId === sigadId) || (tType === "sigadaer" && tId === sigadId))) ||
+        (pagDig.length >= 9 && linkPag && linkPag === pagDig);
+
+      if (!matchesEvent) return;
+
+      // Escolhe o lado mais informativo (prioriza documento externo/origem em vez do próprio evento)
+      const pickSource = sType !== "evento" && sType !== "contrato"
+        ? true
+        : (tType === "evento" || tType === "contrato");
+      const entType = pickSource ? sType : tType;
+      const entId = pickSource ? sId : tId;
+      if (!entId || entType === "evento") return;
+
+      const mode = normalizeLinkMode(link.link_mode || link.mode || link.origem, link.confidence);
+      const title = String(
+        (pickSource ? link.source_label : link.target_label) ||
+        link.label || link.title || meta.title || meta.subject || meta.assunto ||
+        `${entityTypeLabel(entType)} ${entId}`
+      ).trim();
+      const subtitleParts = [];
+      if (link.rule || link.match_rule) subtitleParts.push(String(link.rule || link.match_rule));
+      const dt = fmtShortEvidenceDate(link.verified_at || link.created_at);
+      if (dt) subtitleParts.push(dt);
+
+      pushItem({
+        id: String(link.id || `${entType}-${entId}`),
+        type: entType,
+        entityId: entId,
+        title,
+        subtitle: subtitleParts.join(" · "),
+        mode,
+        url: String(link.url || meta.url || "").trim(),
+        isFromDb: true,
+      });
+    });
+
+    // Fallbacks garantidos a partir dos vínculos diretos do evento
+    if (row.numero_contrato) {
+      pushItem({
+        id: `manual-ctt-${row.numero_contrato}`,
+        type: "contrato",
+        entityId: row.numero_contrato,
+        title: `Contrato ${row.numero_contrato}`,
+        subtitle: matchedCtt?.fornecedor ? String(matchedCtt.fornecedor).slice(0, 42) : "Vínculo principal",
+        mode: "manual",
+        url: "",
+        isFromDb: false,
+      });
+    }
+    if (silomsId) {
+      pushItem({
+        id: `manual-siloms-${silomsId}`,
+        type: "siloms",
+        entityId: silomsId,
+        title: `Subprocesso SILOMS #${silomsId}`,
+        subtitle: "Vínculo do evento",
+        mode: "manual",
+        url: "",
+        isFromDb: false,
+      });
+    }
+    if (sigadId) {
+      pushItem({
+        id: `manual-sigad-${sigadId}`,
+        type: "sigadaer",
+        entityId: sigadId,
+        title: `Ofício SIGAD ${sigadId}`,
+        subtitle: "Vínculo do evento",
+        mode: "manual",
+        url: "",
+        isFromDb: false,
+      });
+    }
+
+    const order = { auto: 0, sugestao: 1, manual: 2 };
+    return out.sort((a, b) => (order[a.mode] ?? 9) - (order[b.mode] ?? 9));
+  }
+
+  function getSuggestionsMapForEvent(row) {
+    const map = new Map();
+    if (!row) return map;
+    const allowPersonal = isGestorUser();
+    const ctKey = normContratoKey(row.numero_contrato);
+
+    (ev.suggestions || []).forEach((sug) => {
+      if (!sug) return;
+      const st = norm(sug.status || "pending");
+      if (st === "rejected" || st === "dismissed") return;
+      if (!allowPersonal && isRecordPersonalOnly(sug)) return;
+      const matches =
+        (sug.workflow_id && String(sug.workflow_id) === String(row.id)) ||
+        (sug.event_id && String(sug.event_id) === String(row.id)) ||
+        (ctKey && normContratoKey(sug.numero_contrato || sug.contrato_numero || "") === ctKey);
+      if (!matches) return;
+      const stepId = String(sug.step_id || sug.etapa_id || "").trim();
+      if (!stepId) return;
+
+      const cur = map.get(stepId) || { autoMatch: null, pending: null };
+      const mode = normalizeLinkMode(sug.mode || sug.evidence_mode || sug.link_mode, sug.confidence);
+      if (st === "auto_applied" || st === "applied" || (mode === "auto" && st !== "pending")) {
+        if (!cur.autoMatch) cur.autoMatch = sug;
+      } else if (st === "pending" || !st) {
+        if (!cur.pending) cur.pending = sug;
+      }
+      map.set(stepId, cur);
+    });
+    return map;
+  }
+
+  function formatProvenanceLine(obj) {
+    if (!obj) return "";
+    const parts = [];
+    const src = obj.evidence_source || obj.source_type || obj.fonte || "";
+    const eid = obj.evidence_id || obj.source_id || obj.doc_id || "";
+    const lbl = obj.evidence_label || obj.label || obj.summary || obj.titulo || "";
+    const dt = fmtShortEvidenceDate(obj.evidence_date || obj.verified_at || obj.created_at || obj.concluida_em);
+    if (src) parts.push(entityTypeLabel(normalizeEntityType(src)));
+    if (eid) parts.push(`#${eid}`);
+    if (lbl && (!eid || !String(lbl).includes(String(eid)))) parts.push(String(lbl).slice(0, 70));
+    if (dt) parts.push(dt);
+    return parts.join(" · ");
+  }
+
+  async function confirmSuggestion(eventId, stepId, suggestionId) {
+    const row = ev.events.find((x) => x.id === eventId);
+    if (!row) return;
+    const sug = (ev.suggestions || []).find((s) => String(s.id) === String(suggestionId)) || null;
+    const confirmKey = `${eventId}::${stepId}::${suggestionId}`;
+    if (ev.confirmingIds[confirmKey]) return;
+    ev.confirmingIds[confirmKey] = true;
+    rerenderHost();
+
+    try {
+      const src = sug?.source_type || sug?.evidence_source || "sistema";
+      const eid = sug?.source_id || sug?.evidence_id || "";
+      const lbl = sug?.label || sug?.summary || sug?.evidence_label || "";
+      const dt = fmtShortEvidenceDate(sug?.evidence_date || sug?.created_at) || nowBrShort();
+      const provText = formatProvenanceLine(sug) || "Evidência confirmada em 1 clique";
+
+      const steps = (row.etapas || []).map((st) => {
+        if (st.id !== stepId) return st;
+        return {
+          ...st,
+          concluida: true,
+          concluida_em: nowBrShort(),
+          responsavel_nome: st.responsavel_nome || activeUserName(),
+          auto_verified: false,
+          evidence_mode: "confirmed_suggestion",
+          evidence_source: String(src),
+          evidence_id: String(eid),
+          evidence_date: String(dt),
+          evidence_label: String(lbl || provText),
+          observacoes: st.observacoes ? `${st.observacoes} · ${provText}` : provText,
+        };
+      });
+      const allDone = steps.length > 0 && steps.every((s) => s.concluida);
+      const nextStatus = row.decisao_od === "indeferido" ? "indeferido" : (allDone ? "concluido" : "ativo");
+      await patchWorkflowRow(eventId, { etapas: steps, status: nextStatus }, "Etapa confirmada e evidência registrada.");
+
+      if (sug) {
+        sug.status = "confirmed";
+        if (sb() && ev.suggestionsAvailable && sug.id) {
+          try {
+            await sb()
+              .from("rite_evidence_suggestions")
+              .update({ status: "confirmed", confirmed_by: activeUserName(), confirmed_at: new Date().toISOString() })
+              .eq("id", sug.id);
+          } catch (_) {}
+        }
+      }
+    } finally {
+      delete ev.confirmingIds[confirmKey];
+      rerenderHost();
+    }
+  }
+
+  async function dismissSuggestion(suggestionId) {
+    const sug = (ev.suggestions || []).find((s) => String(s.id) === String(suggestionId));
+    if (!sug) return;
+    sug.status = "rejected";
+    rerenderHost();
+    if (sb() && ev.suggestionsAvailable && sug.id) {
+      try {
+        await sb()
+          .from("rite_evidence_suggestions")
+          .update({ status: "rejected" })
+          .eq("id", sug.id);
+      } catch (_) {}
+    }
+    toast("Sugestão dispensada.");
+  }
+
+  async function confirmEntityLink(linkId) {
+    const link = (ev.links360 || []).find((l) => String(l.id) === String(linkId));
+    if (!link) return;
+    link.link_mode = "manual";
+    link.status = "confirmed";
+    rerenderHost();
+    if (sb() && ev.linksAvailable && link.id) {
+      try {
+        await sb()
+          .from("hub_entity_links")
+          .update({ link_mode: "manual", status: "confirmed" })
+          .eq("id", link.id);
+      } catch (_) {}
+    }
+    toast("Vínculo confirmado.");
+  }
+
+  function openLinkedEntity(type, entityId, url) {
+    const t = normalizeEntityType(type);
+    const id = String(entityId || "").trim();
+    if (!id && !url) return;
+    if (t === "contrato" && window.SCONT_SILOMS_HUB?.openContrato) {
+      window.SCONT_SILOMS_HUB.openContrato(id);
+      return;
+    }
+    if (t === "siloms" && typeof window.openDetailSheet === "function") {
+      window.openDetailSheet(id);
+      return;
+    }
+    if (t === "sigadaer") {
+      if (typeof window.switchTab === "function") window.switchTab("sigadaer_hub", { preserveSublevel: true });
+      if (window.SCONT_SIGADAER_HUB?.selectDoc) setTimeout(() => window.SCONT_SIGADAER_HUB.selectDoc(id), 80);
+      return;
+    }
+    if (t === "zimbra") {
+      if (window.SCONT_ZIMBRA_HUB?.openUnread) {
+        window.SCONT_ZIMBRA_HUB.openUnread(id);
+        return;
+      }
+      if (typeof window.switchTab === "function") window.switchTab("zimbra_hub", { preserveSublevel: true });
+      return;
+    }
+    if (url && /^https?:\/\//i.test(url)) {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    toast(`Referência ${entityTypeLabel(t)} ${id}`);
+  }
+
+  function renderLinks360HTML(row) {
+    const links = getLinks360ForEvent(row);
+    if (!links.length) return "";
+    return `
+      <section class="ev-links-360" aria-label="Vínculos 360 graus do evento">
+        <div class="ev-links-360-head">
+          <strong>${sfIcon("link", 14)} Vínculos 360° (${links.length})</strong>
+          <span>SIGADAER · SILOMS · Zimbra · Contrato</span>
+        </div>
+        <div class="ev-links-360-list">
+          ${links.map((lk) => {
+            const badgeHtml = lk.mode === "auto"
+              ? `<span class="ev-badge-auto">${sfIcon("check-circle", 11)} Auto (verificado)</span>`
+              : (lk.mode === "sugestao"
+                ? `<span class="ev-badge-sugestao">${sfIcon("lightbulb", 11)} Sugestão (1 clique)</span>`
+                : `<span class="ev-badge-manual">Manual</span>`);
+            return `
+              <div class="ev-link-360-item is-${esc(lk.mode)}">
+                <button
+                  type="button"
+                  class="ev-link-360-open"
+                  onclick="window.SCONT_EVENTOS.openLinkedEntity('${esc(lk.type)}','${esc(lk.entityId)}','${esc(lk.url)}')"
+                >
+                  <span class="ev-link-360-ico">${sfIcon(lk.type, 14)}</span>
+                  <span class="ev-link-360-info">
+                    <span class="ev-link-360-title">${esc(lk.title)}</span>
+                    ${lk.subtitle ? `<span class="ev-link-360-sub tabular">${esc(lk.subtitle)}</span>` : ""}
+                  </span>
+                </button>
+                <div class="ev-link-360-badges">
+                  ${badgeHtml}
+                  ${lk.mode === "sugestao" && lk.isFromDb ? `
+                    <button type="button" class="ev-confirm-btn" onclick="window.SCONT_EVENTOS.confirmEntityLink('${esc(lk.id)}')">Confirmar</button>` : ""}
+                </div>
+              </div>`;
+          }).join("")}
+        </div>
+      </section>
+    `;
+  }
+
   function renderCreateModalInlineHTML() {
     const contratos = window.SCONT_SILOMS_HUB?.getContratos?.() || [];
     const team = host().state?.team || [];
@@ -591,6 +1067,7 @@
     const stMeta = statusBadgeMeta(row.status);
     const isBlockedByOd = row.tipo_rito === "reequilibrio" && row.decisao_od === "indeferido";
     const steps = Array.isArray(row.etapas) ? row.etapas : [];
+    const suggestionsMap = getSuggestionsMapForEvent(row);
 
     return `
       <div class="ev-detail-wrap">
@@ -663,6 +1140,8 @@
               </div>` : ""}
           </section>` : ""}
 
+        ${renderLinks360HTML(row)}
+
         <details class="ev-meta-editor">
           <summary>Vínculos e responsável geral (SIGAD, SILOMS, observações)</summary>
           <form class="ev-create-form" style="margin-top:10px;" onsubmit="event.preventDefault(); window.SCONT_EVENTOS.saveLinks('${esc(row.id)}', this)">
@@ -686,8 +1165,28 @@
             ${steps.map((st, idx) => {
               const locked = isBlockedByOd && st.pos_decisao_od;
               const isEditing = ev.editingStepId === `${row.id}::${st.id}`;
+              const sugEntry = suggestionsMap.get(st.id) || {};
+              const autoMatch = sugEntry.autoMatch || null;
+              const pendingSug = !st.concluida ? (sugEntry.pending || null) : null;
+              const isAuto = Boolean(
+                st.auto_verified ||
+                st.evidence_mode === "auto" ||
+                st.modo === "auto" ||
+                (autoMatch && st.concluida)
+              );
+              const autoProv = isAuto ? (formatProvenanceLine(st.evidence_source || st.evidence_id ? st : autoMatch) || "") : "";
+              const sugProv = pendingSug ? formatProvenanceLine(pendingSug) : "";
+              const confirmKey = pendingSug ? `${row.id}::${st.id}::${pendingSug.id}` : "";
+              const isConfirming = Boolean(confirmKey && ev.confirmingIds[confirmKey]);
+
+              const modeBadgeHtml = isAuto
+                ? `<span class="ev-badge-auto" title="${esc(autoProv || "Comprovado automaticamente")}">${sfIcon("check-circle", 11)} Auto (verificado)</span>`
+                : (pendingSug
+                  ? `<span class="ev-badge-sugestao">${sfIcon("lightbulb", 11)} Sugestão (1 clique)</span>`
+                  : `<span class="ev-badge-manual">Manual</span>`);
+
               return `
-                <li class="ev-step-item ${st.concluida ? "is-done" : ""} ${locked ? "is-locked" : ""} ${st.condicional_cju ? "is-cju" : ""}">
+                <li class="ev-step-item ${st.concluida ? "is-done" : ""} ${locked ? "is-locked" : ""} ${st.condicional_cju ? "is-cju" : ""} ${pendingSug ? "has-suggestion" : ""}">
                   <div class="ev-step-row">
                     <button
                       type="button"
@@ -695,20 +1194,40 @@
                       ${locked ? "disabled" : ""}
                       aria-label="${st.concluida ? "Desmarcar etapa" : "Concluir etapa"} ${idx + 1}"
                       onclick="window.SCONT_EVENTOS.toggleStep('${esc(row.id)}','${esc(st.id)}')"
-                    >${st.concluida ? (window.SCONT_ICONS ? window.SCONT_ICONS.icon("check", { size: 13 }) : "") : ""}</button>
+                    >${st.concluida ? sfIcon("check", 13) : ""}</button>
                     <div class="ev-step-body">
                       <div class="ev-step-title-line">
                         <span class="ev-step-num tabular">${idx + 1}.</span>
                         <span class="ev-step-title">${esc(st.titulo)}</span>
+                        ${modeBadgeHtml}
                         ${st.condicional_cju ? `<span class="sh-pill warn">CJU</span>` : ""}
                         ${locked ? `<span class="sh-pill err">Encerrado (OD)</span>` : ""}
                       </div>
                       <div class="ev-step-meta">
+                        ${isAuto && autoProv ? `<span class="ev-meta-auto tabular">Fonte: ${esc(autoProv)}</span>` : ""}
                         ${st.concluida_em ? `<span class="ev-meta-ok tabular">Concluída em ${esc(st.concluida_em)}</span>` : ""}
                         ${st.responsavel_nome ? `<span>Resp.: ${esc(st.responsavel_nome)}</span>` : ""}
                         ${st.prazo ? `<span class="tabular">Prazo: ${esc(st.prazo)}</span>` : ""}
                         ${st.observacoes ? `<span>Obs.: ${esc(st.observacoes)}</span>` : ""}
                       </div>
+                      ${pendingSug && !locked ? `
+                        <div class="ev-step-suggestion-bar">
+                          <span class="ev-step-sug-text tabular">${esc(sugProv || "Evidência detectada para conferência")}</span>
+                          <div class="ev-step-sug-actions">
+                            <button
+                              type="button"
+                              class="ev-confirm-btn"
+                              ${isConfirming ? "disabled" : ""}
+                              onclick="window.SCONT_EVENTOS.confirmSuggestion('${esc(row.id)}','${esc(st.id)}','${esc(pendingSug.id)}')"
+                            >${isConfirming ? "Confirmando…" : "Confirmar etapa"}</button>
+                            <button
+                              type="button"
+                              class="ck-btn quiet"
+                              style="height:24px;font-size:11px;padding:0 8px;"
+                              onclick="window.SCONT_EVENTOS.dismissSuggestion('${esc(pendingSug.id)}')"
+                            >Ignorar</button>
+                          </div>
+                        </div>` : ""}
                     </div>
                     <button type="button" class="ck-btn quiet ev-step-edit-btn" onclick="window.SCONT_EVENTOS.toggleEditStep('${esc(row.id)}','${esc(st.id)}')">${isEditing ? "Fechar" : "Editar"}</button>
                   </div>
@@ -894,6 +1413,11 @@
       if (ev.channel && sb()) sb().removeChannel(ev.channel);
       ev.channel = null;
       ev.loaded = false;
+      ev.links360 = [];
+      ev.suggestions = [];
+      ev.linksAvailable = true;
+      ev.suggestionsAvailable = true;
+      ev.confirmingIds = {};
     },
     init() {
       subscribe();
@@ -945,5 +1469,9 @@
     },
     setOdDecision: setOdDecision,
     saveLinks: saveEventLinks,
+    confirmSuggestion,
+    dismissSuggestion,
+    confirmEntityLink,
+    openLinkedEntity,
   };
 })();

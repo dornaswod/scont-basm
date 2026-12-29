@@ -1,19 +1,31 @@
 {
   "name": "Subseção de Contratos — BASM",
-  "short_name": "Contratos",
-  "description": "Controle automatizado de subprocessos SILOMS da Subseção de Contratos da BASM",
+  "short_name": "SCONT BASM",
+  "description": "Hub operacional da Subseção de Contratos da BASM (SILOMS, SIGADAER, Zimbra e Ritos)",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#EDF1F7",
-  "theme_color": "#0A2E5C",
+  "theme_color": "#EDF1F7",
   "icons": [
     {
       "src": "icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    },
+    {
+      "src": "apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "favicon-32.png",
+      "sizes": "32x32",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

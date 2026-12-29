@@ -52,12 +52,13 @@
     empYearManual: false,
     empFilter: "empenho", // empenho | movimentacoes | solicitacao_pendente | anulacao_reforco | pendente_assinatura | subprocessos | solicitacao
     liqStage: "andamento", // andamento | 1..7 | pagas | cpr | todas
-    lotMode: "contratos", // contratos | todos | omitidos
+    lotMode: "vinculados", // vinculados | compativeis | todos | omitidos
     dilFilter: "radar", // radar | pendentes | historico
     expandedCtt: "",
     mobileDetailOpen: false,
     mobileLevel: "home",
     mobileSearchCollapsed: false,
+    mobileFiltersExpanded: false,
     mobileListScroll: 0,
     expandedIl: "",
     expandedEmp: "",
@@ -73,6 +74,8 @@
     fornecedoresByCode: new Map(),
     liquidacao: [],
     lotacao: [],
+    entityLinks: [],
+    entityLinksAvailable: true,
     diligencias: [],
     assinaturas: { usuario_sessao: "", unidade_sessao: "BASM", total: 0, itens: [] },
     homeAlertas: { usuario_sessao: "", unidade_sessao: "BASM", cards: [] },
@@ -115,6 +118,67 @@
   }
   function isCurrentTab() {
     return host().ui?.tab === "siloms_hub";
+  }
+  function isCurrentUserGestor() {
+    const h = host();
+    if (typeof h.isGestor === "function") return Boolean(h.isGestor());
+    if (typeof window !== "undefined" && typeof window.isGestor === "function") return Boolean(window.isGestor());
+    const role = String(h.state?.userProfile?.role || h.state?.role || "").toLowerCase();
+    return role === "gestor" || role === "admin" || role === "chefe";
+  }
+  const SF_FALLBACK_PATHS = {
+    "file-text": '<path d="M14 2H6.5A2.5 2.5 0 0 0 4 4.5v15A2.5 2.5 0 0 0 6.5 22h11a2.5 2.5 0 0 0 2.5-2.5V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h6"/>',
+    "credit-card": '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19"/><path d="M6.5 14.5h4"/>',
+    "bell": '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+    "activity": '<path d="M22 12h-4l-3 8-6-16-3 8H2"/>',
+    "coins": '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v9"/><path d="M9.5 10c0-1.1 1.1-2 2.5-2s2.5.9 2.5 2-1.1 2-2.5 2-2.5.9-2.5 2 1.1 2 2.5 2 2.5-.9 2.5-2"/>',
+    "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+    "users": '<circle cx="9" cy="8" r="3.5"/><path d="M3 19.5a6 6 0 0 1 12 0"/><circle cx="16.5" cy="8.5" r="2.5"/><path d="M16.5 14a5 5 0 0 1 4.5 5.5"/>',
+    "alert-circle": '<circle cx="12" cy="12" r="9"/><path d="M12 8v4.5"/><circle cx="12" cy="16" r="0.8" fill="currentColor" stroke="none"/>',
+    "mail": '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3.5 7 8.5 6 8.5-6"/>',
+    "chevron-left": '<path d="m15 18-6-6 6-6"/>',
+    "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+    "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+    "chevron-up": '<path d="m18 15-6-6-6 6"/>',
+    "refresh": '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',
+    "filter": '<path d="M4 6h16"/><path d="M7 12h10"/><path d="M10 18h4"/>',
+    "sliders": '<path d="M4 7h16"/><circle cx="9" cy="7" r="2"/><path d="M4 17h16"/><circle cx="15" cy="17" r="2"/>',
+    "search": '<circle cx="11" cy="11" r="7.5"/><path d="m20 20-3.8-3.8"/>',
+    "edit": '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/>',
+    "check": '<path d="M20 6 9 17l-5-5"/>',
+    "check-circle": '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>',
+    "link": '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    "tab-sigadaer": '<path d="M3 21h18"/><path d="M5 21V9.5"/><path d="M9.5 21V9.5"/><path d="M14.5 21V9.5"/><path d="M19 21V9.5"/><path d="M2.5 9.5 12 3.5l9.5 6Z"/>',
+    "layers": '<path d="m12 3 9 4.5-9 4.5-9-4.5L12 3Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
+  };
+  function sfIcon(name, size = 15, stroke = 1.65, cls = "") {
+    if (window.SCONT_ICONS && typeof window.SCONT_ICONS.has === "function" && window.SCONT_ICONS.has(name)) {
+      return window.SCONT_ICONS.icon(name, { size, stroke, className: cls });
+    }
+    const body = SF_FALLBACK_PATHS[name] || SF_FALLBACK_PATHS["file-text"];
+    const clsAttr = cls ? ` class="${esc(cls)}"` : "";
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round"${clsAttr} aria-hidden="true">${body}</svg>`;
+  }
+  function getEmpenhoBadgeMeta(e) {
+    if (!e) return null;
+    const ne = String(e.ne || "").trim().toUpperCase();
+    const id = String(e.identificador || "").trim().toUpperCase();
+    const tr = String(e.tipo_registro || "").trim().toLowerCase();
+    if (/^\d{2}M/i.test(id) || tr === "anulacao_reforco") {
+      return { cls: "hs-emp-badge-26m", label: "Solicitação de Anulação/Reforço" };
+    }
+    if ((/^\d{2}S/i.test(id) && tr !== "empenho" && !/^\d{4}NE/i.test(ne)) || tr === "solicitacao" || tr === "pendente_assinatura") {
+      return { cls: "hs-emp-badge-26s", label: "Solicitação de Empenho" };
+    }
+    if (/^\d{4}NE/i.test(ne) || /^\d{2}E/i.test(id) || tr === "empenho") {
+      return { cls: "hs-emp-badge-26e", label: "Empenho" };
+    }
+    return null;
+  }
+  function renderEmpenhoTypeBadge(e) {
+    const meta = getEmpenhoBadgeMeta(e);
+    if (!meta) return "";
+    return `<span class="sh-pill ${meta.cls}">${esc(meta.label)}</span>`;
   }
   function renderHubSearch(id, value, placeholder, onInputExpr, onEnterExpr) {
     if (window.SCONT_MOTION && typeof window.SCONT_MOTION.renderMorphSearch === "function") {
@@ -247,6 +311,29 @@
     if (host().ui) btn.classList.toggle("active", host().ui.tab === "siloms_hub");
   }
 
+  async function loadEntityLinksSafe() {
+    if (!sb() || hs.entityLinksAvailable === false) return;
+    try {
+      const { data, error } = await sb()
+        .from("hub_entity_links")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      if (error) {
+        const msg = String(error.message || error.code || "");
+        if (/42P01|PGRST205|does not exist|not found|404/i.test(msg)) {
+          hs.entityLinksAvailable = false;
+        }
+        hs.entityLinks = [];
+        return;
+      }
+      hs.entityLinks = Array.isArray(data) ? data : [];
+    } catch (_) {
+      hs.entityLinksAvailable = false;
+      hs.entityLinks = [];
+    }
+  }
+
   async function loadAll(force = false) {
     if (!sb() || hs.loading) return;
     if (hs.loaded && !force) return;
@@ -285,7 +372,7 @@
       if (empsCombined.length || (!eRes1.error && Array.isArray(eRes1.data))) hs.empenhos = empsCombined;
       if (!lRes.error && Array.isArray(lRes.data)) hs.liquidacao = lRes.data;
       if (!ilRes.error && Array.isArray(ilRes.data)) hs.lotacao = ilRes.data;
-      await loadFornecedoresForHub();
+      await Promise.all([loadFornecedoresForHub(), loadEntityLinksSafe()]);
       if (!sRes.error && Array.isArray(sRes.data)) {
         sRes.data.forEach((row) => {
           if (row.chave === "assinaturas_pendentes") hs.assinaturas = row.dados || hs.assinaturas;
@@ -1017,42 +1104,87 @@
     return [...map.values()].sort((a, b) => b.vinculos.length - a.vinculos.length || a.nome.localeCompare(b.nome, "pt-BR"));
   }
 
-  // ---- Filtro de Lotação (com Omitidos reversíveis) ----
-  function filterLotacao(items) {
+  // ---- Filtro de Lotação (A4: 3 escopos objetivos + busca na carteira completa sem perda) ----
+  function getLotacaoFilterCtx() {
+    return {
+      omitSet: new Set((hs.config.ils_omitidos || []).map((x) => String(x).toUpperCase())),
+      pis: (hs.config.pis_contratos || []).map((x) => String(x).trim().toUpperCase()).filter(Boolean),
+      acoes: (hs.config.acoes_extras || []).map((x) => String(x).trim().toUpperCase()).filter(Boolean),
+      exclGsau: Boolean(hs.config.excluir_gsau),
+    };
+  }
+
+  function normalizeLotMode(mode) {
+    if (!mode || mode === "contratos") return "vinculados";
+    return mode;
+  }
+
+  function classifyLotacaoItem(il, ctx) {
+    const indUp = String(il.indicador || "").toUpperCase();
+    const isOmit = ctx.omitSet.has(indUp);
+    const hasSaldo = Number(il.saldo || 0) > 0;
+    const isVinculado = il.vinculado_contrato === true;
+    const pi = String(il.plano_interno || "").toUpperCase();
+    const ac = String(il.acao || "").toUpperCase();
+    const desc = `${il.raw?.["Descrição"] || ""} ${il.raw?.["Observação"] || ""} ${il.ug_cred || ""} ${il.projetos || ""}`.toUpperCase();
+    const ehGsau = /GSAU|ES-SM|ESSM|SAUDE|SAÚDE/.test(desc) || pi.startsWith("SS") || pi.startsWith("SA");
+    const matchPi = ctx.pis.some((p) => pi.includes(p));
+    const matchAcao = ctx.acoes.some((a) => ac.includes(a) || pi.includes(a) || desc.includes(a));
+    const gsauBlocked = ctx.exclGsau && ehGsau && !isVinculado;
+    const isCompativel = !gsauBlocked && (isVinculado || matchPi || matchAcao);
+    return { indUp, isOmit, hasSaldo, isVinculado, isCompativel, desc };
+  }
+
+  function filterLotacaoWithMeta(items) {
     const q = norm(hs.q);
-    const omitSet = new Set((hs.config.ils_omitidos || []).map((x) => String(x).toUpperCase()));
-    const pis = (hs.config.pis_contratos || []).map((x) => String(x).trim().toUpperCase()).filter(Boolean);
-    const acoes = (hs.config.acoes_extras || []).map((x) => String(x).trim().toUpperCase()).filter(Boolean);
-    const exclGsau = Boolean(hs.config.excluir_gsau);
+    const fullSearch = q.length >= 2;
+    const mode = normalizeLotMode(hs.lotMode);
+    const ctx = getLotacaoFilterCtx();
+    const results = [];
 
-    return items.filter((il) => {
-      const indUp = String(il.indicador || "").toUpperCase();
-      const isOmit = omitSet.has(indUp);
-      if (hs.lotMode === "omitidos") {
-        if (!isOmit) return false;
-      } else {
-        if (isOmit) return false;
-        if (!hs.lotShowZero && !q && Number(il.saldo || 0) <= 0) return false;
-      }
+    (items || []).forEach((il) => {
+      const info = classifyLotacaoItem(il, ctx);
+      const matchesScope = mode === "omitidos"
+        ? info.isOmit
+        : mode === "vinculados"
+          ? (!info.isOmit && info.isVinculado)
+          : mode === "compativeis"
+            ? (!info.isOmit && info.isCompativel)
+            : !info.isOmit;
 
-      const pi = String(il.plano_interno || "").toUpperCase();
-      const ac = String(il.acao || "").toUpperCase();
-      const desc = `${il.raw?.["Descrição"] || ""} ${il.raw?.["Observação"] || ""} ${il.ug_cred || ""} ${il.projetos || ""}`.toUpperCase();
-      const ehGsau = /GSAU|ES-SM|ESSM|SAUDE|SAÚDE/.test(desc) || pi.startsWith("SS") || pi.startsWith("SA");
+      const matchesZeroRule = mode === "omitidos" ? true : (hs.lotShowZero || info.hasSaldo);
+      const inActiveFilter = matchesScope && matchesZeroRule;
 
-      if (hs.lotMode === "contratos") {
-        if (exclGsau && ehGsau && !il.vinculado_contrato) return false;
-        const matchAuto = Boolean(il.vinculado_contrato);
-        const matchPi = pis.some((p) => pi.includes(p));
-        const matchAcao = acoes.some((a) => ac.includes(a) || pi.includes(a) || desc.includes(a));
-        if (!matchAuto && !matchPi && !matchAcao) return false;
-      }
       if (q) {
-        const hay = norm(`${il.indicador} ${il.plano_interno} ${il.ptres} ${il.natureza} ${il.subelemento} ${il.acao} ${il.notas_credito} ${(il.contratos_vinculados || []).join(" ")} ${desc}`);
-        if (!hay.includes(q)) return false;
+        const hay = norm(`${il.indicador} ${il.plano_interno} ${il.ptres} ${il.natureza} ${il.subelemento} ${il.acao} ${il.notas_credito} ${(il.contratos_vinculados || []).join(" ")} ${info.desc}`);
+        if (!hay.includes(q)) return;
       }
-      return true;
+
+      if (!fullSearch && !inActiveFilter) return;
+
+      let outOfFilter = false;
+      let outOfFilterLabel = "";
+      if (fullSearch && !inActiveFilter) {
+        outOfFilter = true;
+        if (info.isOmit && mode !== "omitidos") {
+          outOfFilterLabel = "Fora do filtro · Omitido";
+        } else if (!info.hasSaldo && !hs.lotShowZero) {
+          outOfFilterLabel = matchesScope ? "Zerado" : "Fora do filtro · Zerado";
+        } else if (info.hasSaldo) {
+          outOfFilterLabel = "Fora do filtro · Saldo livre";
+        } else {
+          outOfFilterLabel = "Fora do filtro";
+        }
+      }
+
+      results.push({ il, outOfFilter, outOfFilterLabel, info });
     });
+
+    return results;
+  }
+
+  function filterLotacao(items) {
+    return filterLotacaoWithMeta(items).map((x) => x.il);
   }
 
   function tipoRegistroLabel(tr) {
@@ -1278,8 +1410,11 @@
     }
 
     const filteredList = filterContratosList();
+    const isMobile = isMobileSilomsViewport();
+    const activeFilterCount = (hs.cttFilter !== "all" ? 1 : 0) + (hs.cttTipo !== "all" ? 1 : 0);
+    const mobilePanelOpen = !isMobile || Boolean(hs.mobileFiltersExpanded);
 
-    return `
+    const kpiStripHTML = `
       <div class="sh-kpi-strip">
         <button type="button" class="sh-kpi-tile ${hs.cttFilter === "all" ? "is-active" : ""}" onclick="window.SCONT_SILOMS_HUB.setCttFilter('all')">
           <span class="sh-kpi-lbl">Carteira</span>
@@ -1301,7 +1436,10 @@
           <span class="sh-kpi-val tabular" style="font-size:17px;">${esc(fmtBRLCompact(totVal))}</span>
           <span class="sh-kpi-sub">Liq. ${esc(fmtBRLCompact(totLiq))} · Saldo ${esc(fmtBRLCompact(totSal))}</span>
         </div>
-      </div>
+      </div>`;
+
+    return `
+      ${!isMobile ? kpiStripHTML : ""}
 
       ${hs.creatingCtt ? `
         <div class="sh-cfg-box sh-apple-panel">
@@ -1342,28 +1480,45 @@
       <div class="sg-workspace sh-workspace ${hs.mobileDetailOpen && hs.expandedCtt ? "is-mobile-detail-open" : ""}">
         <div class="sg-master-col">
           <div class="sg-search-wrap">
-            <div class="sg-search-field">
-              <svg class="sg-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input
-                id="hub-contratos-search"
-                type="search"
-                class="sg-search-input"
-                placeholder="Buscar contrato, PAG, empresa, objeto ou fiscal…"
-                value="${esc(hs.q)}"
-                oninput="window.SCONT_SILOMS_HUB.setQuery(this.value,'hub-contratos',false)"
-              />
+            <div class="sh-search-row-compact">
+              <div class="sg-search-field">
+                ${sfIcon("search", 15, 1.75, "sg-search-ico")}
+                <input
+                  id="hub-contratos-search"
+                  type="search"
+                  class="sg-search-input"
+                  placeholder="Buscar contrato, PAG, empresa, objeto ou fiscal…"
+                  value="${esc(hs.q)}"
+                  oninput="window.SCONT_SILOMS_HUB.setQuery(this.value,'hub-contratos',false)"
+                />
+              </div>
+              ${isMobile ? `
+                <button
+                  type="button"
+                  class="hs-mobile-compact-toggle ${hs.mobileFiltersExpanded ? "is-open" : ""} ${activeFilterCount ? "has-active" : ""}"
+                  aria-expanded="${hs.mobileFiltersExpanded ? "true" : "false"}"
+                  aria-controls="hs-ctt-mobile-collapsible"
+                  onclick="window.SCONT_SILOMS_HUB.toggleMobileCompactFilters()"
+                >
+                  ${sfIcon("sliders", 14, 1.7)}
+                  <span>Filtros${activeFilterCount ? ` (${activeFilterCount})` : ""}</span>
+                  ${sfIcon(hs.mobileFiltersExpanded ? "chevron-up" : "chevron-down", 13, 1.8)}
+                </button>` : ""}
             </div>
-            <div class="sh-master-controls">
-              ${renderContratoTipoDropdownHTML()}
-              <button type="button" class="zm-tool-btn" onclick="window.SCONT_SILOMS_HUB.setCttView('pessoas')">Por Fiscal</button>
-              <button type="button" class="zm-tool-btn is-accent" onclick="window.SCONT_SILOMS_HUB.toggleCreateCtt()">+ Novo</button>
-            </div>
-            <div class="sh-master-chips">
-              <button type="button" class="zm-status-tab ${hs.cttFilter === "all" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setCttFilter('all')">Todos (${total})</button>
-              <button type="button" class="zm-status-tab ${hs.cttFilter === "v90" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setCttFilter('v90')">≤ 90d (${v90 + vencidos})</button>
-              <button type="button" class="zm-status-tab ${hs.cttFilter === "pend" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setCttFilter('pend')">Trâmite</button>
-              <button type="button" class="zm-status-tab ${hs.cttFilter === "rsc" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setCttFilter('rsc')">RSC (${comRsc})</button>
-              <button type="button" class="zm-status-tab ${hs.cttFilter === "sem_meta" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setCttFilter('sem_meta')">Pendentes (${semMeta})</button>
+            <div id="hs-ctt-mobile-collapsible" class="hs-mobile-collapsible ${mobilePanelOpen ? "is-open" : "is-collapsed"}" data-collapsed="${mobilePanelOpen ? "false" : "true"}">
+              ${isMobile ? kpiStripHTML : ""}
+              <div class="sh-master-controls">
+                ${renderContratoTipoDropdownHTML()}
+                <button type="button" class="zm-tool-btn" onclick="window.SCONT_SILOMS_HUB.setCttView('pessoas')">Por Fiscal</button>
+                <button type="button" class="zm-tool-btn is-accent" onclick="window.SCONT_SILOMS_HUB.toggleCreateCtt()">+ Novo</button>
+              </div>
+              <div class="sh-master-chips">
+                <button type="button" class="zm-status-tab ${hs.cttFilter === "all" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setCttFilter('all')">Todos (${total})</button>
+                <button type="button" class="zm-status-tab ${hs.cttFilter === "v90" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setCttFilter('v90')">≤ 90d (${v90 + vencidos})</button>
+                <button type="button" class="zm-status-tab ${hs.cttFilter === "pend" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setCttFilter('pend')">Trâmite</button>
+                <button type="button" class="zm-status-tab ${hs.cttFilter === "rsc" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setCttFilter('rsc')">RSC (${comRsc})</button>
+                <button type="button" class="zm-status-tab ${hs.cttFilter === "sem_meta" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setCttFilter('sem_meta')">Pendentes (${semMeta})</button>
+              </div>
             </div>
           </div>
           <div class="sg-mail-list sh-mail-list" id="sh-results-slot">
@@ -1372,7 +1527,7 @@
         </div>
         <aside class="sg-detail-col sh-detail-col" id="sh-detail-slot" aria-label="Detalhes e gestão do contrato">
           <div class="md-mobile-bar">
-            <button type="button" class="md-back-btn" onclick="window.SCONT_SILOMS_HUB.closeMobileDetail()">← Voltar</button>
+            <button type="button" class="md-back-btn" onclick="window.SCONT_SILOMS_HUB.closeMobileDetail()">${sfIcon("chevron-left", 14, 1.9)}<span>Voltar</span></button>
             <span class="md-bar-title">${esc(hs.expandedCtt ? `Contrato ${hs.expandedCtt}` : "Detalhes do contrato")}</span>
           </div>
           ${renderSelectedContratoPaneHTML(filteredList)}
@@ -1446,7 +1601,7 @@
       <div class="glass-card sh-cfg-box">
         <div class="sh-box-head">
           <span>Consulta de Contratos por Militar / Comissão de Fiscalização (${people.length} militares mapeados)</span>
-          <button type="button" class="ck-btn quiet" style="height:26px;font-size:11.5px;" onclick="window.SCONT_SILOMS_HUB.setCttView('lista')">← Voltar aos Contratos</button>
+          <button type="button" class="ck-btn quiet" style="height:26px;font-size:11.5px;display:inline-flex;align-items:center;gap:4px;" onclick="window.SCONT_SILOMS_HUB.setCttView('lista')">${sfIcon("chevron-left", 13, 1.85)}<span>Voltar aos Contratos</span></button>
         </div>
         ${renderHubSearch(
           "hub-pessoas",
@@ -1458,6 +1613,144 @@
       </div>
 
       <div id="sh-people-results-slot">${renderConsultaPessoasResultsHTML()}</div>
+    `;
+  }
+
+  // ---- A6: Vínculos 360° (hub_entity_links + fallback determinístico, respeitando RLS) ----
+  function isPersonalEmailEntityRow(row) {
+    if (!row || typeof row !== "object") return false;
+    const meta = row.meta || row.metadata || {};
+    if (row.is_personal_only === true || meta.is_personal_only === true) return true;
+    const probe = [
+      row.account,
+      row.mailbox,
+      row.source_account,
+      row.target_account,
+      meta.account,
+      meta.mailbox,
+      meta.primary_account,
+      row.label,
+      row.title,
+      row.summary,
+    ].filter(Boolean).join(" ");
+    return /dornaswod/i.test(probe);
+  }
+
+  function normalizeEntityLinkMode(row) {
+    const raw = String(row.link_mode || row.mode || row.origem_modo || "").toLowerCase();
+    const conf = Number(row.confidence ?? row.score ?? NaN);
+    if (raw === "auto_det" || raw === "auto" || raw === "deterministic" || raw === "verified" || (Number.isFinite(conf) && conf >= 0.9 && raw !== "manual")) {
+      return { key: "auto", cls: "ev-badge-auto", label: "Auto (verificado)" };
+    }
+    if (raw === "heuristic" || raw === "sugestao" || raw === "suggestion" || raw === "suggested" || (Number.isFinite(conf) && conf >= 0.5 && conf < 0.9 && raw !== "manual")) {
+      return { key: "sugestao", cls: "ev-badge-sugestao", label: "Sugestão (1 clique)" };
+    }
+    return { key: "manual", cls: "ev-badge-manual", label: "Manual" };
+  }
+
+  function normalizeEntitySystem(rawType) {
+    const t = String(rawType || "").toLowerCase();
+    if (t.includes("sigadaer") || t.includes("oficio") || t.includes("sigad")) return { key: "sigadaer", label: "SIGADAER", icon: "tab-sigadaer" };
+    if (t.includes("zimbra") || t.includes("mail") || t.includes("email")) return { key: "zimbra", label: "Zimbra", icon: "mail" };
+    if (t.includes("process") || t.includes("subprocess") || t.includes("siloms")) return { key: "siloms", label: "Subprocesso", icon: "layers" };
+    if (t.includes("contrat")) return { key: "contrato", label: "Contrato", icon: "file-text" };
+    if (t.includes("rito") || t.includes("event")) return { key: "evento", label: "Evento/Rito", icon: "bell" };
+    return { key: "outro", label: rawType ? String(rawType) : "Vínculo", icon: "link" };
+  }
+
+  function getEntityLinksForContrato(c, lk) {
+    const canSeePersonal = isCurrentUserGestor();
+    const cNumNorm = normCompact(c.numero_contrato || "");
+    const cPagDigits = String(c.pag || "").replace(/\D/g, "");
+    const items = [];
+    const seen = new Set();
+
+    (hs.entityLinks || []).forEach((row) => {
+      if (!canSeePersonal && isPersonalEmailEntityRow(row)) return;
+      const meta = row.meta || row.metadata || {};
+      const rowCtt = normCompact(row.numero_contrato || row.contrato || row.contract_number || meta.numero_contrato || "");
+      const rowPag = String(row.pag || meta.pag || "").replace(/\D/g, "");
+      const srcType = String(row.source_type || row.from_type || row.entity_type || "").toLowerCase();
+      const srcId = String(row.source_id || row.from_id || row.entity_id || "").trim();
+      const tgtType = String(row.target_type || row.to_type || "").toLowerCase();
+      const tgtId = String(row.target_id || row.to_id || "").trim();
+
+      const matchesCtt = (cNumNorm && rowCtt === cNumNorm)
+        || (cPagDigits.length >= 10 && rowPag === cPagDigits)
+        || (srcType.includes("contrat") && normCompact(srcId) === cNumNorm)
+        || (tgtType.includes("contrat") && normCompact(tgtId) === cNumNorm);
+      if (!matchesCtt) return;
+
+      const peerIsTarget = srcType.includes("contrat") && tgtType && !tgtType.includes("contrat");
+      const peerType = peerIsTarget ? tgtType : (srcType && !srcType.includes("contrat") ? srcType : (tgtType || srcType));
+      const peerId = peerIsTarget ? tgtId : (srcType && !srcType.includes("contrat") ? srcId : (tgtId || srcId));
+      const sys = normalizeEntitySystem(peerType);
+      const dedupeKey = `${sys.key}:${normCompact(peerId || row.id)}`;
+      if (seen.has(dedupeKey)) return;
+      seen.add(dedupeKey);
+
+      const mode = normalizeEntityLinkMode(row);
+      const title = String(row.title || row.label || meta.title || meta.subject || meta.assunto || peerId || "Documento vinculado").trim();
+      const rule = String(row.rule || row.match_rule || meta.rule || "").trim();
+      const dateStr = row.event_date || meta.date || row.created_at || "";
+      items.push({
+        id: row.id || "",
+        sys,
+        refId: peerId,
+        title,
+        subtitle: [rule ? `Chave: ${rule}` : "", dateStr && host().fmtDateTimeBR ? host().fmtDateTimeBR(dateStr) : ""].filter(Boolean).join(" · "),
+        mode,
+        canConfirm: mode.key === "sugestao" && Boolean(row.id),
+      });
+    });
+
+    (lk?.allProcs || []).forEach((p) => {
+      const dedupeKey = `siloms:${normCompact(p.doc)}`;
+      if (seen.has(dedupeKey)) return;
+      seen.add(dedupeKey);
+      items.push({
+        id: "",
+        sys: { key: "siloms", label: "Subprocesso", icon: "layers" },
+        refId: String(p.doc || ""),
+        title: `#${p.doc} · ${(p.nome || "").split(" — ")[0]}`,
+        subtitle: [p.fluxo || p.tipo || "", p.setorAtual ? `Com: ${p.setorAtual}` : ""].filter(Boolean).join(" · "),
+        mode: { key: "auto", cls: "ev-badge-auto", label: "Auto (verificado)" },
+        canConfirm: false,
+      });
+    });
+
+    return items;
+  }
+
+  function renderContratoLinks360HTML(c, lk) {
+    const links = getEntityLinksForContrato(c, lk);
+    return `
+      <div class="sh-detail-box mo-detail-stagger hs-links-360">
+        <div class="sh-box-head">
+          <span style="display:inline-flex;align-items:center;gap:6px;">${sfIcon("link", 14, 1.7)}<span>Vínculos 360° (SIGADAER · Subprocesso · Zimbra · Contrato) (${links.length})</span></span>
+          <span class="sh-muted-line">${hs.entityLinksAvailable ? "Correlação determinística" : "Modo local"}</span>
+        </div>
+        ${links.length ? `
+          <div class="sh-mini-list">
+            ${links.slice(0, 20).map((item) => `
+              <div class="sh-mini-row ${item.refId ? "clickable" : ""}" ${item.refId ? `onclick="window.SCONT_SILOMS_HUB.openLinkedEntity('${esc(item.sys.key)}','${esc(item.refId)}')"` : ""}>
+                <div style="display:flex;align-items:flex-start;gap:8px;min-width:0;">
+                  <span class="hs-link-ico" style="margin-top:2px;flex-shrink:0;opacity:0.8;">${sfIcon(item.sys.icon, 14, 1.65)}</span>
+                  <div style="min-width:0;">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <span class="sh-pill info">${esc(item.sys.label)}</span>
+                      <strong>${esc(item.title)}</strong>
+                    </div>
+                    ${item.subtitle ? `<div style="font-size:11px;color:var(--text-meta);margin-top:2px;">${esc(item.subtitle)}</div>` : ""}
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;">
+                  <span class="sh-pill ${esc(item.mode.cls)}">${esc(item.mode.label)}</span>
+                  ${item.canConfirm ? `<button type="button" class="ck-btn quiet ev-confirm-btn" style="height:24px;font-size:11px;" onclick="event.stopPropagation(); window.SCONT_SILOMS_HUB.confirmEntityLink('${esc(item.id)}')">Confirmar</button>` : ""}
+                </div>
+              </div>`).join("")}
+          </div>` : `<div class="sh-muted-line">Nenhum vínculo 360° registrado para este contrato até o momento.</div>`}
+      </div>
     `;
   }
 
@@ -1555,6 +1848,8 @@
             </div>` : `<div class="sh-muted-line">Nenhum subprocesso aberto no quadro vinculado a este PAG ou contrato.</div>`}
         </div>
 
+        ${renderContratoLinks360HTML(c, lk)}
+
         ${window.SCONT_SIGADAER_HUB && typeof window.SCONT_SIGADAER_HUB.renderContractSectionHTML === "function"
           ? window.SCONT_SIGADAER_HUB.renderContractSectionHTML(c.numero_contrato, c.pag)
           : ""}
@@ -1568,7 +1863,8 @@
             <div class="sh-mini-list">
               ${lk.empsTram.map((e) => `
                 <div class="sh-mini-row warn">
-                  <strong>${esc(e.identificador || e.ne)}</strong>
+                  <strong class="tabular">${esc(e.identificador || e.ne)}</strong>
+                  ${renderEmpenhoTypeBadge(e)}
                   <span>${esc(e.especie || tipoRegistroLabel(e.tipo_registro))} · ${esc(e.status || e.situacao)}</span>
                   <span class="tabular">${esc(fmtBRL(e.valor_atual || e.valor_original))}</span>
                   ${e.falta_assinar ? `<span class="sh-pill err">Falta: ${esc(e.falta_assinar)}</span>` : `<span class="sh-pill ok">Assinado</span>`}
@@ -1580,6 +1876,7 @@
               ${lk.empsAtivos.slice(0, 14).map((e) => `
                 <div class="sh-mini-row">
                   <strong class="tabular">${esc(e.ne || e.identificador)}</strong>
+                  ${renderEmpenhoTypeBadge(e)}
                   <span>${e.indicador_lotacao ? `IL: ${esc(e.indicador_lotacao)} · ` : ""}${esc(e.situacao || "")}</span>
                   <span class="tabular">Atual: ${esc(fmtBRL(e.valor_atual))} · A liq.: <strong>${esc(fmtBRL(e.valor_a_liquidar))}</strong></span>
                 </div>`).join("")}
@@ -1723,8 +2020,8 @@
             <input name="assunto" class="ck-input" style="grid-column:1 / -1;" value="${esc(hs.composingDil.assunto || "")}" />
             <textarea name="corpo" id="sh-dil-corpo-ta" class="ck-textarea" style="grid-column:1 / -1;min-height:170px;" oninput="window.SCONT_SILOMS_HUB.updateDilDraftField('corpo',this.value)">${esc(hs.composingDil.corpo || "")}</textarea>
             <div style="grid-column:1 / -1;display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;">
-              <button type="button" class="ck-btn quiet" ${hs.composingDil.aiRefining ? "disabled" : ""} onclick="window.SCONT_SILOMS_HUB.refineDilEmailWithAi()">
-                ${hs.composingDil.aiRefining ? "Refinando tom com IA…" : "Refinar tom com IA"}
+              <button type="button" class="ck-btn quiet" style="display:inline-flex;align-items:center;gap:5px;" ${hs.composingDil.aiRefining ? "disabled" : ""} onclick="window.SCONT_SILOMS_HUB.refineDilEmailWithAi()">
+                ${sfIcon("edit", 13, 1.7)}<span>${hs.composingDil.aiRefining ? "Refinando tom com IA…" : "Refinar tom com IA"}</span>
               </button>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button type="button" class="ck-btn" onclick="window.SCONT_SILOMS_HUB.copyDilEmail()">Copiar texto</button>
@@ -2304,6 +2601,7 @@
                 <article class="glass-card sh-row-card sh-emp-card sh-emp-mov-card mo-morph-card ${exp ? "expanded is-expanded is-desk-selected" : ""}" data-emp-key="${esc(m.empKey)}" aria-expanded="${exp ? "true" : "false"}">
                   <div class="sh-emp-head" onclick="window.SCONT_SILOMS_HUB.toggleEmp('${esc(m.empKey)}')">
                     <div class="sh-ctt-top">
+                      ${renderEmpenhoTypeBadge(e)}
                       <span class="sh-pill ${esc(m.tone)}">${esc(m.eventLabel)}</span>
                       <strong class="tabular">${esc(e.ne || e.identificador)}</strong>
                       ${m.pi ? `<span class="sh-pill info tabular sh-emp-pi-pill">PI ${esc(m.pi)}</span>` : ""}
@@ -2376,13 +2674,14 @@
               <div class="sh-emp-head" onclick="window.SCONT_SILOMS_HUB.toggleEmp('${esc(empKey)}')">
                 <div class="sh-ctt-top">
                   <strong class="tabular" data-flip-id="emp-id-${esc(empKey)}">${esc(e.ne || e.identificador)}</strong>
+                  ${renderEmpenhoTypeBadge(e)}
                   ${e.identificador && e.ne ? `<span class="sh-pill tabular">${esc(e.identificador)}</span>` : ""}
                   ${pi ? `<span class="sh-pill info tabular sh-emp-pi-pill">PI ${esc(pi)}</span>` : ""}
                   ${e.especie ? `<span class="sh-pill">${esc(e.especie)}</span>` : ""}
                   ${e.contrato ? `<span class="sh-pill info clickable" onclick="event.stopPropagation(); window.SCONT_SILOMS_HUB.openContrato('${esc(e.contrato)}')">Ctt ${esc(e.contrato)}</span>` : ""}
                   ${e.falta_assinar ? `<span class="sh-pill err">Falta assinar: ${esc(e.falta_assinar)}</span>` : ""}
                   <span class="sh-fin-val tabular sh-emp-val" data-flip-id="emp-val-${esc(empKey)}">${esc(fmtBRL(e.valor_atual || e.valor_original))}</span>
-                  <span class="mo-chevron" data-flip-id="emp-chev-${esc(empKey)}" aria-hidden="true">▾</span>
+                  <span class="mo-chevron" data-flip-id="emp-chev-${esc(empKey)}" aria-hidden="true">${sfIcon("chevron-down", 13, 1.85)}</span>
                 </div>
                 <div class="sh-emp-forn-line">
                   <span class="sh-emp-forn-name${forn.resolved ? "" : " muted"}">${esc(forn.nome)}</span>
@@ -2549,7 +2848,7 @@
                     ${l.contrato ? `<span class="sh-pill info clickable" onclick="event.stopPropagation(); window.SCONT_SILOMS_HUB.openContrato('${esc(l.contrato.split(",")[0].trim())}')">Ctt ${esc(l.contrato)}</span>` : ""}
                     <span class="sh-pill ${isPaid ? "ok" : (Number(l.dias_na_fase || 0) >= 10 ? "err" : "warn")}" data-flip-id="liq-st-${esc(liqKey)}">${esc(getLiqStageLabel(stNum))}${!isPaid && l.dias_na_fase != null ? ` · ${l.dias_na_fase}d` : ""}</span>
                     <span class="sh-fin-val tabular" style="margin-left:auto;" data-flip-id="liq-val-${esc(liqKey)}">${esc(fmtBRL(l.valor))}</span>
-                    <span class="mo-chevron" data-flip-id="liq-chev-${esc(liqKey)}" aria-hidden="true">▾</span>
+                    <span class="mo-chevron" data-flip-id="liq-chev-${esc(liqKey)}" aria-hidden="true">${sfIcon("chevron-down", 13, 1.85)}</span>
                   </div>
                   <div class="sh-bar" style="margin:6px 0;"><span style="width:${pct}%;"></span></div>
                   <div class="sh-ctt-meta">
@@ -2649,28 +2948,29 @@
     `;
   }
 
-  // ---- 5. ABA CRÉDITO DISPONÍVEL (IL) — Clique p/ Observação detalhada + Omitir/Restaurar ----
+  // ---- 5. ABA CRÉDITO DISPONÍVEL (IL) — A4: 3 escopos objetivos + busca completa sem perda ----
   function renderLotacaoListHTML() {
-    const filtered = filterLotacao(hs.lotacao);
+    const entries = filterLotacaoWithMeta(hs.lotacao);
     const isDesk = !isMobileSilomsViewport();
     const omitSet = new Set((hs.config.ils_omitidos || []).map((x) => x.toUpperCase()));
-    let selIl = filtered.find((x) => x.indicador === hs.expandedIl) || (isDesk ? filtered[0] : null);
-    if (isDesk && selIl && !hs.expandedIl) hs.expandedIl = selIl.indicador;
+    const selEntry = entries.find((x) => x.il.indicador === hs.expandedIl) || (isDesk ? entries[0] : null);
+    if (isDesk && selEntry && !hs.expandedIl) hs.expandedIl = selEntry.il.indicador;
 
     const listHtml = `
       <div class="sh-list" data-mo-grid="lotacao">
-        ${!filtered.length ? `<div class="glass-card sh-empty">${hs.lotMode === "omitidos" ? "Nenhum crédito disponível omitido." : "Nenhum crédito disponível neste filtro. Experimente alternar para Todos os créditos ou ajustar PIs e Ações."}</div>` : filtered.map((il) => {
+        ${!entries.length ? `<div class="glass-card sh-empty">${hs.lotMode === "omitidos" ? "Nenhum crédito disponível omitido." : "Nenhum crédito disponível neste filtro. Experimente alternar para Compatíveis ou Todos com saldo, ou digite ≥ 2 caracteres para buscar na carteira completa."}</div>` : entries.map(({ il, outOfFilter, outOfFilterLabel }) => {
           const exp = hs.expandedIl === il.indicador;
           const isOmit = omitSet.has(String(il.indicador).toUpperCase());
           const hasCredit = Number(il.saldo || 0) > 0;
           const desc = il.raw?.["Descrição"] || "";
           return `
             <div class="mo-reveal-item">
-              <article class="glass-card sh-row-card sh-il-card mo-morph-card ${exp ? "expanded is-expanded is-desk-selected" : ""} ${hasCredit ? "has-positive-credit" : ""}" data-il="${esc(il.indicador)}" data-flip-id="il-card-${esc(il.indicador)}" aria-expanded="${exp ? "true" : "false"}">
+              <article class="glass-card sh-row-card sh-il-card mo-morph-card ${exp ? "expanded is-expanded is-desk-selected" : ""} ${hasCredit ? "has-positive-credit" : ""} ${outOfFilter ? "is-out-of-filter" : ""}" data-il="${esc(il.indicador)}" data-flip-id="il-card-${esc(il.indicador)}" aria-expanded="${exp ? "true" : "false"}">
                 <div class="sh-ctt-head" onclick="window.SCONT_SILOMS_HUB.toggleIl('${esc(il.indicador)}')">
                   <div class="sh-ctt-main">
                     <div class="sh-ctt-top">
                       <strong class="tabular" data-flip-id="il-id-${esc(il.indicador)}">${esc(il.indicador)}</strong>
+                      ${outOfFilter && outOfFilterLabel ? `<span class="sh-pill warn hs-out-of-filter-badge">${esc(outOfFilterLabel)}</span>` : ""}
                       ${hasCredit ? `<span class="sh-pill sh-pill-credit">Saldo livre</span>` : ""}
                       <span class="sh-pill info tabular">PI ${esc(il.plano_interno || "—")}</span>
                       <span class="sh-pill tabular">ND ${esc(il.natureza)}${il.subelemento ? `.${esc(il.subelemento)}` : ""}</span>
@@ -2686,7 +2986,7 @@
                   </div>
                   <div class="sh-ctt-fin" style="min-width:130px;" data-flip-id="il-fin-${esc(il.indicador)}">
                     <div class="sh-fin-val tabular ${hasCredit ? "sh-credit-val-pos" : ""}">${esc(fmtBRL(il.saldo))}</div>
-                    <div class="sh-fin-sub"><span class="mo-chevron" data-flip-id="il-chev-${esc(il.indicador)}" aria-hidden="true">▾</span></div>
+                    <div class="sh-fin-sub"><span class="mo-chevron" data-flip-id="il-chev-${esc(il.indicador)}" aria-hidden="true">${sfIcon("chevron-down", 13, 1.85)}</span></div>
                   </div>
                 </div>
                 ${!isDesk ? `<div class="mo-card-detail-slot">${exp ? renderIlDetail(il, isOmit) : ""}</div>` : ""}
@@ -2695,11 +2995,11 @@
         }).join("")}
       </div>`;
 
-    if (isDesk && filtered.length) {
+    if (isDesk && entries.length) {
       return `
         <div class="sh-desktop-split">
           <div class="sh-desktop-list-col">${listHtml}</div>
-          <aside class="sh-desktop-detail-col">${selIl ? renderIlDetail(selIl, omitSet.has(String(selIl.indicador).toUpperCase())) : `<div class="glass-card sh-empty">Selecione um indicador de lotação para ver a observação do SILOMS.</div>`}</aside>
+          <aside class="sh-desktop-detail-col">${selEntry ? renderIlDetail(selEntry.il, omitSet.has(String(selEntry.il.indicador).toUpperCase())) : `<div class="glass-card sh-empty">Selecione um indicador de lotação para ver a observação do SILOMS.</div>`}</aside>
         </div>`;
     }
     return listHtml;
@@ -2707,6 +3007,20 @@
 
   function renderLotacaoTab() {
     const omitCount = (hs.config.ils_omitidos || []).length;
+    const mode = normalizeLotMode(hs.lotMode);
+    const ctx = getLotacaoFilterCtx();
+    let cntVinculados = 0;
+    let cntCompativeis = 0;
+    let cntTodosComSaldo = 0;
+    (hs.lotacao || []).forEach((il) => {
+      const info = classifyLotacaoItem(il, ctx);
+      if (info.isOmit) return;
+      const passZero = hs.lotShowZero || info.hasSaldo;
+      if (passZero && info.isVinculado) cntVinculados += 1;
+      if (passZero && info.isCompativel) cntCompativeis += 1;
+      if (passZero) cntTodosComSaldo += 1;
+    });
+
     const filtered = filterLotacao(hs.lotacao);
     const totCred = filtered.reduce((a, x) => a + Number(x.creditado || 0), 0);
     const totUtil = filtered.reduce((a, x) => a + Number(x.utilizado || 0), 0);
@@ -2724,15 +3038,17 @@
         ${renderHubSearch(
           "hub-lotacao",
           hs.q,
-          "Buscar crédito, IL, PI, PTRES, ND, Ação, NC, observação ou contrato...",
+          "Buscar em toda a carteira (IL, PI, PTRES, ND, Ação, NC ou contrato)...",
           "window.SCONT_SILOMS_HUB.setQuery(this.value,'hub-lotacao',false)",
           "window.SCONT_SILOMS_HUB.setQuery(this.value,'hub-lotacao',true)"
         )}
-        <div class="sh-chips sh-chips-scroll">
-          <button type="button" class="filter-chip ${hs.lotMode === "contratos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setLotMode('contratos')">Contratos (Auto + PIs)</button>
-          <button type="button" class="filter-chip ${hs.lotMode === "todos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setLotMode('todos')">Todos os créditos (${Math.max(0, hs.lotacao.filter((x) => hs.lotShowZero || Number(x.saldo || 0) > 0).length - omitCount)})</button>
+        <div class="sh-chips sh-chips-scroll hs-credit-scope-chips" role="group" aria-label="Escopo de crédito disponível">
+          <button type="button" class="filter-chip ${mode === "vinculados" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setLotMode('vinculados')">Vinculados a contratos (${cntVinculados})</button>
+          <button type="button" class="filter-chip ${mode === "compativeis" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setLotMode('compativeis')">Compatíveis (PIs/Ações) (${cntCompativeis})</button>
+          <button type="button" class="filter-chip ${mode === "todos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setLotMode('todos')">Todos com saldo (${cntTodosComSaldo})</button>
+          <span class="sh-chips-sep" aria-hidden="true"></span>
           <button type="button" class="filter-chip ${hs.lotShowZero ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.toggleLotShowZero()">${hs.lotShowZero ? "Ocultar zerados" : "Incluir zerados"}</button>
-          <button type="button" class="filter-chip ${hs.lotMode === "omitidos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setLotMode('omitidos')">Omitidos (${omitCount})</button>
+          <button type="button" class="filter-chip ${mode === "omitidos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setLotMode('omitidos')">Omitidos (${omitCount})</button>
           <button type="button" class="filter-chip ${hs.showLotConfig ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.toggleLotConfig()">Configurar PIs / Ações</button>
         </div>
       </div>
@@ -2766,7 +3082,7 @@
       <div class="sh-ctt-detail">
         <div class="sh-detail-box mo-detail-stagger">
           <div class="sh-box-head">
-            <span>Detalhamento do Empenho / Fornecedor</span>
+            <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">Detalhamento do Empenho / Fornecedor ${renderEmpenhoTypeBadge(e)}</span>
             ${e.contrato ? `<button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" onclick="event.stopPropagation(); window.SCONT_SILOMS_HUB.openContrato('${esc(e.contrato)}')">Abrir Contrato ${esc(e.contrato)} ›</button>` : ""}
           </div>
           <div class="sh-kv-grid">
@@ -2907,7 +3223,7 @@
         <div class="sh-rem-grid" role="list" aria-label="Resumo de Contratos">
           <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('contratos', { cttView: 'lista', cttFilter: 'all' })">
             <div class="sh-rem-tile-top">
-              <span class="sh-rem-ico blue"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
+              <span class="sh-rem-ico blue">${sfIcon("file-text", 16, 1.65)}</span>
               <strong class="sh-rem-count tabular">${hs.contratos.length.toLocaleString("pt-BR")}</strong>
             </div>
             <span class="sh-rem-label">Contratos Ativos</span>
@@ -2915,7 +3231,7 @@
 
           <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('empenhos', { empFilter: 'empenho' })">
             <div class="sh-rem-tile-top">
-              <span class="sh-rem-ico green"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
+              <span class="sh-rem-ico green">${sfIcon("credit-card", 16, 1.65)}</span>
               <strong class="sh-rem-count tabular">${emittedNeCount.toLocaleString("pt-BR")}</strong>
             </div>
             <span class="sh-rem-label">Empenhos (NEs)</span>
@@ -2923,7 +3239,7 @@
 
           <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('eventos')">
             <div class="sh-rem-tile-top">
-              <span class="sh-rem-ico amber"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+              <span class="sh-rem-ico amber">${sfIcon("bell", 16, 1.65)}</span>
               <strong class="sh-rem-count tabular">${(window.SCONT_EVENTOS?.getNotificationSummary?.().totalCount ?? radarCount)}</strong>
             </div>
             <span class="sh-rem-label">Eventos / Alertas</span>
@@ -2931,15 +3247,15 @@
 
           <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('liquidacao', { liqStage: 'andamento' })">
             <div class="sh-rem-tile-top">
-              <span class="sh-rem-ico purple"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span>
+              <span class="sh-rem-ico purple">${sfIcon("activity", 16, 1.65)}</span>
               <strong class="sh-rem-count tabular">${emAndamLiq}</strong>
             </div>
             <span class="sh-rem-label">Liquidação</span>
           </button>
 
-          <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('lotacao', { lotMode: 'contratos' })">
+          <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('lotacao', { lotMode: 'vinculados' })">
             <div class="sh-rem-tile-top">
-              <span class="sh-rem-ico teal"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v10"/><path d="M9 10h6"/></svg></span>
+              <span class="sh-rem-ico teal">${sfIcon("coins", 16, 1.65)}</span>
               <strong class="sh-rem-count tabular">${positiveIlsCount}</strong>
             </div>
             <span class="sh-rem-label">Créditos / ILs</span>
@@ -2947,7 +3263,7 @@
 
           <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('empenhos', { empFilter: 'movimentacoes' })">
             <div class="sh-rem-tile-top">
-              <span class="sh-rem-ico indigo">${window.SCONT_ICONS ? window.SCONT_ICONS.icon("clock", { size: 16 }) : ""}</span>
+              <span class="sh-rem-ico indigo">${sfIcon("clock", 16, 1.65)}</span>
               <strong class="sh-rem-count tabular">${subprocsCount}</strong>
             </div>
             <span class="sh-rem-label">Movimentações</span>
@@ -3022,13 +3338,13 @@
         ${isMobile ? `
           <div class="sh-rem-l2-bar">
             <button type="button" class="sh-rem-back-btn" onclick="window.SCONT_SILOMS_HUB.backToMobileHome()">
-              <span aria-hidden="true">‹</span>
+              <span aria-hidden="true">${sfIcon("chevron-left", 16, 1.9)}</span>
               <span>Contratos</span>
             </button>
             <div class="sh-rem-l2-title-wrap">
               <h1 class="sh-rem-l2-title">${esc(secMeta.title)}</h1>
             </div>
-            <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SILOMS_HUB.reload()" title="Atualizar lista">↻</button>
+            <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SILOMS_HUB.reload()" title="Atualizar lista" aria-label="Atualizar lista">${sfIcon("refresh", 14, 1.75)}</button>
           </div>
         ` : `
           <div class="sg-topbar sh-desktop-bar">
@@ -3319,8 +3635,47 @@
       renderEmpenhosTab,
     },
     setLiqStage(s) { hs.liqStage = s; rerender(); },
-    setLotMode(m) { hs.lotMode = m; rerender(); },
+    setLotMode(m) { hs.lotMode = normalizeLotMode(m); rerender(); },
     setDilFilter(f) { hs.dilFilter = f; rerender(); },
+    toggleMobileCompactFilters() {
+      hs.mobileFiltersExpanded = !hs.mobileFiltersExpanded;
+      rerender();
+    },
+    openLinkedEntity(sys, refId) {
+      if (!refId) return;
+      if (sys === "siloms" && typeof window.openDetailSheet === "function") {
+        window.openDetailSheet(refId);
+        return;
+      }
+      if (sys === "sigadaer" && window.SCONT_SIGADAER_HUB && typeof window.SCONT_SIGADAER_HUB.openDoc === "function") {
+        window.SCONT_SIGADAER_HUB.openDoc(refId);
+        return;
+      }
+      if (sys === "zimbra" && window.SCONT_ZIMBRA_HUB && typeof window.SCONT_ZIMBRA_HUB.openMessage === "function") {
+        window.SCONT_ZIMBRA_HUB.openMessage(refId);
+        return;
+      }
+      if (sys === "contrato") {
+        this.openContrato(refId);
+      }
+    },
+    async confirmEntityLink(linkId) {
+      if (!linkId || !sb() || !hs.entityLinksAvailable) return;
+      try {
+        const { error } = await sb()
+          .from("hub_entity_links")
+          .update({ link_mode: "manual", confidence: 1.0 })
+          .eq("id", linkId);
+        if (error) throw error;
+        hs.entityLinks = (hs.entityLinks || []).map((row) =>
+          String(row.id) === String(linkId) ? { ...row, link_mode: "manual", confidence: 1.0 } : row
+        );
+        toast("Vínculo confirmado.");
+        rerender();
+      } catch (err) {
+        toast("Não foi possível confirmar o vínculo agora.");
+      }
+    },
     toggleCtt(num) {
       const compact = typeof window !== "undefined" && window.innerWidth < 1024;
       if (hs.expandedCtt === num && (!compact || hs.mobileDetailOpen)) return;
