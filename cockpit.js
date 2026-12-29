@@ -2912,10 +2912,180 @@
     syncMissionTimer();
   }
 
+  // Motor unificado de Ping Sonoro (Web Audio estilo Apple) + Web Notification + Throttle anti-rajada
+  const liveNotify = (() => {
+    const SOUND_KEY = "scont_live_ping_sound";
+    const bootAt = Date.now();
+    const lastBySource = {};
+    let audioCtx = null;
+
+    function isSoundEnabled() {
+      try {
+        const v = localStorage.getItem(SOUND_KEY);
+        return v === null ? true : v !== "0";
+      } catch (_) {
+        return true;
+      }
+    }
+
+    function setSoundEnabled(enabled) {
+      try {
+        localStorage.setItem(SOUND_KEY, enabled ? "1" : "0");
+      } catch (_) {}
+      if (enabled) unlockAudio();
+    }
+
+    function ensureAudioCtx() {
+      if (audioCtx) return audioCtx;
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      try {
+        audioCtx = new Ctx();
+      } catch (_) {
+        audioCtx = null;
+      }
+      return audioCtx;
+    }
+
+    function unlockAudio() {
+      const ctx = ensureAudioCtx();
+      if (ctx && ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+      }
+    }
+
+    if (typeof window !== "undefined") {
+      const onceUnlock = () => {
+        unlockAudio();
+        window.removeEventListener("pointerdown", onceUnlock, true);
+        window.removeEventListener("keydown", onceUnlock, true);
+      };
+      window.addEventListener("pointerdown", onceUnlock, true);
+      window.addEventListener("keydown", onceUnlock, true);
+    }
+
+    function playPing(source = "siloms", force = false) {
+      if (!force && !isSoundEnabled()) return false;
+      const now = Date.now();
+      if (!force && now - bootAt < 4500) return false;
+      if (!force && lastBySource[source] && now - lastBySource[source] < 2400) return false;
+      lastBySource[source] = now;
+      const ctx = ensureAudioCtx();
+      if (!ctx) return false;
+      if (ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+      }
+      try {
+        const t0 = ctx.currentTime + 0.01;
+        const notes = source === "sigadaer"
+          ? [{ f: 783.99, d: 0.14, off: 0, g: 0.09 }, { f: 1174.66, d: 0.22, off: 0.085, g: 0.10 }]
+          : source === "urgent"
+            ? [{ f: 880.0, d: 0.13, off: 0, g: 0.11 }, { f: 1318.51, d: 0.24, off: 0.08, g: 0.12 }]
+            : [{ f: 659.25, d: 0.14, off: 0, g: 0.085 }, { f: 987.77, d: 0.20, off: 0.085, g: 0.095 }];
+        notes.forEach((n) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(n.f, t0 + n.off);
+          gain.gain.setValueAtTime(0.0001, t0 + n.off);
+          gain.gain.exponentialRampToValueAtTime(n.g, t0 + n.off + 0.018);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t0 + n.off + n.d);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(t0 + n.off);
+          osc.stop(t0 + n.off + n.d + 0.02);
+        });
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function sendSystemNotification(title, body, tag, onClick) {
+      if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+      if (!document.hidden && tag !== "scont_ping_test") return;
+      try {
+        const n = new Notification(title, {
+          body: String(body || "").slice(0, 180),
+          tag: tag || `scont_${Date.now()}`,
+          silent: false,
+        });
+        n.onclick = () => {
+          try { window.focus(); } catch (_) {}
+          try { n.close(); } catch (_) {}
+          if (typeof onClick === "function") onClick();
+        };
+      } catch (_) {}
+    }
+
+    function notify({ source = "siloms", title = "Subseção de Contratos", body = "", tag = "", force = false, onClick = null } = {}) {
+      playPing(source, force);
+      sendSystemNotification(title, body, tag, onClick);
+    }
+
+    async function requestPermission() {
+      unlockAudio();
+      if (typeof Notification === "undefined") {
+        toast("Notificações do sistema não suportadas neste navegador.");
+        return "unsupported";
+      }
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm === "granted") {
+          playPing("sigadaer", true);
+          toast("Alertas instantâneos do SIGADAER e SILOMS ativados.");
+        }
+        renderNotifCenter({ silent: true });
+        return perm;
+      } catch (_) {
+        return Notification.permission || "default";
+      }
+    }
+
+    function testPing() {
+      unlockAudio();
+      playPing("sigadaer", true);
+      window.ScontMotion?.pushBanner?.({
+        id: `ping_test_${Date.now()}`,
+        tone: "info",
+        title: "Ping instantâneo ativo (SIGADAER + SILOMS)",
+        body: "Novos expedientes, portarias, movimentações e empenhos avisam em tempo real.",
+        duration: 4500,
+      });
+      sendSystemNotification(
+        "Subseção de Contratos · Ping ativo",
+        "Alertas em tempo real do SIGADAER e SILOMS configurados.",
+        "scont_ping_test"
+      );
+    }
+
+    return {
+      isSoundEnabled,
+      setSoundEnabled,
+      toggleSound() {
+        const next = !isSoundEnabled();
+        setSoundEnabled(next);
+        if (next) playPing("siloms", true);
+        renderNotifCenter({ silent: true });
+        return next;
+      },
+      permission() {
+        return typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+      },
+      requestPermission,
+      playPing,
+      notify,
+      testPing,
+    };
+  })();
+  window.SCONT_LIVE_NOTIFY = liveNotify;
+
   // Conecta Supabase Realtime (publicação supabase_realtime + REPLICA IDENTITY FULL)
-  // aos componentes stacking banners (window.ScontMotion.pushBanner) e diagonal badge pop do sininho.
+  // aos componentes stacking banners (window.ScontMotion.pushBanner), ping sonoro/system notification e badge pop do sininho.
   function startScontRealtime(supabaseClient, callbacks = {}) {
     const seenMov = new Set();
+    const seenSigadaer = new Set();
+    const seenEmpenho = new Set();
     const META = {
       entrada_scont:      { tone: "info",    tag: "Novo no SILOMS" },
       retorno_scont:      { tone: "warning", tag: "Retornou à Subseção" },
@@ -2933,6 +3103,7 @@
       const next = Math.max(0, (parseInt(badge.textContent || "0", 10) || 0) + delta);
       badge.textContent = String(next);
       badge.hidden = next === 0;
+      badge.style.display = next === 0 ? "none" : "inline-flex";
       badge.classList.remove("badge-pop-diagonal", "is-popping");
       void badge.offsetWidth;
       badge.classList.add("badge-pop-diagonal", "is-popping");
@@ -2948,14 +3119,23 @@
         const detail = mov.despacho_texto
           ? `${mov.despacho_autor ? mov.despacho_autor + ": " : ""}${String(mov.despacho_texto).slice(0, 140)}`
           : String(mov.resumo || "").slice(0, 160);
+        const title = `${m.tag}${mov.nr_documento ? " · #" + mov.nr_documento : ""}`;
+        const onClick = () => mov.nr_documento && window.openProcessByNrDoc?.(String(mov.nr_documento));
         window.ScontMotion?.pushBanner?.({
           id: `mov_${mov.id}`,
           tone: m.tone,
-          title: `${m.tag}${mov.nr_documento ? " · #" + mov.nr_documento : ""}`,
+          title,
           body: detail,
           meta: mov.setor_nova || mov.ug_nova || "",
           duration: 6500,
-          onClick: () => mov.nr_documento && window.openProcessByNrDoc?.(String(mov.nr_documento)),
+          onClick,
+        });
+        liveNotify.notify({
+          source: mov.tipo_evento === "alerta_sla" ? "urgent" : "siloms",
+          title,
+          body: detail,
+          tag: `mov_${mov.id}`,
+          onClick,
         });
         popBell(1);
         callbacks.onMovement?.(mov);
@@ -2963,14 +3143,98 @@
       .on("postgres_changes", { event: "*", schema: "public", table: "processes" }, ({ eventType, new: rec, old }) => {
         callbacks.onProcess?.(eventType, rec, old || {});
       })
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_empenhos" }, ({ eventType, new: rec }) => {
+        if (!rec || (eventType !== "INSERT" && eventType !== "UPDATE")) return;
+        const empKey = `${eventType}:${rec.id || rec.numero_empenho}:${rec.situacao || ""}:${rec.updated_at || ""}`;
+        if (seenEmpenho.has(empKey)) return;
+        seenEmpenho.add(empKey);
+        if (eventType === "INSERT") {
+          const num = rec.numero_empenho || rec.nr_solicitacao || "Empenho";
+          const title = `SILOMS · ${rec.tipo_registro || "Empenho"} ${num}`;
+          const body = [rec.fornecedor, rec.numero_contrato ? `Ctt ${rec.numero_contrato}` : "", rec.plano_interno ? `PI ${rec.plano_interno}` : ""]
+            .filter(Boolean).join(" · ") || "Nova movimentação de empenho registrada.";
+          const onClick = () => window.SCONT_SILOMS_HUB?.openEmpenhosMovs?.();
+          window.ScontMotion?.pushBanner?.({
+            id: `emp_${rec.id || num}`,
+            tone: "info",
+            title,
+            body,
+            duration: 6000,
+            onClick,
+          });
+          liveNotify.notify({ source: "siloms", title, body, tag: `emp_${rec.id || num}`, onClick });
+          popBell(1);
+        }
+        callbacks.onEmpenho?.(eventType, rec);
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "sigadaer_docs" }, ({ eventType, new: rec, old }) => {
+        if (!rec || !rec.doc_id) return;
+        const did = String(rec.doc_id);
+        const caixasNew = Array.isArray(rec.caixas) ? rec.caixas : [rec.caixa].filter(Boolean);
+        const caixasOld = Array.isArray(old?.caixas) ? old.caixas : [old?.caixa].filter(Boolean);
+        const inInboxNew = caixasNew.includes("CAIXA_ENTRADA") || rec.caixa === "CAIXA_ENTRADA";
+        const inInboxOld = caixasOld.includes("CAIXA_ENTRADA") || old?.caixa === "CAIXA_ENTRADA";
+        const enteredInbox = inInboxNew && (eventType === "INSERT" || !inInboxOld);
+        const updatedTramite = inInboxNew && eventType === "UPDATE" && (
+          (rec.ultimo_enc && rec.ultimo_enc !== old?.ultimo_enc) ||
+          (rec.nao_lido === true && old?.nao_lido === false)
+        );
+        if (enteredInbox || updatedTramite) {
+          const dedupKey = `${did}|${rec.ultimo_enc || ""}|${rec.ultima_acao || ""}|${enteredInbox ? "in" : "upd"}`;
+          if (!seenSigadaer.has(dedupKey)) {
+            seenSigadaer.add(dedupKey);
+            const isPortaria = /portaria/i.test(String(rec.tipo || rec.assunto || ""));
+            const title = `${isPortaria ? "Portaria no SIGADAER" : "Novo no SIGADAER"} · ${rec.numero || "#" + did}`;
+            const body = String(rec.assunto || rec.tipo || "Expediente recebido na Caixa de Entrada").slice(0, 150);
+            const onClick = () => window.SCONT_SIGADAER_HUB?.openDoc?.(did);
+            window.ScontMotion?.pushBanner?.({
+              id: `sg_${did}_${Date.now()}`,
+              tone: isPortaria ? "warning" : "info",
+              title,
+              body,
+              meta: rec.om_origem || "Caixa de Entrada",
+              duration: 7500,
+              onClick,
+            });
+            liveNotify.notify({
+              source: "sigadaer",
+              title,
+              body,
+              tag: `sg_${did}`,
+              onClick,
+            });
+            popBell(1);
+          }
+        }
+        window.SCONT_SIGADAER_HUB?.onRealtimeDocChange?.(rec);
+        callbacks.onSigadaerDoc?.(eventType, rec, old || {});
+      })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "sigadaer_pendencias" }, ({ new: rec, old }) => {
+        if (!rec) return;
+        const prevQ = Number(old?.quantidade || 0);
+        const nextQ = Number(rec.quantidade || 0);
+        if (nextQ > prevQ && (rec.chave === "prazo_vencido" || rec.chave === "nao_lidos")) {
+          popBell(1);
+          liveNotify.playPing(rec.chave === "prazo_vencido" ? "urgent" : "sigadaer");
+        }
+        callbacks.onSigadaerPendencia?.(rec);
+      })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "cockpit_inbox" }, ({ new: item }) => {
         if (!item || item.status === "noise") return;
+        const title = item.title || "Nova notificação na Subseção de Contratos";
+        const body = item.sender ? `De: ${item.sender}` : `Origem: ${(item.source || "siloms").toUpperCase()}`;
         window.ScontMotion?.pushBanner?.({
           id: `inbox_${item.id}`,
           tone: item.priority === "P1" ? "danger" : item.priority === "P2" ? "warning" : "info",
-          title: item.title || "Nova notificação na Subseção de Contratos",
-          body: item.sender ? `De: ${item.sender}` : `Origem: ${(item.source || "siloms").toUpperCase()}`,
+          title,
+          body,
           duration: 7000,
+        });
+        liveNotify.notify({
+          source: item.priority === "P1" ? "urgent" : (String(item.source || "").toLowerCase().includes("sigad") ? "sigadaer" : "siloms"),
+          title,
+          body,
+          tag: `inbox_${item.id}`,
         });
         popBell(1);
         callbacks.onInbox?.(item);
@@ -7058,6 +7322,20 @@
           <div class="hub-notif-sub">${renderStationStateIconSvg(st.code, st.net)}<span>${esc(st.label || "Estação")}</span></div>
         </div>
         <button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" onclick="window.SCONT_NOTIF.close()">Fechar</button>
+      </div>
+
+      <div class="hub-notif-prefs-bar" aria-label="Preferências de alertas instantâneos">
+        <button type="button" class="hub-notif-pref-pill ${liveNotify.isSoundEnabled() ? "is-on" : ""}" onclick="window.SCONT_LIVE_NOTIFY.toggleSound()">
+          <span>${liveNotify.isSoundEnabled() ? "Ping: Ativo" : "Ping: Mudo"}</span>
+        </button>
+        ${liveNotify.permission() === "default" ? `
+          <button type="button" class="hub-notif-pref-pill" onclick="window.SCONT_LIVE_NOTIFY.requestPermission()">
+            <span>Ativar alertas do sistema</span>
+          </button>` : (liveNotify.permission() === "granted" ? `
+          <span class="hub-notif-pref-pill is-on is-static">Alertas SO: Ativos</span>` : "")}
+        <button type="button" class="hub-notif-pref-pill" onclick="window.SCONT_LIVE_NOTIFY.testPing()" title="Testar som e banner de notificação">
+          <span>Testar ping</span>
+        </button>
       </div>
 
       ${running.length ? `

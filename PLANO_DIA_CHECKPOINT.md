@@ -81,3 +81,10 @@
     - `S2 EDNILSON - Aux da CCO da SLC do EI do GSB da BASM` (`#601384`)
     - Grupos oficiais no SIGADAER: `CCO - TODOS` (`#601546#602594#601297#601384`), `CCO - SGT` (`#602594#601297`), `CCO - CB/SD` (`#601546#601384`)
 - **Validações executadas:** `siloms-cli/_tools/check-syntax` (OK), `scont-agent/_tools/check-syntax` + `unittest` completo (`77/77` OK), `scont-basm/_tools/validar` (PASS, 32/32), `node --check` em todos os JS, auditoria Chrome headless multi-telas Mobile `390×844` (`overflowX=0`, `smallInputsCount=0` em SIGADAER/Zimbra/Eventos/Contratos/Login, `canvasCount=1`, `0` erros) e Desktop `1440×900` (`overflowX=0`, `canvasCount=1`, `0` erros), `local-ai diff`.
+
+### Complemento Solicitado — Atualização Instantânea + Ping de Notificação (SIGADAER e SILOMS)
+- **Status:** `CONCLUIDA`
+- **Arquivos alterados:**
+  - `scont-agent`: `config.py` (intervalos rápidos `SILOMS_FAST_POLL_SECONDS=30`, `SIGADAER_POLL_SECONDS=60`), `plugins/sigadaer.py` (probe ultraleve em `<1s` por assinatura da Caixa de Entrada + pendências com sync imediato quando há novidade + refresh imediato pós-mutação), `agent.py`, `tests/test_sigadaer_etapa5.py` (`78/78` testes OK).
+  - `scont-basm`: `cockpit.js` (`window.SCONT_LIVE_NOTIFY` com ping sonoro Web Audio API estilo Apple diferenciado para SIGADAER/SILOMS/Urgente, Web Notification nativa em segundo plano, throttle anti-rajada, preferências + botão `Testar ping` no Sininho, e listeners Realtime em `sigadaer_docs`, `sigadaer_pendencias`, `siloms_empenhos`, `movements`, `processes`, `cockpit_inbox`), `hub-sigadaer.js` (`openDoc` + `onRealtimeDocChange`), `hub-siloms.js` (debounce Realtime + `openEmpenhosMovs`), `cockpit.css`, `sw.js` (`v65`), `index.html` (`?v=65`).
+- **Validações executadas:** `scont-agent` `78/78` testes OK, `scont-basm/_tools/validar` PASS (`v65`, 32/32), teste funcional Chrome headless validando `SCONT_LIVE_NOTIFY` + banners + badge pop + 0 erros em Mobile `390×844` e Desktop `1440×900`, `local-ai diff`.

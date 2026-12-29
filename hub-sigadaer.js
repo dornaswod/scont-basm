@@ -3549,6 +3549,30 @@
     reload: () => loadAll(true),
     render,
     rerender,
+    openDoc(docId) {
+      const did = String(docId || "").trim();
+      if (!did) return;
+      if (host().switchTab) host().switchTab("sigadaer_hub");
+      sg.selectedKey = `doc:${did}`;
+      rerender();
+      if (!sg.docs.some((d) => String(d.doc_id) === did)) {
+        loadAll(true);
+      } else {
+        window.SCONT_SIGADAER_HUB.loadOficioPdf(did, true);
+      }
+    },
+    onRealtimeDocChange(rec) {
+      if (!rec || !rec.doc_id) return;
+      const did = String(rec.doc_id);
+      const idx = sg.docs.findIndex((d) => String(d.doc_id) === did);
+      if (idx >= 0) {
+        sg.docs[idx] = { ...sg.docs[idx], ...rec };
+      } else {
+        sg.docs.unshift(rec);
+      }
+      updateSigadaerTabBadge();
+      scheduleReload(250);
+    },
     getLinkedForContrato,
     renderContractSectionHTML,
     getOverviewItems() {

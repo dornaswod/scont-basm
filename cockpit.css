@@ -8089,6 +8089,43 @@ body.sg-modal-lock .scroll-view {
 .sg-ac-sync-btn:hover { background: rgba(0, 122, 255, 0.08); }
 .sg-oficio-canvas.clickable { cursor: zoom-in; }
 
+/* Barra compacta de ping / notificações instantâneas no popover do Sininho */
+.hub-notif-prefs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(15, 35, 65, 0.08);
+  background: rgba(245, 247, 250, 0.72);
+}
+.hub-notif-pref-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 35, 65, 0.12);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--text-body, #334155);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.hub-notif-pref-pill:hover {
+  background: rgba(0, 122, 255, 0.08);
+  border-color: rgba(0, 122, 255, 0.25);
+  color: #0066CC;
+}
+.hub-notif-pref-pill.is-on {
+  background: rgba(52, 199, 89, 0.12);
+  border-color: rgba(52, 199, 89, 0.3);
+  color: #15803D;
+}
+.hub-notif-pref-pill.is-static {
+  cursor: default;
+}
+
 @media (max-width: 899px) {
   .sg-field-row,
   .sg-field-row.has-prazo,

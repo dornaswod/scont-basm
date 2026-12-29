@@ -314,16 +314,25 @@
     }
   }
 
+  let _silomsReloadTimer = null;
+  function scheduleSilomsReload(delayMs = 250) {
+    if (_silomsReloadTimer) clearTimeout(_silomsReloadTimer);
+    _silomsReloadTimer = setTimeout(() => {
+      _silomsReloadTimer = null;
+      loadAll(true);
+    }, delayMs);
+  }
+
   function subscribe() {
     if (hs.channel || !sb()) return;
     hs.channel = sb().channel("siloms-hub-live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_contratos" }, () => loadAll(true))
-      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_contrato_comissoes" }, () => loadAll(true))
-      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_empenhos" }, () => loadAll(true))
-      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_fornecedores" }, () => loadAll(true))
-      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_liquidacao" }, () => loadAll(true))
-      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_lotacao" }, () => loadAll(true))
-      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_hub_snapshots" }, () => loadAll(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_contratos" }, () => scheduleSilomsReload(250))
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_contrato_comissoes" }, () => scheduleSilomsReload(250))
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_empenhos" }, () => scheduleSilomsReload(200))
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_fornecedores" }, () => scheduleSilomsReload(350))
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_liquidacao" }, () => scheduleSilomsReload(250))
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_lotacao" }, () => scheduleSilomsReload(350))
+      .on("postgres_changes", { event: "*", schema: "public", table: "siloms_hub_snapshots" }, () => scheduleSilomsReload(250))
       .subscribe();
   }
 
@@ -3589,6 +3598,13 @@
       hs.subtab = "diligencias";
       hs.dilFilter = "radar";
       if (host().switchTab) host().switchTab("siloms_hub");
+    },
+    openEmpenhosMovs() {
+      hs.subtab = "empenhos";
+      hs.empFilter = "movimentacoes";
+      hs.mobileDetailOpen = true;
+      if (host().switchTab) host().switchTab("siloms_hub");
+      rerender();
     },
   };
 
