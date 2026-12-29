@@ -748,9 +748,9 @@
       if (j.action === "sync") return `Sincronização SIGADAER (${j.params?.scope === "full" ? "completa" : "rápida"})`;
       if (j.action === "session_check") return "Checagem de sessão SIGADAER";
       if (j.action === "doc_detail") return `Detalhes do expediente${docTag}`;
-      if (j.action === "fetch_doc_pdf") return `Carregando PDF/Mini SIGADAER${docTag}`;
+      if (j.action === "fetch_doc_pdf") return `Carregando PDF do ofício SIGADAER${docTag}`;
       if (j.action === "fetch_reference") return `Buscando referência SIGADAER (${j.params?.query || ""})`;
-      if (j.action === "read_draft") return `Abrindo minuta no Mini SIGADAER${docTag}`;
+      if (j.action === "read_draft") return `Leitura de expediente SIGADAER${docTag}`;
       if (j.action === "analyze_doc") return `Análise IA SIGADAER${docTag}`;
       if (j.action === "triage_inbox") return "Triagem IA da Caixa de Entrada SIGADAER";
       if (j.action === "suggest_reply") return `Sugestão de despacho SIGADAER${docTag}`;

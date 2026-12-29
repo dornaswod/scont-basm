@@ -2417,6 +2417,7 @@ body.sg-modal-lock .scroll-view {
   overflow: hidden;
 }
 
+:root,
 .sg-wrap {
   --sg-porcelain: #f5f6fa;
   --sg-surface: rgba(255, 255, 255, 0.88);
@@ -2432,6 +2433,9 @@ body.sg-modal-lock .scroll-view {
   --sg-orange: #ff6b2c;
   --sg-amber: #ff9500;
   --sg-green: #28a745;
+}
+
+.sg-wrap {
 
   display: flex;
   flex-direction: column;
@@ -2514,11 +2518,11 @@ body.sg-modal-lock .scroll-view {
 .sg-primary-btn {
   appearance: none;
   border: none;
-  background: var(--sg-blue);
+  background: var(--sg-blue, #007aff);
   color: #ffffff;
   font-size: 13px;
   font-weight: 600;
-  padding: 8px 14px;
+  padding: 8px 15px;
   border-radius: 999px;
   cursor: pointer;
   display: inline-flex;
@@ -2527,6 +2531,7 @@ body.sg-modal-lock .scroll-view {
   gap: 6px;
   text-decoration: none;
   white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 122, 255, 0.22);
   transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease, background-color 0.14s ease;
 }
 .sg-primary-btn:hover:not(:disabled) { background: #0066d6; }
@@ -3961,89 +3966,39 @@ body.sg-modal-lock .scroll-view {
   outline: none;
 }
 
-.sg-approve-btn {
-  appearance: none;
-  border: 1px solid rgba(40, 167, 69, 0.34);
-  background: rgba(40, 167, 69, 0.12);
-  color: #166534;
-  font-size: 12.5px;
-  font-weight: 600;
-  padding: 7px 13px;
-  border-radius: 999px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-  transition: background-color 0.14s ease, transform 0.12s ease;
-}
-.sg-approve-btn:hover:not(:disabled) { background: rgba(40, 167, 69, 0.2); }
-.sg-approve-btn:disabled { opacity: 0.55; cursor: wait; }
-
-.sg-approve-sheet {
-  width: min(520px, 100%);
-}
-.sg-approve-kv {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: #ffffff;
-  border: 1px solid var(--sg-hairline);
-}
-.sg-approve-kv-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 12.5px;
-}
-.sg-approve-kv-row span { color: var(--sg-muted); flex-shrink: 0; }
-.sg-approve-kv-row strong { color: var(--sg-ink); text-align: right; word-break: break-word; }
-
-/* Mini SIGADAER Drawer/Modal */
-.sg-mini-drawer {
-  width: min(920px, 100%);
-  max-height: 90dvh;
-}
-.sg-mini-pdf-frame {
-  width: 100%;
-  height: min(52dvh, 460px);
-  border: 1px solid var(--sg-hairline-strong);
-  border-radius: 11px;
-  background: #ffffff;
-}
-.sg-mini-text-viewer {
-  padding: 12px 14px;
-  border-radius: 11px;
-  background: #ffffff;
-  border: 1px solid var(--sg-hairline);
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--sg-ink);
-  white-space: pre-wrap;
-  max-height: 360px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.sg-mini-num-toolbar {
+/* Prazo em dias úteis e hint discreto do card de ações */
+.sg-bizdays-wrap {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: nowrap;
+}
+.sg-bizdays-input {
+  width: 72px;
+  min-width: 64px;
+  flex-shrink: 0;
+}
+.sg-bizdays-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   flex-wrap: wrap;
 }
-.sg-mini-sec-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 12px;
-  border-radius: 11px;
-  background: rgba(15, 23, 42, 0.04);
-  border: 1px solid var(--sg-hairline);
-  font-size: 12px;
-  color: var(--sg-muted);
+.sg-quick-chip.is-active {
+  background: var(--sg-blue, #007aff);
+  border-color: var(--sg-blue, #007aff);
+  color: #ffffff;
+}
+.sg-bizdays-preview {
+  font-size: 11px;
+  color: var(--sg-blue, #007aff);
+  font-weight: 600;
+  margin-top: 2px;
+}
+.sg-composer-hint {
+  font-size: 11.5px;
+  color: var(--sg-muted, #6b7280);
+  line-height: 1.35;
 }
 
 /* ---- 10. Responsividade (Tablet & Mobile 390px) ---- */
