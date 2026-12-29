@@ -6874,6 +6874,16 @@
     isAuthorized: () => cs.authorized,
     getCabineConnectionState: computeCabineConnectionState,
     refreshCabineIndicator: updateTabDot,
+    getOverviewPendingJobs() {
+      return getWaitingJobs().map((j) => ({
+        id: j.id,
+        plugin: j.plugin,
+        action: j.action,
+        title: jobTitle(j),
+        count: dedupeItems(Array.isArray(j.preview_items) ? j.preview_items : []).length,
+        created_at: j.created_at,
+      }));
+    },
     enqueueSyncHub(modules = "all") {
       return enqueueJob("siloms", "sync_hub", "read_only", { modules, headless: cs.form.headless }, {
         toastTitle: "Sincronizando módulos do SILOMS",

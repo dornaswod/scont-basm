@@ -3302,6 +3302,31 @@
     rerender,
     getLinkedForContrato,
     renderContractSectionHTML,
+    getOverviewItems() {
+      const entrada = sg.docs.filter((d) => docBelongsToCaixa(d, "CAIXA_ENTRADA"));
+      return entrada.map((d) => {
+        const triage = getTriage(d.doc_id);
+        const prazoIso = effectivePrazoIso(d, triage);
+        const days = daysUntilIsoDate(prazoIso);
+        return {
+          doc_id: String(d.doc_id),
+          numero: d.numero || d.numero_sigad || `#${d.doc_id}`,
+          assunto: d.assunto || "Expediente sem assunto",
+          om_origem: d.om_origem || "",
+          tipo: d.tipo || "Documento",
+          nao_lido: Boolean(d.nao_lido),
+          prioridade: triage?.prioridade || "",
+          resumo: triage?.resumo_curto || d.ultima_acao || "",
+          prazo_iso: prazoIso || "",
+          dias_prazo: days,
+        };
+      });
+    },
+    openZimbraFromOverview(msgId) {
+      sg.originFilter = "all";
+      sg.selectedKey = `zimbra:${msgId}`;
+      if (host().switchTab) host().switchTab("sigadaer_hub");
+    },
     onJobUpdate(job) {
       if (!job || job.plugin !== "sigadaer") return;
       const st = String(job.status || "").toLowerCase();

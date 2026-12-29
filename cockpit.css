@@ -6194,6 +6194,146 @@ body.sg-modal-lock .scroll-view {
   user-select: none;
 }
 
+/* ---- F8: Visão Geral — Fila Priorizada de Atenção Imediata Multi-Origem ---- */
+.ov-immediate-card {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.ov-origin-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ov-origin-pill {
+  appearance: none;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: rgba(255, 255, 255, 0.78);
+  color: #374151;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4.5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.ov-origin-pill:hover {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.16);
+}
+.ov-origin-pill.active {
+  background: #007aff;
+  border-color: #007aff;
+  color: #ffffff;
+  font-weight: 600;
+}
+.ov-origin-count {
+  font-size: 10.5px;
+  opacity: 0.82;
+}
+.ov-action-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid rgba(15, 23, 42, 0.075);
+}
+.ov-action-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 8px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.075);
+  cursor: pointer;
+  border-radius: 10px;
+  transition: background-color 0.14s ease;
+}
+.ov-action-row:hover {
+  background: rgba(0, 122, 255, 0.045);
+}
+.ov-urg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #007aff;
+}
+.ov-urg-dot.is-critical { background: #dc2626; }
+.ov-urg-dot.is-warn { background: #d97706; }
+.ov-urg-dot.is-info { background: #007aff; }
+.ov-action-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ov-action-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.ov-sys-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7.5px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  letter-spacing: 0.01em;
+}
+.ov-sys-badge.is-siloms { background: rgba(10, 46, 92, 0.11); color: #0a2e5c; }
+.ov-sys-badge.is-sigadaer { background: rgba(51, 65, 85, 0.11); color: #334155; }
+.ov-sys-badge.is-zimbra-inst { background: rgba(0, 122, 255, 0.11); color: #0055b3; }
+.ov-sys-badge.is-zimbra-pers { background: rgba(124, 58, 237, 0.11); color: #5b21b6; }
+.ov-sys-badge.is-contratos { background: rgba(217, 119, 6, 0.13); color: #92400e; }
+.ov-action-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #111827;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.ov-action-reason {
+  font-size: 12px;
+  color: #6b7280;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+.ov-action-cta {
+  flex-shrink: 0;
+}
+.ov-direct-btn {
+  appearance: none;
+  border: 1px solid rgba(0, 122, 255, 0.22);
+  background: rgba(0, 122, 255, 0.08);
+  color: #0055b3;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease;
+}
+.ov-direct-btn:hover {
+  background: rgba(0, 122, 255, 0.16);
+}
+@media (max-width: 640px) {
+  .ov-action-row { flex-wrap: wrap; align-items: flex-start; }
+  .ov-action-title { white-space: normal; }
+  .ov-action-cta { width: 100%; display: flex; justify-content: flex-end; }
+}
+
 @media (max-width: 1023px) {
   .sh-kpi-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
