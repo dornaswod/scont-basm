@@ -3,6 +3,7 @@
 Referência enxuta da estrutura de front-end do shell PWA (`index.html`, `cockpit.css`, `cockpit.js`, `hub-siloms.js`, `motion.js`, `sw.js`).
 
 ## Arquivos neste mapa
+- [contexto-evolucao-hub.md](contexto-evolucao-hub.md) — Integrações, decisões e validações.
 - [frontend-views.md](frontend-views.md) — Arquitetura das 5 abas principais, cabeçalho `+ Novo`, painel de notificações, bolinha dinâmica de prioridade, resumo enxuto de despachos e regras mobile (375px a 430px).
 
 ## Check
