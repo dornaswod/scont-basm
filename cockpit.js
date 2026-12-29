@@ -1457,12 +1457,136 @@
     toast("Item arquivado da sua caixa");
   }
 
-  function updateTabDot() {
-    const dot = document.getElementById("ck-tab-dot");
-    if (!dot) return;
+  function computeCabineConnectionState() {
     const st = agentStatus();
-    dot.className = `cockpit-tab-dot ${st.code}`;
-    dot.title = st.label;
+    const a = cs.agent || null;
+    const sh = (a && a.session_health && typeof a.session_health === "object") ? a.session_health : {};
+    const hasRunningJob = (cs.jobs || []).some((j) => j.status === "running");
+
+    // 1. Agente local
+    const agentOnline = st.code !== "offline";
+    const agentState = !agentOnline
+      ? { ok: false, tone: "offline", text: "Desconectado" }
+      : (st.code === "busy" || hasRunningJob)
+        ? { ok: true, tone: "syncing", text: "Executando fila" }
+        : st.code === "waiting_auth"
+          ? { ok: false, tone: "partial", text: "Aguardando login" }
+          : st.code === "error"
+            ? { ok: false, tone: "partial", text: "Com alerta" }
+            : { ok: true, tone: "online", text: st.isLocal ? "Conectado (local)" : "Conectado" };
+
+    // 2. SILOMS
+    const silomsHealth = sh.siloms || null;
+    let silomsState;
+    if (!agentOnline) {
+      silomsState = { ok: false, tone: "offline", text: "Indisponível (agente offline)" };
+    } else if (st.code === "waiting_auth" || silomsHealth?.ok === false) {
+      silomsState = { ok: false, tone: "partial", text: "Sessão expirada" };
+    } else if (silomsHealth?.ok === true || a?.siloms_ok === true) {
+      silomsState = { ok: true, tone: "online", text: "Sessão ativa" };
+    } else {
+      silomsState = { ok: true, tone: "neutral", text: "Pronto" };
+    }
+
+    // 3. SIGADAER
+    const sigHealth = sh.sigadaer || null;
+    let sigState;
+    if (!agentOnline) {
+      sigState = { ok: false, tone: "offline", text: "Indisponível (agente offline)" };
+    } else if (sigHealth && (sigHealth.ok === false || sigHealth.reason === "session_expired")) {
+      sigState = { ok: false, tone: "partial", text: "Sessão expirada" };
+    } else if (sigHealth && sigHealth.ok === true) {
+      sigState = { ok: true, tone: "online", text: "Sessão ativa" };
+    } else {
+      sigState = { ok: true, tone: "neutral", text: "Não verificado" };
+    }
+
+    // 4. Zimbra
+    const zmHealth = sh.zimbra || null;
+    const zmSt = window.SCONT_ZIMBRA_HUB?._getState?.() || null;
+    let zmState;
+    if (!agentOnline) {
+      zmState = { ok: false, tone: "offline", text: "Indisponível (agente offline)" };
+    } else if ((zmHealth && zmHealth.ok === false) || (zmSt && zmSt.lastSyncDiagError)) {
+      zmState = { ok: false, tone: "partial", text: "Atenção na sincronização" };
+    } else if (zmHealth && zmHealth.ok === true) {
+      zmState = { ok: true, tone: "online", text: "Conectado" };
+    } else {
+      zmState = { ok: true, tone: "neutral", text: "Pronto" };
+    }
+
+    // Estado consolidado da Cabine: syncing | offline | partial | online
+    let state = "online";
+    if (!agentOnline) {
+      state = "offline";
+    } else if (agentState.tone === "syncing") {
+      state = "syncing";
+    } else if (
+      agentState.tone === "partial" ||
+      silomsState.tone === "partial" ||
+      sigState.tone === "partial" ||
+      zmState.tone === "partial"
+    ) {
+      state = "partial";
+    }
+
+    const summaryMap = {
+      online: "Cabine conectada",
+      syncing: "Cabine sincronizando fila",
+      partial: "Cabine com atenção em serviço",
+      offline: "Cabine desconectada",
+    };
+
+    return {
+      state,
+      summary: summaryMap[state],
+      services: [
+        { key: "agent", label: "Agente local", ...agentState },
+        { key: "siloms", label: "SILOMS", ...silomsState },
+        { key: "sigadaer", label: "SIGADAER", ...sigState },
+        { key: "zimbra", label: "Zimbra", ...zmState },
+      ],
+    };
+  }
+
+  function renderCabineIconSvg(state) {
+    if (state === "syncing") {
+      return `<svg class="ck-tab-svg is-syncing" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><path class="ck-sync-arc" d="M15.2 11.2a3.3 3.3 0 1 0 .3 2.3"/><polyline points="15.5 9.2 15.5 11.5 13.2 11.5"/></svg>`;
+    }
+    if (state === "partial") {
+      return `<svg class="ck-tab-svg is-partial" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><line x1="12" y1="9" x2="12" y2="13"/><circle cx="12" cy="16.2" r="0.8" fill="currentColor" stroke="none"/></svg>`;
+    }
+    if (state === "offline") {
+      return `<svg class="ck-tab-svg is-offline" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z" stroke-dasharray="2.5 2"/><line x1="9.5" y1="10" x2="14.5" y2="15"/><line x1="14.5" y1="10" x2="9.5" y2="15"/></svg>`;
+    }
+    return `<svg class="ck-tab-svg is-online" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/></svg>`;
+  }
+
+  function updateTabDot(overrideState) {
+    const btn = document.querySelector('.tab-btn[data-tab="cockpit"]');
+    if (!btn) return;
+    const info = overrideState || computeCabineConnectionState();
+    btn.dataset.cabineState = info.state;
+    const iconSlot = btn.querySelector("#ck-tab-icon");
+    if (iconSlot) iconSlot.innerHTML = renderCabineIconSvg(info.state);
+
+    const tooltipLines = info.services.map((s) => `${s.label}: ${s.text}`);
+    btn.setAttribute("aria-label", `${info.summary}. ${tooltipLines.join(". ")}`);
+    btn.title = `${info.summary}\n${tooltipLines.join("\n")}`;
+
+    const tip = btn.querySelector("#ck-tab-tooltip");
+    if (tip) {
+      tip.innerHTML = `
+        <div class="ck-tip-title">${esc(info.summary)}</div>
+        <div class="ck-tip-list">
+          ${info.services.map((s) => `
+            <div class="ck-tip-row">
+              <span class="ck-tip-dot is-${esc(s.tone)}"></span>
+              <span class="ck-tip-name">${esc(s.label)}</span>
+              <span class="ck-tip-val">${esc(s.text)}</span>
+            </div>`).join("")}
+        </div>`;
+    }
   }
 
   function ensureTabMounted() {
@@ -1475,8 +1599,9 @@
       btn.type = "button";
       btn.className = "tab-btn cockpit-tab-btn";
       btn.dataset.tab = "cockpit";
+      btn.dataset.cabineState = "offline";
       btn.setAttribute("onclick", "switchTab('cockpit')");
-      btn.innerHTML = `<span class="cockpit-tab-dot offline" id="ck-tab-dot"></span><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/></svg><span class="dock-label">Cabine</span>`;
+      btn.innerHTML = `<span class="ck-tab-icon-slot" id="ck-tab-icon">${renderCabineIconSvg("offline")}</span><span class="dock-label">Cabine</span><div class="ck-tab-tooltip" id="ck-tab-tooltip" role="tooltip"></div>`;
       inner.appendChild(btn);
     }
     if (host().ui) btn.classList.toggle("active", host().ui.tab === "cockpit");
@@ -6597,6 +6722,8 @@
     init, teardown, refresh, ensureTabMounted, render, afterRender, openCmd,
     openDrawer: () => openSheet({ type: "station" }),
     isAuthorized: () => cs.authorized,
+    getCabineConnectionState: computeCabineConnectionState,
+    refreshCabineIndicator: updateTabDot,
     enqueueSyncHub(modules = "all") {
       return enqueueJob("siloms", "sync_hub", "read_only", { modules, headless: cs.form.headless }, {
         toastTitle: "Sincronizando módulos do SILOMS",
