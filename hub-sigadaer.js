@@ -164,6 +164,7 @@
       q: "",
     },
     refFetchState: {}, // "docId::refKey" -> { loading, error, data }
+    pdfViewer: {}, // docId -> { mode: "pdf"|"text", page: 1, numPages: 0, zoom: 100, fallbackIframe: false, rendering: false }
     remoteSearch: {
       active: false,
       loading: false,
@@ -1434,6 +1435,48 @@
       return;
     }
 
+    if (meta.type === "fetch_doc_pdf") {
+      const did = String(meta.docId);
+      if (ok) {
+        const prev = sg.detailCache[did] || {};
+        sg.detailCache[did] = {
+          ...prev,
+          loading: false,
+          pdfLoading: false,
+          pdfError: "",
+          pdfUrl: summary.pdf_url || prev.pdfUrl || "",
+          pdfSizeBytes: Number(summary.pdf_size_bytes || prev.pdfSizeBytes || 0),
+          conteudo_texto: summary.conteudo_texto || prev.conteudo_texto || "",
+          encaminhamentos: items.length ? items : (prev.encaminhamentos || []),
+          anexos: Array.isArray(summary.anexos) ? summary.anexos : (prev.anexos || []),
+          acoes_disponiveis: Array.isArray(summary.acoes_disponiveis) ? summary.acoes_disponiveis : (prev.acoes_disponiveis || []),
+          finalidade_tramite: summary.finalidade_tramite || prev.finalidade_tramite || "",
+          loadedAt: new Date().toISOString(),
+        };
+        const idx = sg.docs.findIndex((d) => String(d.doc_id) === did);
+        if (idx >= 0 && items.length) {
+          sg.docs[idx] = { ...sg.docs[idx], encaminhamentos: items };
+        }
+        const vs = ensurePdfViewerState(did);
+        vs.page = 1;
+        vs.numPages = 0;
+        vs.fallbackIframe = false;
+        vs.mode = sg.detailCache[did].pdfUrl ? "pdf" : "text";
+        pdfDocInstances.delete(did);
+      } else {
+        sg.detailCache[did] = {
+          ...(sg.detailCache[did] || {}),
+          pdfLoading: false,
+          pdfError: errMsg || "Não foi possível carregar o PDF do ofício via agente local.",
+        };
+      }
+      rerender();
+      if (ok && sg.detailCache[did]?.pdfUrl) {
+        scheduleRenderPdfCanvas(did);
+      }
+      return;
+    }
+
     if (meta.type === "fetch_reference") {
       const k = meta.refStateKey;
       if (ok) {
@@ -1795,25 +1838,188 @@
     return false;
   }
 
-  function openDockedSigadaerWindow(url) {
-    const targetUrl = url || `${SIGADAER_BASE_URL}/caixa/CAIXA_ENTRADA/`;
-    try {
-      const sw = window.screen?.availWidth || 1440;
-      const sh = window.screen?.availHeight || 900;
-      const w = Math.min(820, Math.max(540, Math.round(sw * 0.48)));
-      const h = Math.max(640, sh - 60);
-      const left = Math.max(0, (window.screen?.availLeft || 0) + sw - w);
-      const top = Math.max(0, (window.screen?.availTop || 0) + 30);
-      const win = window.open(
-        targetUrl,
-        "scont_mini_sigadaer_native",
-        `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`
-      );
-      if (win) win.focus();
-      else window.open(targetUrl, "_blank", "noopener,noreferrer");
-    } catch (_) {
-      window.open(targetUrl, "_blank", "noopener,noreferrer");
+  // ---- VISUALIZADOR ORGÂNICO DE OFÍCIO / PDF EMBUTIDO ----
+
+  const PDFJS_CDN = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+  const PDFJS_WORKER_CDN = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  const pdfDocInstances = new Map(); // docId -> { url, pdfDoc }
+  let pdfJsPromise = null;
+
+  function ensurePdfViewerState(docId) {
+    const did = String(docId);
+    if (!sg.pdfViewer[did]) {
+      sg.pdfViewer[did] = {
+        mode: "pdf",
+        page: 1,
+        numPages: 0,
+        zoom: 100,
+        fallbackIframe: false,
+        rendering: false,
+      };
     }
+    return sg.pdfViewer[did];
+  }
+
+  function ensurePdfJsLoaded() {
+    if (window.pdfjsLib && window.pdfjsLib.getDocument) {
+      if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_CDN;
+      }
+      return Promise.resolve(window.pdfjsLib);
+    }
+    if (pdfJsPromise) return pdfJsPromise;
+    pdfJsPromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = PDFJS_CDN;
+      s.async = true;
+      s.onload = () => {
+        if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_CDN;
+        }
+        if (window.pdfjsLib) resolve(window.pdfjsLib);
+        else reject(new Error("pdf.js indisponível"));
+      };
+      s.onerror = () => reject(new Error("Falha ao carregar pdf.js"));
+      document.head.appendChild(s);
+    }).catch((err) => {
+      pdfJsPromise = null;
+      throw err;
+    });
+    return pdfJsPromise;
+  }
+
+  function scheduleRenderPdfCanvas(docId) {
+    const did = String(docId);
+    requestAnimationFrame(() => { renderPdfCanvas(did); });
+  }
+
+  async function renderPdfCanvas(docId) {
+    const did = String(docId);
+    const cache = sg.detailCache[did];
+    const vs = ensurePdfViewerState(did);
+    if (!cache?.pdfUrl || vs.mode !== "pdf" || vs.fallbackIframe) return;
+    const canvas = document.getElementById(`sg-oficio-canvas-${did}`);
+    if (!canvas) return;
+
+    vs.rendering = true;
+    try {
+      const pdfjs = await ensurePdfJsLoaded();
+      let entry = pdfDocInstances.get(did);
+      if (!entry || entry.url !== cache.pdfUrl) {
+        const resp = await fetch(cache.pdfUrl, { mode: "cors" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const buf = await resp.arrayBuffer();
+        const pdfDoc = await pdfjs.getDocument({ data: buf }).promise;
+        entry = { url: cache.pdfUrl, pdfDoc };
+        pdfDocInstances.set(did, entry);
+      }
+      const total = entry.pdfDoc.numPages || 1;
+      const targetPage = Math.max(1, Math.min(total, vs.page || 1));
+      const changedMeta = vs.numPages !== total || vs.page !== targetPage;
+      vs.numPages = total;
+      vs.page = targetPage;
+
+      const page = await entry.pdfDoc.getPage(targetPage);
+      const stage = canvas.parentElement;
+      const availW = Math.max(320, (stage ? stage.clientWidth - 24 : 620));
+      const baseVp = page.getViewport({ scale: 1 });
+      const fitScale = availW / Math.max(1, baseVp.width);
+      const scale = fitScale * ((vs.zoom || 100) / 100);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const vp = page.getViewport({ scale: scale * dpr });
+
+      canvas.width = Math.round(vp.width);
+      canvas.height = Math.round(vp.height);
+      canvas.style.width = `${Math.round(vp.width / dpr)}px`;
+      canvas.style.height = `${Math.round(vp.height / dpr)}px`;
+
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+      const pageLabel = document.getElementById(`sg-oficio-page-label-${did}`);
+      if (pageLabel) pageLabel.textContent = `${vs.page} / ${vs.numPages}`;
+      const prevBtn = document.getElementById(`sg-oficio-prev-${did}`);
+      const nextBtn = document.getElementById(`sg-oficio-next-${did}`);
+      if (prevBtn) prevBtn.disabled = vs.page <= 1;
+      if (nextBtn) nextBtn.disabled = vs.page >= vs.numPages;
+      if (changedMeta) {
+        const badge = document.getElementById(`sg-oficio-pages-meta-${did}`);
+        if (badge) badge.textContent = `${vs.numPages} pág.`;
+      }
+    } catch (_) {
+      vs.fallbackIframe = true;
+      rerender();
+    } finally {
+      vs.rendering = false;
+    }
+  }
+
+  function renderIntegratedOficioViewerHTML(doc, cache, deepLink, cienciaGuardBlocked) {
+    const did = String(doc.doc_id);
+    const vs = ensurePdfViewerState(did);
+    const hasPdf = Boolean(cache.pdfUrl);
+    const hasText = Boolean(String(cache.conteudo_texto || "").trim());
+    const activeMode = hasPdf ? (vs.mode === "text" && hasText ? "text" : "pdf") : (hasText ? "text" : "pdf");
+    const safeFilename = `oficio_${String(doc.numero_sigad || did).replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
+    const iframeSrc = hasPdf
+      ? `${cache.pdfUrl}#page=${vs.page || 1}&zoom=${vs.zoom || 100}&toolbar=0&navpanes=0`
+      : "";
+
+    return `
+      <section class="sg-detail-card sg-oficio-card" aria-label="Conteúdo do Ofício">
+        <div class="sg-oficio-toolbar">
+          <div class="sg-oficio-title-group">
+            <span class="sg-sec-label">Conteúdo do Ofício</span>
+            ${hasPdf && vs.numPages ? `<span class="sg-sec-meta tabular" id="sg-oficio-pages-meta-${esc(did)}">${vs.numPages} pág.</span>` : ""}
+            ${hasPdf && hasText ? `
+              <div class="sg-oficio-mode-pills" role="tablist" aria-label="Modo de exibição do ofício">
+                <button type="button" role="tab" aria-selected="${activeMode === "pdf" ? "true" : "false"}" class="sg-oficio-pill ${activeMode === "pdf" ? "active" : ""}" onclick="window.SCONT_SIGADAER_HUB.setOficioViewMode('${esc(did)}','pdf')">PDF</button>
+                <button type="button" role="tab" aria-selected="${activeMode === "text" ? "true" : "false"}" class="sg-oficio-pill ${activeMode === "text" ? "active" : ""}" onclick="window.SCONT_SIGADAER_HUB.setOficioViewMode('${esc(did)}','text')">Texto</button>
+              </div>` : ""}
+          </div>
+
+          <div class="sg-oficio-controls">
+            ${hasPdf && activeMode === "pdf" ? `
+              <div class="sg-oficio-ctrl-group" aria-label="Controle de zoom">
+                <button type="button" class="sg-oficio-icon-btn" title="Reduzir zoom" onclick="window.SCONT_SIGADAER_HUB.stepOficioZoom('${esc(did)}', -20)">−</button>
+                <span class="sg-oficio-ctrl-val tabular">${vs.zoom || 100}%</span>
+                <button type="button" class="sg-oficio-icon-btn" title="Ampliar zoom" onclick="window.SCONT_SIGADAER_HUB.stepOficioZoom('${esc(did)}', 20)">+</button>
+              </div>
+              <div class="sg-oficio-ctrl-group" aria-label="Navegação de páginas">
+                <button type="button" id="sg-oficio-prev-${esc(did)}" class="sg-oficio-icon-btn" title="Página anterior" ${vs.page <= 1 ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.stepOficioPage('${esc(did)}', -1)">‹</button>
+                <span class="sg-oficio-ctrl-val tabular" id="sg-oficio-page-label-${esc(did)}">${vs.numPages ? `${vs.page} / ${vs.numPages}` : `Pág. ${vs.page}`}</span>
+                <button type="button" id="sg-oficio-next-${esc(did)}" class="sg-oficio-icon-btn" title="Próxima página" ${vs.numPages && vs.page >= vs.numPages ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.stepOficioPage('${esc(did)}', 1)">›</button>
+              </div>
+              <a class="sg-secondary-btn sm" href="${esc(cache.pdfUrl)}" download="${esc(safeFilename)}" target="_blank" rel="noopener noreferrer" title="Baixar PDF do ofício">Baixar PDF</a>
+            ` : ""}
+            <button type="button" class="sg-secondary-btn sm" ${cache.pdfLoading || cienciaGuardBlocked ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.loadOficioPdf('${esc(did)}')">
+              ${cache.pdfLoading ? "Carregando…" : (hasPdf || hasText ? "Recarregar" : "Carregar Ofício")}
+            </button>
+          </div>
+        </div>
+
+        ${cache.pdfLoading ? `
+          <div class="sg-exec-box loading">
+            <div class="sg-spinner"></div>
+            <span>Extraindo PDF do ofício via agente local…</span>
+          </div>` : ""}
+
+        ${cache.pdfError ? `<div class="sg-inline-err">${esc(cache.pdfError)}</div>` : ""}
+
+        ${hasPdf && activeMode === "pdf" ? (
+          vs.fallbackIframe
+            ? `<iframe class="sg-oficio-pdf-frame" src="${esc(iframeSrc)}" title="Visualizador integrado do ofício"></iframe>`
+            : `<div class="sg-oficio-stage"><canvas id="sg-oficio-canvas-${esc(did)}" class="sg-oficio-canvas"></canvas></div>`
+        ) : (hasText ? `
+          <div class="sg-oficio-text-viewer">${esc(cache.conteudo_texto)}</div>
+        ` : (!cache.pdfLoading ? `
+          <div class="sg-oficio-empty">
+            <span>Clique em <strong>Carregar Ofício</strong> para visualizar o PDF diretamente aqui no Hub (sem abrir janelas extras).</span>
+            <a class="sg-ghost-link" href="${esc(deepLink)}" target="_blank" rel="noopener noreferrer">Abrir no SIGADAER ↗</a>
+          </div>` : ""))}
+      </section>
+    `;
   }
 
   function getAttachedRefsContextForDoc(docId) {
@@ -2254,6 +2460,7 @@
       </div>
 
       ${renderIntelligenceBlockHTML(d, triage, ctt, ui)}
+      ${renderIntegratedOficioViewerHTML(d, cache, deepLink, cienciaGuardBlocked)}
       ${renderActionComposerHTML(d, ui)}
 
       <div class="sg-meta-grid">
@@ -2350,8 +2557,8 @@
         </div>` : ""}
 
       <div class="sg-readonly-foot">
-        Assinar (com senha/token), Expedir, Arquivar e Excluir exigem a tela nativa do SIGADAER.
-        <button type="button" class="sg-ghost-link" onclick="window.SCONT_SIGADAER_HUB.openDockedSigadaer('${esc(d.doc_id)}')">Abrir janela acoplada do SIGADAER ↗</button>
+        Para redigir, editar, aprovar, assinar com token ou expedir este documento, abra a aba oficial do SIGADAER.
+        <a class="sg-ghost-link" href="${esc(deepLink)}" target="_blank" rel="noopener noreferrer">Abrir no SIGADAER ↗</a>
       </div>
     `;
   }
@@ -3053,6 +3260,21 @@
       sg.selectedKey = key;
       sg.overflowOpen = false;
       rerender();
+      if (String(key || "").startsWith("doc:")) {
+        const did = String(key).slice(4);
+        const cache = sg.detailCache[did];
+        if (cache?.pdfUrl) {
+          scheduleRenderPdfCanvas(did);
+        } else {
+          const doc = sg.docs.find((d) => String(d.doc_id) === did)
+            || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === did);
+          const inEntrada = doc && docBelongsToCaixa(doc, "CAIXA_ENTRADA");
+          const guardBlocked = inEntrada && sg.sessionHealth?.registrar_ciencia_auto === true;
+          if (doc && sg.agentOnline && sg.sessionHealth?.ok && !guardBlocked && !cache?.pdfLoading && !cache?.pdfError) {
+            window.SCONT_SIGADAER_HUB.loadOficioPdf(did, true);
+          }
+        }
+      }
     },
     closeExpandedCard() {
       sg.selectedKey = "";
@@ -3099,13 +3321,63 @@
         tipoDoc: chip.tipoDoc,
       });
     },
-    openDockedSigadaer(docId) {
-      const doc = sg.docs.find((d) => String(d.doc_id) === String(docId))
-        || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === String(docId));
-      openDockedSigadaerWindow(doc ? buildDocDeepLink(doc) : `${SIGADAER_BASE_URL}/caixa/CAIXA_ENTRADA/`);
+    async loadOficioPdf(docId, silent = false) {
+      const did = String(docId || "");
+      if (!did) return;
+      const doc = sg.docs.find((d) => String(d.doc_id) === did)
+        || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === did);
+      if (!doc) return;
+      const inEntrada = docBelongsToCaixa(doc, "CAIXA_ENTRADA");
+      if (inEntrada && sg.sessionHealth?.registrar_ciencia_auto === true) {
+        if (!silent) toast("Ciência automática ligada no SIGADAER. Leitura remota da Caixa de Entrada protegida.");
+        return;
+      }
+      sg.detailCache[did] = {
+        ...(sg.detailCache[did] || {}),
+        pdfLoading: true,
+        pdfError: "",
+      };
+      rerender();
+      const job = await enqueueSigadaer("fetch_doc_pdf", {
+        doc_id: did,
+        caixa: doc.caixa || "",
+        deep_link: doc.deep_link || "",
+      }, silent ? {} : {
+        toastTitle: "Carregando Ofício",
+        toastDetail: `Extraindo PDF do SIGAD #${doc.numero_sigad || did}…`,
+      });
+      if (job && job.id) {
+        watchJob(job.id, { type: "fetch_doc_pdf", docId: did });
+      } else {
+        sg.detailCache[did] = {
+          ...(sg.detailCache[did] || {}),
+          pdfLoading: false,
+          pdfError: silent ? "" : "Agente local indisponível para extrair o PDF.",
+        };
+        rerender();
+      }
     },
-    openDockedSigadaerUrl(url) {
-      openDockedSigadaerWindow(url);
+    setOficioViewMode(docId, mode) {
+      const did = String(docId);
+      const vs = ensurePdfViewerState(did);
+      vs.mode = mode === "text" ? "text" : "pdf";
+      rerender();
+      if (vs.mode === "pdf") scheduleRenderPdfCanvas(did);
+    },
+    stepOficioZoom(docId, delta) {
+      const did = String(docId);
+      const vs = ensurePdfViewerState(did);
+      vs.zoom = Math.max(60, Math.min(200, (vs.zoom || 100) + Number(delta || 0)));
+      rerender();
+      if (vs.mode === "pdf") scheduleRenderPdfCanvas(did);
+    },
+    stepOficioPage(docId, delta) {
+      const did = String(docId);
+      const vs = ensurePdfViewerState(did);
+      const maxP = vs.numPages > 0 ? vs.numPages : 999;
+      vs.page = Math.max(1, Math.min(maxP, (vs.page || 1) + Number(delta || 0)));
+      rerender();
+      if (vs.mode === "pdf") scheduleRenderPdfCanvas(did);
     },
     setComposerPrazoDiasUteis(docId, val) {
       const doc = sg.docs.find((d) => String(d.doc_id) === String(docId)) || { doc_id: docId };
