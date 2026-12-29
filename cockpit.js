@@ -757,6 +757,8 @@
       if (j.action === "mine_patterns") return "Mineração de padrões SIGADAER";
       if (j.action === "search") return `Busca no acervo SIGADAER (${j.params?.query || ""})`;
       if (j.action === "export_csv") return `Exportação CSV SIGADAER${docTag}`;
+      if (j.action === "audit_portarias") return "Conferência de Portarias (SIGADAER)";
+      if (j.action === "dispatch_portarias_batch") return j.mode === "execute" ? "Disparo em lote de Portarias (SIGADAER)" : "Prévia de lote de Portarias (SIGADAER)";
       if (j.action === "forward") return j.mode === "execute" ? `Encaminhamento no SIGADAER${docTag}` : `Prévia de encaminhamento SIGADAER${docTag}`;
       if (j.action === "create_draft") return j.mode === "execute" ? "Rascunho salvo no SIGADAER" : "Prévia de novo rascunho SIGADAER";
       if (j.action === "update_draft") return j.mode === "execute" ? `Minuta atualizada no SIGADAER${docTag}` : `Prévia de edição de minuta${docTag}`;
@@ -1648,6 +1650,7 @@
     return [
       { label: "+ Novo Subprocesso no SILOMS", cat: "SILOMS", run: () => window.SCONT_NEW_SUBPROCESS?.open() },
       { label: "Verificar caixa completa do SILOMS", cat: "SILOMS", run: () => enqueueJob("siloms", "run", "dry_run", { rotina: "todas", all_flows: true, headless: cs.form.headless }) },
+      { label: "Conferir Portarias pendentes (SIGADAER)", cat: "SIGADAER", run: () => enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, { toastTitle: "Conferindo Portarias no SIGADAER", toastDetail: "Validando cabeçalho, preâmbulo, alíneas, militares e assinatura…" }) },
       { label: "Sincronizar catálogo de perfis SILOMS", cat: "SILOMS", run: () => enqueueJob("siloms", "profiles", "read_only", { headless: cs.form.headless }) },
       { label: "Abrir login do SILOMS no iMac", cat: "SILOMS", run: () => enqueueJob("siloms", "auth", "read_only", {}) },
       { label: "Abrir painel SIGADAER", cat: "SIGADAER", run: () => host().switchTab && host().switchTab("sigadaer_hub") },
@@ -3064,7 +3067,94 @@
     return "";
   }
 
+  const portariaDespachoEdits = {};
+
+  function renderPortariaAuditSection(job) {
+    const items = dedupeItems(Array.isArray(job.preview_items) ? job.preview_items : []);
+    const sel = cs.selectedIdsByJob[job.id] || new Set();
+    const okN = items.filter((it) => it.passed).length;
+    const failN = items.length - okN;
+
+    return `
+      <section class="ck-group ck-portaria-group" aria-label="Conferência de Portarias no SIGADAER">
+        <div class="ck-group-head">
+          <span class="ck-group-label">Conferência de Portarias · SIGADAER (${items.length})</span>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${okN ? `<span class="ck-tag ok">${okN} aprovada${okN > 1 ? "s" : ""}</span>` : ""}
+            ${failN ? `<span class="ck-tag warn">${failN} p/ devolução</span>` : ""}
+            ${items.length > 1 ? `
+              <button type="button" class="ck-btn quiet" data-ck-toggle="${esc(job.id)}" data-mode="all">Todas</button>
+              <button type="button" class="ck-btn quiet" data-ck-toggle="${esc(job.id)}" data-mode="none">Nenhuma</button>` : ""}
+          </div>
+        </div>
+        <div class="ck-list">
+          ${items.map((it) => {
+            const id = String(it.doc_id || "");
+            const checked = sel.has(id);
+            const editKey = `${job.id}::${id}`;
+            const curDesp = portariaDespachoEdits[editKey] !== undefined ? portariaDespachoEdits[editKey] : String(it.despacho || "");
+            const checks = Array.isArray(it.checks) ? it.checks : [];
+            const passedCount = checks.filter((c) => c.passed).length;
+            const hasFallback = Array.isArray(it.destinatario_fallbacks) && it.destinatario_fallbacks.length > 0;
+
+            return `
+              <div class="ck-portaria-card ${checked ? "is-checked" : ""} ${it.passed ? "is-pass" : "is-fail"}">
+                <div class="ck-portaria-head">
+                  <label class="ck-portaria-check-label">
+                    <input type="checkbox" data-ck-job="${esc(job.id)}" data-ck-id="${esc(id)}" ${checked ? "checked" : ""} style="accent-color:var(--accent);width:15px;height:15px;flex-shrink:0;" />
+                    <span class="ck-portaria-status ${it.passed ? "pass" : "fail"}">${it.passed ? "PASSOU" : "FALHOU"}</span>
+                    <strong class="ck-portaria-title">${esc(it.extracted?.portaria_numero || `SIGAD #${it.numero_sigad || id}`)}</strong>
+                  </label>
+                  <div class="ck-portaria-head-right">
+                    ${it.nup ? `<span class="ck-tag tabular">NUP ${esc(it.nup)}</span>` : ""}
+                    ${it.deep_link ? `<a class="sg-ghost-link" href="${esc(it.deep_link)}" target="_blank" rel="noopener noreferrer">SIGADAER ↗</a>` : ""}
+                  </div>
+                </div>
+                ${it.assunto ? `<div class="ck-portaria-sub">${esc(it.assunto)}</div>` : ""}
+
+                <div class="ck-portaria-route">
+                  <div><strong>Destino:</strong> ${esc(it.destino || "—")}${hasFallback ? ` <span class="ck-portaria-fb">(fallback automático: ${esc(it.destinatario_fallbacks[0])})</span>` : ""}</div>
+                  <div><strong>Trâmite:</strong> ${esc(it.tipo_tramite || "Providência")}${it.prazo_data ? ` · <strong>Prazo:</strong> <span class="tabular">${esc(it.prazo_data)}</span> (${it.prazo_dias_uteis || 1} dia útil)` : ""}</div>
+                </div>
+
+                <details class="ck-portaria-checks" ${!it.passed ? "open" : ""}>
+                  <summary>Checklist de conferência (${passedCount}/${checks.length} critérios aprovados)</summary>
+                  <ul class="ck-portaria-checklist">
+                    ${checks.map((c) => `
+                      <li class="${c.passed ? "ok" : "fail"}">
+                        <span class="ck-check-ico" aria-hidden="true">${c.passed ? "✓" : "✕"}</span>
+                        <div>
+                          <strong>${esc(c.label)}:</strong> ${esc(c.detail)}
+                        </div>
+                      </li>`).join("")}
+                  </ul>
+                </details>
+
+                <div class="ck-portaria-desp-wrap">
+                  <label class="ck-portaria-desp-label">Despacho a encaminhar (editável antes do disparo)</label>
+                  <textarea
+                    class="ck-portaria-desp-ta"
+                    rows="${it.passed ? "2" : "5"}"
+                    data-ck-portaria-desp="${esc(editKey)}"
+                  >${esc(curDesp)}</textarea>
+                </div>
+              </div>`;
+          }).join("")}
+          <div class="ck-batch-bar">
+            <span style="font-size:12px;color:var(--text-meta);" class="tabular">${plural(sel.size, "portaria selecionada", "portarias selecionadas")}</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="ck-btn danger" data-ck-cancel="${esc(job.id)}">Descartar</button>
+              <button type="button" class="ck-btn primary" data-ck-portaria-dispatch="${esc(job.id)}">Disparar lote (${sel.size})</button>
+            </div>
+          </div>
+        </div>
+      </section>`;
+  }
+
   function renderWaitingSection(job) {
+    if (job.plugin === "sigadaer" && job.action === "audit_portarias") {
+      return renderPortariaAuditSection(job);
+    }
     const items = dedupeItems(Array.isArray(job.preview_items) ? job.preview_items : []);
     const sel = cs.selectedIdsByJob[job.id] || new Set();
     const mins = minsLeft(job.expires_at);
@@ -3325,6 +3415,7 @@
         <button type="button" class="ck-seg-btn ${cs.view === "history" ? "active" : ""}" data-ck-view="history">Atividade</button>
       </div>
       <div class="ck-action-bar">
+        <button type="button" class="ck-btn" data-ck-act="audit_portarias" title="Detectar e conferir Portarias ordinatórias nominais pendentes no SIGADAER">Conferir Portarias</button>
         <button type="button" class="ck-btn primary" data-ck-act="verify">Verificar SILOMS</button>
       </div>
     </div>`;
@@ -3424,6 +3515,12 @@
             toastDetail: `${plural(pends.length, "anexo colocado", "anexos colocados")} na fila da estação.`,
           });
         }
+        if (k === "audit_portarias") {
+          return enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, {
+            toastTitle: "Conferindo Portarias no SIGADAER",
+            toastDetail: "Validando gabarito oficial e preparando fila da Cabine…",
+          });
+        }
         if (k === "verify") {
           const p = { rotina: cs.form.rotina, all_flows: cs.form.allFlows, headless: cs.form.headless };
           if (cs.form.limit) p.limit = Number(cs.form.limit);
@@ -3447,6 +3544,39 @@
         return;
       }
 
+      const pDisp = e.target.closest("[data-ck-portaria-dispatch]");
+      if (pDisp) {
+        const jid = pDisp.dataset.ckPortariaDispatch;
+        const job = cs.jobs.find((x) => x.id === jid);
+        if (!job) return;
+        const sel = cs.selectedIdsByJob[jid] || new Set();
+        const selectedItems = dedupeItems(job.preview_items || [])
+          .filter((it) => sel.has(String(it.doc_id || "")))
+          .map((it) => {
+            const editKey = `${jid}::${it.doc_id}`;
+            const desp = portariaDespachoEdits[editKey] !== undefined ? portariaDespachoEdits[editKey] : (it.despacho || "");
+            return {
+              doc_id: String(it.doc_id),
+              destino: it.destino,
+              destinatario_fallbacks: it.destinatario_fallbacks || [],
+              tipo_tramite: it.tipo_tramite,
+              prazo_data: it.prazo_data || "",
+              despacho: String(desp || "").trim(),
+            };
+          });
+        if (!selectedItems.length) {
+          toast("Selecione ao menos uma Portaria para disparar.");
+          return;
+        }
+        return enqueueJob("sigadaer", "dispatch_portarias_batch", "dry_run", {
+          source_audit_job_id: jid,
+          items: selectedItems,
+        }, {
+          toastTitle: `Preparando lote de ${selectedItems.length} Portaria(s)`,
+          toastDetail: "Validando destinatários e despachos no SIGADAER…",
+        });
+      }
+
       const ap = e.target.closest("[data-ck-approve]");
       if (ap) return approveJob(ap.dataset.ckApprove);
 
@@ -3461,6 +3591,13 @@
       }
     };
 
+    root.oninput = (e) => {
+      const ta = e.target.closest("[data-ck-portaria-desp]");
+      if (ta) {
+        portariaDespachoEdits[ta.dataset.ckPortariaDesp] = ta.value;
+      }
+    };
+
     root.onchange = (e) => {
       const cb = e.target.closest("[data-ck-job]");
       if (!cb) return;
@@ -3468,6 +3605,8 @@
       if (!cs.selectedIdsByJob[jid]) cs.selectedIdsByJob[jid] = new Set();
       cb.checked ? cs.selectedIdsByJob[jid].add(id) : cs.selectedIdsByJob[jid].delete(id);
       const btn = root.querySelector(`[data-ck-approve="${jid}"]`);
+      const pBtn = root.querySelector(`[data-ck-portaria-dispatch="${jid}"]`);
+      if (pBtn) pBtn.textContent = `Disparar lote (${cs.selectedIdsByJob[jid].size})`;
       if (btn) btn.textContent = `Confirmar envio (${cs.selectedIdsByJob[jid].size})`;
     };
   }
