@@ -2436,19 +2436,25 @@ body.sg-modal-lock .scroll-view {
 }
 
 .sg-wrap {
-
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   flex: 1 1 0%;
   min-height: 0;
+  min-width: 0;
   overflow: hidden;
   gap: 9px;
   width: 100%;
-  max-width: 1360px;
+  max-width: 1440px;
   margin: 0 auto;
   padding: 12px 20px 14px;
   font-family: "Helvetica Neue", Helvetica, -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--sg-ink);
+}
+.sg-wrap *,
+.sg-wrap *::before,
+.sg-wrap *::after {
+  box-sizing: border-box;
 }
 
 .sg-zimbra-scroll-pane {
@@ -2756,9 +2762,12 @@ body.sg-modal-lock .scroll-view {
 /* ---- 4. Workspace Master-Detail (Desktop >= 1024px) & Lista (Mobile) ---- */
 .sg-workspace {
   display: grid;
-  grid-template-columns: 376px minmax(0, 1fr);
+  grid-template-columns: minmax(300px, 372px) minmax(0, 1fr);
   flex: 1 1 0%;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
   background: var(--sg-surface);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
@@ -2780,13 +2789,19 @@ body.sg-modal-lock .scroll-view {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 18px 24px 24px;
+  padding: 18px 22px 24px;
   min-width: 0;
   min-height: 0;
+  max-width: 100%;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   background: rgba(255, 255, 255, 0.72);
+}
+.sg-detail-col > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* ---- 5. Campo unico de busca unificada ---- */
@@ -5706,6 +5721,196 @@ body.sg-modal-lock .scroll-view {
   gap: 8px;
   color: var(--sg-muted);
   padding: 36px 20px;
+}
+
+/* ---- F3: Filtro de origem SIGADAER + Zimbra, Reader Apple Mail e Overflow Zero ---- */
+.sg-origin-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.sg-origin-pill {
+  appearance: none;
+  border: 1px solid var(--sg-hairline, rgba(15, 23, 42, 0.085));
+  background: rgba(255, 255, 255, 0.76);
+  color: var(--sg-ink-2, #374151);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.sg-origin-pill:hover {
+  background: #ffffff;
+  border-color: var(--sg-hairline-strong, rgba(15, 23, 42, 0.14));
+}
+.sg-origin-pill.active {
+  background: var(--sg-blue, #007aff);
+  border-color: var(--sg-blue, #007aff);
+  color: #ffffff;
+  font-weight: 600;
+}
+.sg-origin-count {
+  font-size: 11px;
+  opacity: 0.82;
+}
+.sg-origin-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  letter-spacing: 0.01em;
+}
+.sg-origin-badge.sigadaer {
+  background: rgba(15, 23, 42, 0.07);
+  color: #334155;
+}
+.sg-origin-badge.zimbra-inst {
+  background: rgba(0, 122, 255, 0.1);
+  color: #0055b3;
+}
+.sg-origin-badge.zimbra-pers {
+  background: rgba(139, 92, 246, 0.12);
+  color: #5b21b6;
+}
+
+.zm-embedded-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+.zm-refs-inline-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.zm-refs-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sg-muted, #6b7280);
+}
+.zm-ref-pill {
+  appearance: none;
+  border: 1px solid rgba(0, 122, 255, 0.22);
+  background: rgba(0, 122, 255, 0.08);
+  color: #0055b3;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.zm-ref-pill:hover {
+  background: rgba(0, 122, 255, 0.15);
+}
+
+.zm-att-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.zm-pdf-chip.is-open {
+  background: rgba(0, 122, 255, 0.14);
+  border-color: rgba(0, 122, 255, 0.34);
+}
+.zm-inline-att-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--sg-porcelain, #f5f6fa);
+  border: 1px solid var(--sg-hairline, rgba(15, 23, 42, 0.085));
+}
+.zm-inline-att-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--sg-ink, #111827);
+}
+.zm-inline-att-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.zm-email-iframe {
+  width: 100%;
+  min-height: 160px;
+  border: none;
+  display: block;
+  background: #ffffff;
+}
+.zm-email-quote {
+  margin: 8px 0;
+  padding: 4px 0 4px 12px;
+  border-left: 2px solid #cbd5e1;
+  color: var(--sg-muted, #6b7280);
+  font-size: 12.5px;
+}
+.zm-body-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+.zm-body-text {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.zm-detail-subject,
+.zm-detail-meta,
+.sg-detail-title,
+.sg-meta-cell strong {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.sg-field-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.sg-field {
+  min-width: 0;
+}
+
+.zm-suggested-draft-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 14px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(0, 122, 255, 0.22);
+}
+.zm-suggested-draft-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--sg-blue, #007aff);
 }
 
 @media (max-width: 1023px) {

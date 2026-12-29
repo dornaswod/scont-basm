@@ -149,6 +149,7 @@
     localAi: null, // { available, provider, model, endpoint, reason, message }
     localBridgeChecked: false,
     agentOnline: false,
+    originFilter: "all", // all | sigadaer | zimbra_inst | zimbra_pessoal
     caixa: "CAIXA_ENTRADA",
     quickFilter: "all", // all | nao_lido | vencido | expira7
     q: "",
@@ -676,6 +677,11 @@
 
   function getSelectedItem() {
     if (!sg.selectedKey) return null;
+    if (sg.selectedKey.startsWith("zimbra:")) {
+      const zid = sg.selectedKey.slice(7);
+      const msg = window.SCONT_ZIMBRA_HUB?.getMessageById?.(zid) || null;
+      return msg ? { kind: "zimbra", data: msg } : null;
+    }
     if (sg.selectedKey.startsWith("proc:")) {
       const pid = sg.selectedKey.slice(5);
       const proc = sg.processos.find((p) => String(p.proc_id) === pid);
@@ -1659,87 +1665,168 @@
     return `<span class="sg-prio-pill ${pm.cls}">${esc(pm.short)}</span>`;
   }
 
+  function renderOriginFilterBarHTML() {
+    const zmHub = window.SCONT_ZIMBRA_HUB || null;
+    const sigCount = getCaixaCount(sg.caixa);
+    const instCount = zmHub && typeof zmHub.getUnifiedMessages === "function"
+      ? zmHub.getUnifiedMessages({ origin: "zimbra_inst" }).length
+      : 0;
+    const persCount = zmHub && typeof zmHub.getUnifiedMessages === "function"
+      ? zmHub.getUnifiedMessages({ origin: "zimbra_pessoal" }).length
+      : 0;
+    const allCount = sigCount + (zmHub && typeof zmHub.getUnifiedMessages === "function"
+      ? zmHub.getUnifiedMessages({ origin: "all" }).length
+      : 0);
+
+    const pills = [
+      { key: "all", label: "Todos", count: allCount },
+      { key: "sigadaer", label: "SIGADAER", count: sigCount },
+      { key: "zimbra_inst", label: "Zimbra Inst.", count: instCount },
+      { key: "zimbra_pessoal", label: "Zimbra Pessoal", count: persCount },
+    ];
+
+    return `
+      <div class="sg-origin-bar" role="tablist" aria-label="Filtrar por origem">
+        ${pills.map((p) => `
+          <button
+            type="button"
+            role="tab"
+            aria-selected="${sg.originFilter === p.key ? "true" : "false"}"
+            class="sg-origin-pill ${sg.originFilter === p.key ? "active" : ""}"
+            onclick="window.SCONT_SIGADAER_HUB.setOriginFilter('${p.key}')"
+          >
+            <span>${esc(p.label)}</span>
+            <span class="sg-origin-count tabular">${p.count}</span>
+          </button>`).join("")}
+      </div>
+    `;
+  }
+
+  function renderUnifiedZimbraRowHTML(msg) {
+    const zmHub = window.SCONT_ZIMBRA_HUB;
+    const key = `zimbra:${msg.id}`;
+    const active = sg.selectedKey === key;
+    const read = zmHub?.isMessageRead ? zmHub.isMessageRead(msg) : true;
+    const sender = zmHub?.formatSenderDisplay ? zmHub.formatSenderDisplay(msg) : (msg.from_name || msg.from_email || "Remetente");
+    const relTime = zmHub?.formatRelativeTime ? zmHub.formatRelativeTime(msg.received_at) : "";
+    const snippet = String(msg.ai_summary || msg.body_snippet || "").trim();
+    const badge = zmHub?.getAccountBadge ? zmHub.getAccountBadge(msg) : { label: "Zimbra Inst.", cls: "inst" };
+    const badgeCls = badge.cls === "pers" ? "zimbra-pers" : "zimbra-inst";
+
+    return `
+      <button type="button" class="sg-mail-row ${active ? "is-selected" : ""} ${!read ? "is-unread" : ""}" onclick="window.SCONT_SIGADAER_HUB.selectItem('${esc(key)}')">
+        <div class="sg-mail-gutter">
+          ${!read ? `<span class="sg-unread-dot" aria-label="Não lido"></span>` : ""}
+        </div>
+        <div class="sg-mail-content">
+          <div class="sg-mail-line1">
+            <span class="sg-mail-sender">${esc(sender)}</span>
+            <span class="sg-mail-right">
+              ${relTime ? `<span class="sg-mail-date tabular">${esc(relTime)}</span>` : ""}
+              <span class="sg-mail-chev" aria-hidden="true">›</span>
+            </span>
+          </div>
+          <div class="sg-mail-subject">${esc(msg.subject || "Sem assunto")}</div>
+          ${snippet ? `<div class="sg-mail-snippet">${esc(snippet)}</div>` : ""}
+          <div class="sg-mail-foot">
+            <span class="sg-origin-badge ${badgeCls}">${esc(badge.label)}</span>
+          </div>
+        </div>
+      </button>`;
+  }
+
   function renderListHTML() {
-    const items = getFilteredItems();
-    if (!sg.loaded && sg.loading) {
+    const showSig = sg.originFilter === "all" || sg.originFilter === "sigadaer";
+    const showZm = sg.originFilter === "all" || sg.originFilter === "zimbra_inst" || sg.originFilter === "zimbra_pessoal";
+    const zmHub = window.SCONT_ZIMBRA_HUB || null;
+    const zmItems = showZm && zmHub && typeof zmHub.getUnifiedMessages === "function"
+      ? zmHub.getUnifiedMessages({ origin: sg.originFilter, query: sg.q })
+      : [];
+    const sigItems = showSig ? getFilteredItems() : [];
+
+    if (!sg.loaded && sg.loading && showSig && !zmItems.length) {
       return `<div class="sg-empty-state">Carregando expedientes do SIGADAER…</div>`;
     }
-    if (!items.length) {
+    if (!sigItems.length && !zmItems.length) {
       return `
         <div class="sg-empty-state">
-          <div class="sg-empty-title">Nenhum expediente encontrado</div>
+          <div class="sg-empty-title">Nenhum item encontrado</div>
           <div class="sg-empty-sub">
             ${sg.q
-              ? `Sem resultados locais para "${esc(sg.q)}". Pressione <strong>Enter</strong> para consultar o acervo completo.`
+              ? `Sem resultados locais para "${esc(sg.q)}".${showSig ? " Pressione <strong>Enter</strong> para consultar o acervo SIGADAER." : ""}`
               : (sg.quickFilter !== "all"
                 ? `Nenhum item corresponde ao filtro ativo. <button type="button" class="sg-ghost-link" onclick="window.SCONT_SIGADAER_HUB.clearQuickFilter()">Limpar filtro</button>`
-                : "Nenhum documento sincronizado nesta caixa.")}
+                : "Nenhum expediente ou e-mail sincronizado nesta visão.")}
           </div>
         </div>`;
     }
 
-    if (sg.caixa === "PROCESSOS" && !sg.remoteSearch.active) {
-      return items.map((p) => {
-        const key = `proc:${p.proc_id}`;
-        const active = sg.selectedKey === key;
-        const ctt = resolveLinkedContrato(p);
-        return `
-          <button type="button" class="sg-mail-row ${active ? "is-selected" : ""}" onclick="window.SCONT_SIGADAER_HUB.selectItem('${esc(key)}')">
-            <div class="sg-mail-gutter"></div>
-            <div class="sg-mail-content">
-              <div class="sg-mail-line1">
-                <span class="sg-mail-sender">Processo (PA) · <span class="tabular">${esc(p.nup || `#${p.proc_id}`)}</span></span>
-                <span class="sg-mail-right">
-                  ${p.om_origem ? `<span class="sg-mail-date">${esc(p.om_origem)}</span>` : ""}
-                  <span class="sg-mail-chev" aria-hidden="true">›</span>
-                </span>
+    const chunks = [];
+
+    if (showSig && sigItems.length) {
+      if (sg.caixa === "PROCESSOS" && !sg.remoteSearch.active) {
+        chunks.push(sigItems.map((p) => {
+          const key = `proc:${p.proc_id}`;
+          const active = sg.selectedKey === key;
+          return `
+            <button type="button" class="sg-mail-row ${active ? "is-selected" : ""}" onclick="window.SCONT_SIGADAER_HUB.selectItem('${esc(key)}')">
+              <div class="sg-mail-gutter"></div>
+              <div class="sg-mail-content">
+                <div class="sg-mail-line1">
+                  <span class="sg-mail-sender">Processo (PA) · <span class="tabular">${esc(p.nup || `#${p.proc_id}`)}</span></span>
+                  <span class="sg-mail-right">
+                    ${p.om_origem ? `<span class="sg-mail-date">${esc(p.om_origem)}</span>` : ""}
+                    <span class="sg-mail-chev" aria-hidden="true">›</span>
+                  </span>
+                </div>
+                <div class="sg-mail-subject">${esc(p.assunto || "Sem assunto informado")}</div>
+                <div class="sg-mail-foot">
+                  <span class="sg-origin-badge sigadaer">SIGADAER</span>
+                </div>
               </div>
-              <div class="sg-mail-subject">${esc(p.assunto || "Sem assunto informado")}</div>
-              <div class="sg-mail-foot">
-                ${ctt ? `<span class="sg-contract-pill">Contrato ${esc(ctt.numero_contrato)}</span>` : ""}
-                ${(p.caixas || []).map((c) => `<span class="sg-subtle-tag">${esc(fmtCaixaLabel(c))}</span>`).join("")}
+            </button>`;
+        }).join(""));
+      } else {
+        chunks.push(sigItems.map((d) => {
+          const key = `doc:${d.doc_id}`;
+          const active = sg.selectedKey === key;
+          const triage = getTriage(d.doc_id);
+          const prazo = fmtPrazoBadge(d, triage);
+          const senderLabel = [d.om_origem, d.tipo].filter(Boolean).join(" · ") || "SIGADAER";
+          const numLabel = d.numero || d.numero_sigad || `#${d.doc_id}`;
+
+          return `
+            <button type="button" class="sg-mail-row ${active ? "is-selected" : ""} ${d.nao_lido ? "is-unread" : ""}" onclick="window.SCONT_SIGADAER_HUB.selectItem('${esc(key)}')">
+              <div class="sg-mail-gutter">
+                ${d.nao_lido ? `<span class="sg-unread-dot" aria-label="Não lido"></span>` : ""}
               </div>
-            </div>
-          </button>`;
-      }).join("");
+              <div class="sg-mail-content">
+                <div class="sg-mail-line1">
+                  <span class="sg-mail-sender">${esc(senderLabel)} <span class="sg-mail-num tabular">${esc(numLabel)}</span></span>
+                  <span class="sg-mail-right">
+                    ${d.data_documento ? `<span class="sg-mail-date tabular">${esc(d.data_documento)}</span>` : ""}
+                    <span class="sg-mail-chev" aria-hidden="true">›</span>
+                  </span>
+                </div>
+                <div class="sg-mail-subject">${esc(d.assunto || "Sem assunto informado")}</div>
+                ${triage?.resumo_curto
+                  ? `<div class="sg-mail-snippet">${esc(triage.resumo_curto)}</div>`
+                  : (d.ultima_acao ? `<div class="sg-mail-snippet">${esc(d.ultima_acao)}</div>` : "")}
+                <div class="sg-mail-foot">
+                  <span class="sg-origin-badge sigadaer">SIGADAER</span>
+                  ${prazo ? `<span class="sg-prazo-pill ${prazo.cls}">${esc(prazo.text)}</span>` : ""}
+                </div>
+              </div>
+            </button>`;
+        }).join(""));
+      }
     }
 
-    return items.map((d) => {
-      const key = `doc:${d.doc_id}`;
-      const active = sg.selectedKey === key;
-      const triage = getTriage(d.doc_id);
-      const prazo = fmtPrazoBadge(d, triage);
-      const ctt = resolveLinkedContrato(d);
-      const sensitive = isDocSensitive(d);
-      const senderLabel = [d.om_origem, d.tipo].filter(Boolean).join(" · ") || "Documento";
-      const numLabel = d.numero || d.numero_sigad || `#${d.doc_id}`;
+    if (showZm && zmItems.length) {
+      chunks.push(zmItems.map((m) => renderUnifiedZimbraRowHTML(m)).join(""));
+    }
 
-      return `
-        <button type="button" class="sg-mail-row ${active ? "is-selected" : ""} ${d.nao_lido ? "is-unread" : ""}" onclick="window.SCONT_SIGADAER_HUB.selectItem('${esc(key)}')">
-          <div class="sg-mail-gutter">
-            ${d.nao_lido ? `<span class="sg-unread-dot" aria-label="Não lido"></span>` : ""}
-          </div>
-          <div class="sg-mail-content">
-            <div class="sg-mail-line1">
-              <span class="sg-mail-sender">${esc(senderLabel)} <span class="sg-mail-num tabular">${esc(numLabel)}</span></span>
-              <span class="sg-mail-right">
-                ${d.data_documento ? `<span class="sg-mail-date tabular">${esc(d.data_documento)}</span>` : ""}
-                <span class="sg-mail-chev" aria-hidden="true">›</span>
-              </span>
-            </div>
-            <div class="sg-mail-subject">${esc(d.assunto || "Sem assunto informado")}</div>
-            ${triage?.resumo_curto
-              ? `<div class="sg-mail-snippet">${esc(triage.resumo_curto)}</div>`
-              : (d.ultima_acao ? `<div class="sg-mail-snippet">${esc(d.ultima_acao)}</div>` : "")}
-            <div class="sg-mail-foot">
-              ${renderPriorityPillHTML(triage)}
-              ${prazo ? `<span class="sg-prazo-pill ${prazo.cls}">${esc(prazo.text)}</span>` : ""}
-              ${sensitive ? `<span class="sg-subtle-tag is-sens">Sensível</span>` : ""}
-              ${ctt ? `<span class="sg-contract-pill">Contrato ${esc(ctt.numero_contrato)}</span>` : ""}
-            </div>
-          </div>
-        </button>`;
-    }).join("");
+    return chunks.join("");
   }
 
   // ---- PAINEL DE LEITURA E ACOES (DETAIL PANE / MOBILE SHEET) ----
@@ -2396,6 +2483,13 @@
         </div>`;
     }
 
+    if (sel.kind === "zimbra") {
+      if (window.SCONT_ZIMBRA_HUB && typeof window.SCONT_ZIMBRA_HUB.renderDetailHTML === "function") {
+        return `<div class="zm-embedded-detail">${window.SCONT_ZIMBRA_HUB.renderDetailHTML(sel.data)}</div>`;
+      }
+      return `<div class="sg-muted-copy">Módulo de e-mail indisponível no momento.</div>`;
+    }
+
     if (sel.kind === "proc") {
       const p = sel.data;
       const ctt = resolveLinkedContrato(p);
@@ -2734,11 +2828,13 @@
   function renderBody() {
     syncModalPortal();
     const sel = getSelectedItem();
+    const showSigControls = sg.originFilter === "all" || sg.originFilter === "sigadaer";
     return `
       <div class="sg-wrap">
         ${renderCompactHeaderHTML()}
-        ${renderRemindersGridHTML()}
-        ${renderSegmentedControlHTML()}
+        ${renderOriginFilterBarHTML()}
+        ${showSigControls ? renderRemindersGridHTML() : ""}
+        ${showSigControls ? renderSegmentedControlHTML() : ""}
         <div class="sg-workspace">
           <div class="sg-master-col">
             ${renderUnifiedSearchHTML()}
@@ -2746,7 +2842,7 @@
               ${renderListHTML()}
             </div>
           </div>
-          <aside class="sg-detail-col" id="sg-desktop-detail-slot" aria-label="Leitura e ações do expediente">
+          <aside class="sg-detail-col" id="sg-desktop-detail-slot" aria-label="Leitura e ações do expediente ou e-mail">
             ${renderSelectedDetailInnerHTML(sel)}
           </aside>
         </div>
@@ -3221,6 +3317,17 @@
       sg.overflowOpen = false;
       rerender();
     },
+    setOriginFilter(origin) {
+      sg.originFilter = ["all", "sigadaer", "zimbra_inst", "zimbra_pessoal"].includes(origin) ? origin : "all";
+      sg.remoteSearch.active = false;
+      sg.remoteSearch.error = "";
+      if (sg.originFilter === "zimbra_inst" || sg.originFilter === "zimbra_pessoal") {
+        if (!String(sg.selectedKey || "").startsWith("zimbra:")) sg.selectedKey = "";
+      } else if (sg.originFilter === "sigadaer") {
+        if (String(sg.selectedKey || "").startsWith("zimbra:")) sg.selectedKey = "";
+      }
+      rerender();
+    },
     setCaixa(caixaKey) {
       sg.caixa = caixaKey;
       sg.quickFilter = "all";
@@ -3259,6 +3366,18 @@
     selectItem(key) {
       sg.selectedKey = key;
       sg.overflowOpen = false;
+      if (String(key || "").startsWith("zimbra:")) {
+        const zid = String(key).slice(7);
+        const zmHub = window.SCONT_ZIMBRA_HUB;
+        if (zmHub && zmHub._getState) {
+          const zst = zmHub._getState();
+          zst.selectedId = zid;
+          zst.readIds[zid] = true;
+          try { localStorage.setItem("scont_zimbra_read_ids_v1", JSON.stringify(zst.readIds)); } catch (_) {}
+        }
+        rerender();
+        return;
+      }
       rerender();
       if (String(key || "").startsWith("doc:")) {
         const did = String(key).slice(4);
