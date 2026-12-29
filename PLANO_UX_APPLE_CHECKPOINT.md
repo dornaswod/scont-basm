@@ -9,9 +9,9 @@
 | Etapa | Descrição | Status | Commit | Resumo |
 |---|---|---|---|---|
 | **Etapa A** | Fundação: Catálogo `icons.js`, Navegação `switchTab` → Nível 1, Remoção `DECODE_GLYPHS`, Fix Global de Modais/Breakpoints e Otimização 5K/Retina no Perfil | `CONCLUIDA` | `d187ec1` | `icons.js` (48 SVGs), `switchTab` → Nível 1, fix modal Reforço (Print 9), breakpoint 1024px unificado, seletor 5K/Retina no Perfil |
-| **Etapa B** | Cabine + Contratos (Apple Lembretes Nível 1 → Lista Mail Nível 2 → Detalhe + Desktop Master-Detail) | `CONCLUIDA` | pendente | Action Sheet portal `Atualizar Hub` (Print 7), Home Lembretes na Cabine, 1 faixa horizontal em Movimentações (Print 5), zero emojis em Contratos (Print 6) e Master-Detail desktop |
-| **Etapa C** | E-mail (Zimbra) + SIGADAER (Apple Mail Caixas Nível 1 → Lista Nível 2 → Leitor + Desktop 1024–5K) | `EM_ANDAMENTO` | — | Próxima etapa |
-| **Etapa D** | Visão Geral + Quadro + PAG·PDF (Apple Lembretes Mobile + Desktop Full-Width / 5K) | `PENDENTE` | — | Aguardando Etapa C |
+| **Etapa B** | Cabine + Contratos (Apple Lembretes Nível 1 → Lista Mail Nível 2 → Detalhe + Desktop Master-Detail) | `CONCLUIDA` | `5ec1195` | Action Sheet portal `Atualizar Hub` (Print 7), Home Lembretes na Cabine, 1 faixa horizontal em Movimentações (Print 5), zero emojis em Contratos (Print 6) e Master-Detail desktop |
+| **Etapa C** | E-mail (Zimbra) + SIGADAER (Apple Mail Caixas Nível 1 → Lista Nível 2 → Leitor + Desktop 1024–5K) | `CONCLUIDA` | pendente | Zimbra Caixas Nível 1 + FAB + Lista Nível 2 1 linha + SVG `sparkles`, SIGADAER Nível 1 Lembretes+Caixas + Nível 2 lista acima da dobra + Desktop 1440/5K |
+| **Etapa D** | Visão Geral + Quadro + PAG·PDF (Apple Lembretes Mobile + Desktop Full-Width / 5K) | `EM_ANDAMENTO` | — | Próxima etapa |
 | **Etapa E** | Auditoria Visual Multi-Viewport (375/390/1024/1440/2560), Cache Bump `sw.js`, Push e Walkthrough | `PENDENTE` | — | Aguardando Etapa D |
 
 ---
@@ -33,3 +33,11 @@
   - `node --check` em todos os `.js` + `./_tools/validar` (32/32 OK, 0 falhas).
   - Playwright headless + inspeção visual PNG em `390×844` (`01_mobile_contratos_home_390.png`, `02_mobile_empenhos_movs_390.png`, `03_mobile_cabine_home_390.png`, `04_mobile_cabine_actionsheet_390.png`, `05_mobile_cabine_l2_390.png`), `1440×900` (`06_desktop_cabine_split_1440.png`, `07_desktop_empenhos_1440.png`) e `2560×1440` (`08_imac_5k_cabine_2560.png`).
   - Zero erros de console, zero overflow horizontal; Action Sheet portal `Atualizar Hub` 100% dentro da viewport (`left=12, right=378, bottom=830`); filtros de Movimentações em 1 única faixa horizontal (`uniqueRows=1, stripHeight=35px`); todos os emojis `👤⏱!✉`, `📎➤↩✉✨`, `S/L/Z/✓`, `📋✓` substituídos por SVGs crisp `icons.js`; Cabine mobile Nível 1 → Nível 2 com reset ao tocar na aba inferior; Master-Detail desktop permanente em Cabine e expandido em Empenhos/Liquidação/Créditos.
+
+### Etapa C — E-mail (Zimbra) + SIGADAER (Apple Mail + Apple Lembretes + 5K)
+- **Status:** `CONCLUIDA`
+- **Arquivos alterados:** `hub-zimbra.js`, `hub-sigadaer.js`, `cockpit.css`
+- **Validações e screenshots inspecionados:**
+  - `node --check hub-zimbra.js hub-sigadaer.js` + `./_tools/validar` (32/32 OK, 0 falhas).
+  - Playwright headless + inspeção visual PNG em `390×844` (`01_mobile_email_caixas_390.png`, `02_mobile_email_lista_390.png`, `03_mobile_email_leitor_390.png`, `04_mobile_sigadaer_home_390.png`, `05_mobile_sigadaer_lista_390.png`), `1440×900` (`06_desktop_email_1440.png`, `07_desktop_sigadaer_1440.png`) e `2560×1440` (`08_imac_5k_email_2560.png`).
+  - Zero erros de console, zero overflow horizontal; E-mail Nível 1 `Caixas` com FAB + Nível 2 com 1 única faixa de filtro (`firstRowTop=228`, `filterRows=1`) + Nível 3 com SVG `sparkles` (zero `✦`/`✓`); SIGADAER Nível 1 Lembretes+Caixas + Nível 2 lista focada (`listTop=232`); ambos resetam para Nível 1 ao tocar na aba inferior; Master-Detail escala até `2320px` no iMac 5K.

@@ -8032,6 +8032,66 @@ body.sg-modal-lock .scroll-view {
   margin-bottom: 10px !important;
 }
 
+/* Etapa C — E-mail (Apple Mail Caixas Nível 1/2/3) + SIGADAER (Apple Lembretes+Mail) + 5K */
+.zm-mob-mailboxes,
+.sg-mob-home {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 2px 0 88px;
+}
+.zm-mb-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.zm-mb-ico.blue { color: #007AFF; background: rgba(0, 122, 255, 0.10); }
+.zm-mb-ico.amber { color: #D97706; background: rgba(217, 119, 6, 0.12); }
+.zm-mb-ico.slate { color: #64748B; background: rgba(100, 116, 139, 0.12); }
+.zm-mob-fab {
+  position: fixed;
+  right: 18px;
+  bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.94);
+  color: #007AFF;
+  box-shadow: 0 8px 24px rgba(10, 35, 70, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 36;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.zm-mob-fab:active { transform: scale(0.94); }
+.zm-mob-l2-bar,
+.sg-mob-l2-bar {
+  margin-bottom: 4px;
+}
+.zm-summary-badge-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent, #0A2E5C);
+}
+@media (min-width: 1024px) {
+  .sg-topbar .sg-title { display: none; }
+  .zm-desk-topbar { margin-bottom: 6px; }
+}
+@media (min-width: 1680px) {
+  .sg-workspace,
+  .zm-workspace {
+    grid-template-columns: minmax(380px, 0.85fr) minmax(600px, 1.45fr) !important;
+  }
+}
+
 /* Mobile Universal Zero Zoom iOS Safari (16px em TODOS os campos focáveis) + Espaçamento Cabine */
 @media (max-width: 1023px) {
   html, body, .app-shell, .scroll-view, .view-inner, .ck-wrap, .sg-wrap, .sh-apple-wrap, .zm-standalone-wrap {

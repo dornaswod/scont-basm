@@ -96,6 +96,7 @@
     hidePersonal: readHidePersonalPref(),
     q: "",
     selectedId: "", // mensagem aberta no painel direito (Master-Detail)
+    mobileView: "mailboxes", // 'mailboxes' (Nível 1 Apple Mail) | 'list' (Nível 2)
     mobileDetailOpen: false,
     mobileListScroll: 0,
     readIds: readJsonMap(READ_MAP_STORAGE_KEY), // id -> true (lido) / false (nao lido)
@@ -123,6 +124,9 @@
 
   function host() { return window.SCONT_COCKPIT_HOST || {}; }
   function sb() { return host().sb || null; }
+  function ic(name, size = 16) {
+    return window.SCONT_ICONS ? window.SCONT_ICONS.icon(name, { size }) : "";
+  }
 
   function esc(v) {
     return String(v ?? "")
@@ -979,6 +983,7 @@
       if (listEl) zm.mobileListScroll = listEl.scrollTop;
     }
     zm.selectedId = id;
+    zm.mobileView = "list";
     zm.mobileDetailOpen = true;
     zm.labelPickerOpenFor = "";
     zm.moveMenuOpenFor = "";
@@ -1964,9 +1969,8 @@
         : (latestSync ? `Sync ${formatRelativeTime(latestSync)}` : "IMAP pronto"));
 
     return `
-      <div class="sg-topbar">
+      <div class="sg-topbar zm-desk-topbar">
         <div class="sg-topbar-left">
-          <h1 class="sg-title">E-mail</h1>
           <span class="sg-sess-dot-pill ${pillCls}" title="Status do coletor IMAP (imap.fab.mil.br:993)">
             <span class="sg-dot" aria-hidden="true"></span>
             <span>${esc(pillText)}</span>
@@ -2487,7 +2491,7 @@
                     <button type="button" role="menuitem" class="${has ? "is-checked" : ""}" onclick="window.SCONT_ZIMBRA_HUB.toggleMessageLabel('${esc(id)}','${l.key}')">
                       <span class="zm-label-dot tone-${l.tone}"></span>
                       <span>${esc(l.label)}</span>
-                      ${has ? `<span class="zm-check-mark">✓</span>` : ""}
+                      ${has ? `<span class="zm-check-mark">${ic("check", 13)}</span>` : ""}
                     </button>`;
                 }).join("")}
               </div>` : ""}
@@ -2499,7 +2503,7 @@
         <section class="zm-summary-card zm-summary-top" aria-label="Resumo de IA">
           <div class="zm-summary-card-head">
             <div class="zm-summary-title-row">
-              <span class="zm-summary-badge-ico" aria-hidden="true">✦</span>
+              <span class="zm-summary-badge-ico" aria-hidden="true">${ic("sparkles", 13)}</span>
               <span>Resumo de IA</span>
               ${(isSensitive || msg.ai_provider_used === "local") ? `<span class="zm-local-pill">IA Local</span>` : ""}
             </div>
@@ -2601,13 +2605,150 @@
     `;
   }
 
+  function getMobileMailboxTitle() {
+    if (zm.activeLabelFilter) {
+      const lm = AVAILABLE_LABELS.find((l) => l.key === zm.activeLabelFilter);
+      if (lm) return lm.label;
+    }
+    if (zm.onlyUnread) return "Não lidos";
+    if (zm.statusFilter && zm.statusFilter !== "inbox") {
+      const ff = FOLDER_FILTERS.find((f) => f.key === zm.statusFilter);
+      if (ff) return ff.label;
+    }
+    if (zm.mailboxFilter === "institucional") return "Zimbra Inst.";
+    if (zm.mailboxFilter === "pessoal") return "Zimbra Pessoal";
+    return "Caixas de Entrada";
+  }
+
+  function renderMobileMailboxesHomeHTML() {
+    const counts = getCounts();
+    const alertInfo = getSyncAlertInfo();
+    const states = getVisibleSyncStates();
+    const latestSync = states.map((s) => s.last_sync_at).filter(Boolean).sort().pop();
+    const syncSub = !zm.agentChecked
+      ? "Verificando IMAP…"
+      : (!zm.agentOnline ? "Agente offline" : (latestSync ? `Atualizado ${formatRelativeTime(latestSync)}` : "IMAP pronto"));
+
+    const folderCount = (stKey) => {
+      return (zm.messages || []).filter((m) => {
+        if (zm.hidePersonal && isPersonalOnly(m)) return false;
+        return String(m.triage_status || "").toLowerCase() === stKey;
+      }).length;
+    };
+    const labelCount = (lKey) => {
+      return (zm.messages || []).filter((m) => {
+        if (zm.hidePersonal && isPersonalOnly(m)) return false;
+        const arr = zm.labelsById[String(m.id)] || [];
+        return arr.includes(lKey);
+      }).length;
+    };
+
+    return `
+      <div class="zm-mob-mailboxes">
+        <div class="sh-rem-header">
+          <div>
+            <h1 class="sh-rem-title">Caixas</h1>
+            <div class="sh-rem-sub">${esc(syncSub)}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="sg-secondary-btn sm" title="Ocultar e-mails pessoais" onclick="window.SCONT_ZIMBRA_HUB.toggleHidePersonal()">
+              ${zm.hidePersonal ? "Mostrar pessoais" : "Privacidade"}
+            </button>
+            <button type="button" class="sg-secondary-btn sm" ${zm.syncBusy ? "disabled" : ""} onclick="window.SCONT_ZIMBRA_HUB.triggerSyncNow()" aria-label="Atualizar e-mails">
+              ${ic("refresh", 14)}
+            </button>
+          </div>
+        </div>
+
+        ${alertInfo ? `
+          <div class="zm-sync-alert tone-${alertInfo.tone}" role="alert">
+            <strong>${esc(alertInfo.title)}:</strong> ${esc(alertInfo.detail)}
+          </div>` : ""}
+
+        <div class="sh-rem-list zm-mailboxes-group">
+          <button type="button" class="sh-rem-row" onclick="window.SCONT_ZIMBRA_HUB.openMobileMailbox({ mailboxFilter: 'all', statusFilter: 'inbox', onlyUnread: false, activeLabelFilter: '' })">
+            <span class="zm-mb-ico blue">${ic("inbox", 18)}</span>
+            <span class="sh-rem-row-label">Caixas de Entrada</span>
+            <span class="sh-rem-row-count tabular">${counts.totalZimbra || ""}</span>
+            <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+          </button>
+          <button type="button" class="sh-rem-row" onclick="window.SCONT_ZIMBRA_HUB.openMobileMailbox({ mailboxFilter: 'institucional', statusFilter: 'inbox', onlyUnread: false, activeLabelFilter: '' })">
+            <span class="zm-mb-ico blue">${ic("mail", 18)}</span>
+            <span class="sh-rem-row-label">Zimbra Inst. (contratos.basm)</span>
+            <span class="sh-rem-row-count tabular">${counts.inst || ""}</span>
+            <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+          </button>
+          ${!zm.hidePersonal ? `
+            <button type="button" class="sh-rem-row" onclick="window.SCONT_ZIMBRA_HUB.openMobileMailbox({ mailboxFilter: 'pessoal', statusFilter: 'inbox', onlyUnread: false, activeLabelFilter: '' })">
+              <span class="zm-mb-ico blue">${ic("mail", 18)}</span>
+              <span class="sh-rem-row-label">Zimbra Pessoal (dornaswod)</span>
+              <span class="sh-rem-row-count tabular">${counts.pers || ""}</span>
+              <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+            </button>` : ""}
+          <button type="button" class="sh-rem-row" onclick="window.SCONT_ZIMBRA_HUB.openMobileMailbox({ mailboxFilter: 'all', statusFilter: 'inbox', onlyUnread: true, activeLabelFilter: '' })">
+            <span class="zm-mb-ico amber">${ic("flag", 17)}</span>
+            <span class="sh-rem-row-label">Não lidos</span>
+            <span class="sh-rem-row-count tabular">${counts.unread || ""}</span>
+            <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+          </button>
+        </div>
+
+        <div class="sh-rem-group-title">Pastas</div>
+        <div class="sh-rem-list zm-mailboxes-group">
+          <button type="button" class="sh-rem-row" onclick="window.SCONT_ZIMBRA_HUB.openMobileMailbox({ mailboxFilter: 'all', statusFilter: 'draft_created', onlyUnread: false, activeLabelFilter: '' })">
+            <span class="zm-mb-ico blue">${ic("edit", 17)}</span>
+            <span class="sh-rem-row-label">Rascunhos</span>
+            <span class="sh-rem-row-count tabular">${folderCount("draft_created") || ""}</span>
+            <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+          </button>
+          <button type="button" class="sh-rem-row" onclick="window.SCONT_ZIMBRA_HUB.openMobileMailbox({ mailboxFilter: 'all', statusFilter: 'done', onlyUnread: false, activeLabelFilter: '' })">
+            <span class="zm-mb-ico blue">${ic("archive", 17)}</span>
+            <span class="sh-rem-row-label">Arquivados</span>
+            <span class="sh-rem-row-count tabular">${folderCount("done") || ""}</span>
+            <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+          </button>
+          <button type="button" class="sh-rem-row" onclick="window.SCONT_ZIMBRA_HUB.openMobileMailbox({ mailboxFilter: 'all', statusFilter: 'ignored', onlyUnread: false, activeLabelFilter: '' })">
+            <span class="zm-mb-ico slate">${ic("trash", 17)}</span>
+            <span class="sh-rem-row-label">Ignorados</span>
+            <span class="sh-rem-row-count tabular">${folderCount("ignored") || ""}</span>
+            <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+          </button>
+        </div>
+
+        <div class="sh-rem-group-title">Etiquetas</div>
+        <div class="sh-rem-list zm-mailboxes-group">
+          ${AVAILABLE_LABELS.map((l) => `
+            <button type="button" class="sh-rem-row" onclick="window.SCONT_ZIMBRA_HUB.openMobileMailbox({ mailboxFilter: 'all', statusFilter: 'all', onlyUnread: false, activeLabelFilter: '${l.key}' })">
+              <span class="zm-label-dot tone-${l.tone}" style="width:10px;height:10px;margin:0 6px;"></span>
+              <span class="sh-rem-row-label">${esc(l.label)}</span>
+              <span class="sh-rem-row-count tabular">${labelCount(l.key) || ""}</span>
+              <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+            </button>`).join("")}
+        </div>
+
+        <button type="button" class="zm-mob-fab" aria-label="Novo E-mail" title="Redigir novo e-mail" onclick="window.SCONT_ZIMBRA_HUB.openNewComposer()">
+          ${ic("edit", 20)}
+        </button>
+      </div>
+    `;
+  }
+
   // ---- RENDERIZACAO PRINCIPAL (WORKSPACE MASTER-DETAIL) ----
 
   function renderBody() {
     syncBatchBarPortal();
+    const isMob = isCompactMobile();
     const items = getFilteredMessages();
     const selected = getSelectedMessage(items);
     const activeId = selected ? String(selected.id) : "";
+    const mobileOpen = Boolean(zm.mobileDetailOpen && (selected || (zm.composer && zm.composer.mode === "new")));
+
+    if (isMob && zm.mobileView === "mailboxes" && !mobileOpen) {
+      return `
+        <div class="sg-wrap zm-standalone-wrap is-mobile-mailboxes-home">
+          <div class="sh-subtab-scroll">${renderMobileMailboxesHomeHTML()}</div>
+        </div>`;
+    }
 
     let listHtml = "";
     if (!zm.loaded && zm.loading) {
@@ -2616,20 +2757,34 @@
       listHtml = `
         <div class="zm-empty">
           <div class="zm-empty-title">Nenhum e-mail nesta visualização</div>
-          <div class="zm-empty-sub">${zm.q ? "Tente ajustar o termo de busca ou o filtro de caixa." : "Clique em Sincronizar para buscar novas mensagens."}</div>
+          <div class="zm-empty-sub">${zm.q ? "Tente ajustar o termo de busca ou o filtro de caixa." : "Clique em Atualizar para buscar novas mensagens."}</div>
         </div>`;
     } else {
       listHtml = items.map((m) => renderListRowHTML(m, String(m.id) === activeId)).join("");
     }
 
-    const mobileOpen = Boolean(zm.mobileDetailOpen && (selected || (zm.composer && zm.composer.mode === "new")));
     const mobileTitle = zm.composer && zm.composer.mode === "new"
       ? "Novo E-mail"
       : (selected?.subject || "Leitura do e-mail");
 
+    const mobL2Header = isMob ? `
+      <div class="sh-rem-l2-bar zm-mob-l2-bar">
+        <button type="button" class="sh-rem-back-btn" onclick="window.SCONT_ZIMBRA_HUB.backToMobileMailboxes()">
+          <span aria-hidden="true">‹</span>
+          <span>Caixas</span>
+        </button>
+        <div class="sh-rem-l2-title-wrap">
+          <h1 class="sh-rem-l2-title">${esc(getMobileMailboxTitle())}</h1>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" class="sg-secondary-btn sm" ${zm.syncBusy ? "disabled" : ""} onclick="window.SCONT_ZIMBRA_HUB.triggerSyncNow()" aria-label="Atualizar">${ic("refresh", 14)}</button>
+          <button type="button" class="sg-primary-btn sm" onclick="window.SCONT_ZIMBRA_HUB.openNewComposer()" aria-label="Novo E-mail">${ic("edit", 14)}</button>
+        </div>
+      </div>` : "";
+
     return `
-      <div class="sg-wrap zm-standalone-wrap ${mobileOpen ? "is-mobile-detail-open" : ""}">
-        ${renderHeaderHTML()}
+      <div class="sg-wrap zm-standalone-wrap ${mobileOpen ? "is-mobile-detail-open" : ""} ${isMob ? "is-mobile-l2-list" : ""}">
+        ${isMob ? mobL2Header : renderHeaderHTML()}
         <div class="sg-workspace zm-workspace ${mobileOpen ? "is-mobile-detail-open" : ""}">
           <div class="sg-master-col">
             <div class="sg-search-wrap">
@@ -2644,7 +2799,14 @@
                   oninput="window.SCONT_ZIMBRA_HUB.setQuery(this.value)"
                 />
               </div>
-              <div class="zm-label-filter-strip">
+              <div class="zm-label-filter-strip sh-chips-scroll">
+                ${isMob ? `
+                  <button type="button" class="zm-label-filter-pill ${!zm.onlyUnread && !zm.activeLabelFilter ? "active" : ""}" onclick="window.SCONT_ZIMBRA_HUB.openMobileMailbox({ onlyUnread: false, activeLabelFilter: '' })">
+                    <span>Todos</span>
+                  </button>
+                  <button type="button" class="zm-label-filter-pill ${zm.onlyUnread ? "active" : ""}" onclick="window.SCONT_ZIMBRA_HUB.toggleOnlyUnread()">
+                    <span>Não lidos</span>
+                  </button>` : ""}
                 ${AVAILABLE_LABELS.map((l) => `
                   <button type="button" class="zm-label-filter-pill ${zm.activeLabelFilter === l.key ? "active" : ""}" onclick="window.SCONT_ZIMBRA_HUB.setActiveLabelFilter('${l.key}')">
                     <span class="zm-label-dot tone-${l.tone}"></span>
@@ -2847,6 +3009,21 @@
     formatRelativeTime,
     selectMessage,
     closeMobileDetail,
+    openMobileMailbox(opts = {}) {
+      if (opts.mailboxFilter !== undefined) zm.mailboxFilter = opts.mailboxFilter;
+      if (opts.statusFilter !== undefined) zm.statusFilter = opts.statusFilter;
+      if (opts.onlyUnread !== undefined) zm.onlyUnread = Boolean(opts.onlyUnread);
+      if (opts.activeLabelFilter !== undefined) zm.activeLabelFilter = opts.activeLabelFilter;
+      zm.mobileView = "list";
+      zm.mobileDetailOpen = false;
+      rerender();
+    },
+    backToMobileMailboxes() {
+      zm.mobileDetailOpen = false;
+      zm.mobileView = "mailboxes";
+      zm.composer = null;
+      rerender();
+    },
     toggleReadState,
     toggleLabelPicker,
     toggleMoveMenu,
@@ -2898,8 +3075,8 @@
     resetToHome() {
       zm.mobileDetailOpen = false;
       zm.mobileView = "mailboxes";
-      zm.composerOpen = false;
-      zm.selectedIds = new Set();
+      zm.composer = null;
+      zm.selectedIds = {};
       syncBatchBarPortal();
       rerender();
     },

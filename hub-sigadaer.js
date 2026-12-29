@@ -160,6 +160,7 @@
     originFilter: "all", // all | sigadaer | zimbra_inst | zimbra_pessoal
     caixa: "CAIXA_ENTRADA",
     quickFilter: "all", // all | nao_lido | vencido | expira7
+    mobileLevel: "home", // 'home' (Nível 1 Lembretes+Caixas) | 'list' (Nível 2)
     q: "",
     selectedKey: "", // "doc:<id>" | "proc:<id>"
     overflowOpen: false,
@@ -219,6 +220,9 @@
   }
   function isMobileViewport() {
     return typeof window !== "undefined" && window.innerWidth < 1024;
+  }
+  function ic(name, size = 16) {
+    return window.SCONT_ICONS ? window.SCONT_ICONS.icon(name, { size }) : "";
   }
 
   // ---- FORMATACAO LIMPA DE ROTULOS (SEM CHAVES TECNICAS) ----
@@ -3042,8 +3046,80 @@
     setBackgroundScrollLock(true);
   }
 
+  function renderMobileHomeHTML() {
+    const sh = sg.sessionHealth;
+    const isExpired = sh && (sh.ok === false || sh.reason === "session_expired");
+    const sessCls = isExpired ? "err" : (sh && sh.ok ? "ok" : "neutral");
+    const sessLabel = isExpired ? "Sessão expirada" : (sh && sh.ok ? "Sessão ativa" : "Sessão não verificada");
+    const pendingAi = getPendingAiCount();
+    const caixaIcons = {
+      CAIXA_ENTRADA: "inbox",
+      ACOMPANHAMENTOS: "clock",
+      DOCUMENTOS_DO_SETOR: "folder",
+      RASCUNHOS: "edit",
+      EXPEDIDOS: "send",
+      PROCESSOS: "layers",
+    };
+    return `
+      <div class="sg-mob-home">
+        <div class="sh-rem-header">
+          <div>
+            <h1 class="sh-rem-title">SIGADAER</h1>
+            <div class="sh-rem-sub">
+              <span class="sg-sess-dot-pill ${sessCls}" style="margin-top:4px;"><span class="sg-dot" aria-hidden="true"></span><span>${esc(sessLabel)}</span></span>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="sg-secondary-btn sm" ${sg.syncBusy ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.triggerSync('fast')" aria-label="Atualizar SIGADAER">${ic("refresh", 14)}</button>
+            <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SIGADAER_HUB.toggleOverflowMenu()" aria-label="Mais ações SIGADAER">${ic("more", 16)}</button>
+          </div>
+        </div>
+
+        ${renderRemindersGridHTML()}
+
+        <div class="sh-rem-group-title">Caixas SIGADAER</div>
+        <div class="sh-rem-list">
+          ${CAIXAS.map((cx) => {
+            const count = getCaixaCount(cx.key);
+            return `
+              <button type="button" class="sh-rem-row" onclick="window.SCONT_SIGADAER_HUB.setCaixa('${cx.key}')">
+                <span class="zm-mb-ico blue">${ic(caixaIcons[cx.key] || "folder", 17)}</span>
+                <span class="sh-rem-row-label">${esc(cx.full || cx.label)}</span>
+                <span class="sh-rem-row-count tabular">${count || ""}</span>
+                <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+              </button>`;
+          }).join("")}
+        </div>
+
+        <div class="sh-rem-group-title">Ferramentas</div>
+        <div class="sh-rem-list">
+          ${pendingAi > 0 ? `
+            <button type="button" class="sh-rem-row" onclick="window.SCONT_SIGADAER_HUB.triggerAnalyzePending()">
+              <span class="sh-rem-row-ico purple">${ic("sparkles", 15)}</span>
+              <span class="sh-rem-row-label">Analisar pendentes com IA</span>
+              <span class="sh-rem-row-count tabular">${pendingAi}</span>
+              <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+            </button>` : ""}
+          <button type="button" class="sh-rem-row" onclick="window.SCONT_SIGADAER_HUB.openPatternsModal()">
+            <span class="sh-rem-row-ico blue">${ic("clipboard-list", 15)}</span>
+            <span class="sh-rem-row-label">Memória: Padrões e Frases</span>
+            <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
+          </button>
+        </div>
+      </div>`;
+  }
+
+  function getMobileListTitle() {
+    if (sg.quickFilter === "vencido") return "Prazo vencido";
+    if (sg.quickFilter === "nao_lido") return "Não lidos";
+    if (sg.quickFilter === "expira7") return "Expira em 7 dias";
+    const cx = CAIXAS.find((c) => c.key === sg.caixa);
+    return cx ? (cx.full || cx.label) : "SIGADAER";
+  }
+
   function renderBody() {
     const deskMode = isDesktopMasterDetail();
+    const mobMode = !deskMode;
     let sel = getSelectedItem();
     if (!sel && deskMode && sg.loaded) {
       const items = getFilteredItems();
@@ -3070,6 +3146,36 @@
         }, 60);
       }
     }
+    if (mobMode && sg.mobileLevel !== "list" && !sel) {
+      return `
+        <div class="sg-wrap is-mobile-home">
+          <div class="sh-subtab-scroll">${renderMobileHomeHTML()}</div>
+        </div>`;
+    }
+    if (mobMode) {
+      return `
+        <div class="sg-wrap is-mobile-l2-list">
+          <div class="sh-rem-l2-bar sg-mob-l2-bar">
+            <button type="button" class="sh-rem-back-btn" onclick="window.SCONT_SIGADAER_HUB.backToMobileHome()">
+              <span aria-hidden="true">‹</span>
+              <span>SIGADAER</span>
+            </button>
+            <div class="sh-rem-l2-title-wrap">
+              <h1 class="sh-rem-l2-title">${esc(getMobileListTitle())}</h1>
+            </div>
+            <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SIGADAER_HUB.toggleOverflowMenu()" aria-label="Mais ações">${ic("more", 16)}</button>
+          </div>
+          ${renderSegmentedControlHTML()}
+          <div class="sg-workspace">
+            <div class="sg-master-col">
+              ${renderUnifiedSearchHTML()}
+              <div class="sg-mail-list" id="sg-list-slot">
+                ${renderListHTML()}
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
     return `
       <div class="sg-wrap">
         ${renderCompactHeaderHTML()}
@@ -3083,7 +3189,7 @@
             </div>
           </div>
           <aside class="sg-detail-col" id="sg-desktop-detail-slot" aria-label="Leitura e ações do expediente SIGADAER">
-            ${deskMode ? renderSelectedDetailInnerHTML(sel) : ""}
+            ${renderSelectedDetailInnerHTML(sel)}
           </aside>
         </div>
       </div>
@@ -3645,6 +3751,13 @@
       sg.remoteSearch.active = false;
       sg.remoteSearch.error = "";
       sg.selectedKey = "";
+      if (isMobileViewport()) sg.mobileLevel = "list";
+      rerender();
+    },
+    backToMobileHome() {
+      sg.mobileLevel = "home";
+      sg.selectedKey = "";
+      sg.q = "";
       rerender();
     },
     clearQuickFilter() {
@@ -3652,22 +3765,24 @@
       rerender();
     },
     clickPendencia(chave) {
+      const fromMobileHome = isMobileViewport() && sg.mobileLevel !== "list";
       sg.remoteSearch.active = false;
       sg.remoteSearch.error = "";
       if (chave === "subordinados_vencidos") {
-        sg.caixa = sg.caixa === "DOCUMENTOS_DO_SETOR" ? "CAIXA_ENTRADA" : "DOCUMENTOS_DO_SETOR";
+        sg.caixa = fromMobileHome ? "DOCUMENTOS_DO_SETOR" : (sg.caixa === "DOCUMENTOS_DO_SETOR" ? "CAIXA_ENTRADA" : "DOCUMENTOS_DO_SETOR");
         sg.quickFilter = "all";
       } else if (chave === "prazo_vencido") {
         sg.caixa = "CAIXA_ENTRADA";
-        sg.quickFilter = sg.quickFilter === "vencido" ? "all" : "vencido";
+        sg.quickFilter = fromMobileHome ? "vencido" : (sg.quickFilter === "vencido" ? "all" : "vencido");
       } else if (chave === "nao_lidos") {
         sg.caixa = "CAIXA_ENTRADA";
-        sg.quickFilter = sg.quickFilter === "nao_lido" ? "all" : "nao_lido";
+        sg.quickFilter = fromMobileHome ? "nao_lido" : (sg.quickFilter === "nao_lido" ? "all" : "nao_lido");
       } else if (chave === "expira_7_dias") {
         sg.caixa = "CAIXA_ENTRADA";
-        sg.quickFilter = sg.quickFilter === "expira7" ? "all" : "expira7";
+        sg.quickFilter = fromMobileHome ? "expira7" : (sg.quickFilter === "expira7" ? "all" : "expira7");
       }
       sg.selectedKey = "";
+      if (isMobileViewport()) sg.mobileLevel = "list";
       rerender();
     },
     setQuery(val) {
