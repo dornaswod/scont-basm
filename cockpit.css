@@ -147,7 +147,29 @@
   .ck-tab-tooltip { display: none; }
 }
 
-.ck-wrap { display: flex; flex-direction: column; gap: 16px; padding-bottom: 28px; max-width: 820px; margin: 0 auto; }
+@media (min-width: 1024px) {
+  #scont-tabbar .sigadaer-tab-badge,
+  #scont-tabbar .zimbra-tab-badge,
+  #scont-tabbar .siloms-hub-badge {
+    position: static;
+    top: auto;
+    right: auto;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+  #scont-tabbar .ck-tab-tooltip {
+    left: calc(100% + 12px);
+    right: auto;
+    bottom: 0;
+    transform: translate3d(-6px, 0, 0);
+  }
+  #scont-tabbar .tab-btn.cockpit-tab-btn:hover .ck-tab-tooltip,
+  #scont-tabbar .tab-btn.cockpit-tab-btn:focus-visible .ck-tab-tooltip {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ck-wrap { display: flex; flex-direction: column; gap: 16px; padding-bottom: 28px; max-width: var(--hub-max-width, 1220px); margin: 0 auto; width: 100%; }
 
 /* Cabeçalho limpo estilo Apple Mail */
 .ck-topbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -512,7 +534,7 @@
 .ck-ai-gen-btn:hover { background: var(--accent); color: #fff; }
 .ck-ai-gen-btn:disabled { opacity: 0.6; cursor: wait; }
 
-.ck-sheet-footer { position: sticky; bottom: 0; margin: 4px -18px 0; padding: 12px 18px 16px; background: #f8fafd; border-top: 0.5px solid var(--hairline); display: flex; flex-direction: column; gap: 9px; }
+.ck-sheet-footer { position: sticky; bottom: 0; margin: 4px -18px 0; padding: 12px 18px calc(16px + env(safe-area-inset-bottom, 0px)); background: #f8fafd; border-top: 0.5px solid var(--hairline); display: flex; flex-direction: column; gap: 9px; z-index: 4; }
 .ck-as-route-line { font-size: 11.5px; color: var(--text-meta); line-height: 1.35; }
 .ck-as-route-line strong { color: var(--text-title); font-weight: 600; }
 .ck-as-actions { display: flex; align-items: center; gap: 8px; }
@@ -545,7 +567,7 @@
 .ck-sheet {
   width: 100%;
   max-width: 720px;
-  max-height: 90vh;
+  max-height: 90dvh;
   height: auto;
   background: #ffffff;
   border: 1px solid rgba(11, 42, 82, 0.10);
@@ -806,10 +828,14 @@
 .hub-fwd-actions { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
 
 /* Desktop: layout horizontal equilibrado (somente em telas largas não-mobile) */
-@media (min-width: 900px) {
+@media (min-width: 1024px) {
   html:not([data-device="mobile"]) .ck-sheet {
     max-width: 1040px;
     width: min(1040px, calc(100vw - 48px));
+  }
+  html:not([data-device="mobile"]) .ck-sheet[data-kind="station"] {
+    max-width: 580px;
+    width: min(580px, calc(100vw - 48px));
   }
   html:not([data-device="mobile"]) .ck-modal-split {
     display: grid;
@@ -2154,13 +2180,17 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
    MODAL DE SOLICITAÇÃO DE EMPENHO, REFORÇO E ANULAÇÃO (ESTÉTICA APPLE)
    ============================================================================ */
 .emp-sheet-panel {
-  max-width: 660px !important;
+  max-width: 780px;
   font-family: "Helvetica Neue", Helvetica, -apple-system, BlinkMacSystemFont, sans-serif;
 }
 .emp-modal-wrap {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .emp-modal-sub {
   font-size: 12.5px;
@@ -2170,12 +2200,14 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
 }
 .emp-seg-bar {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   border-radius: 14px;
   background: rgba(11, 42, 82, 0.065);
   border: 1px solid rgba(11, 42, 82, 0.07);
+  width: 100%;
+  min-width: 0;
 }
 .emp-seg-btn {
   appearance: none;
@@ -2210,21 +2242,31 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
   display: flex;
   flex-direction: column;
   gap: 11px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .emp-field-lbl {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 2px;
+  gap: 6px;
   font-size: 12px;
   font-weight: 600;
   color: var(--text-title, #10233b);
   margin-bottom: 5px;
+  min-width: 0;
+  max-width: 100%;
 }
 .emp-field-hint {
   font-size: 11px;
   font-weight: 400;
   color: var(--text-meta, #5a6d84);
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .emp-req-dot {
   color: #0a58ca;
@@ -2232,6 +2274,9 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
 }
 .emp-combo-trigger {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   min-height: 40px;
   padding: 8px 12px;
   border-radius: 12px;
@@ -2318,6 +2363,10 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
   border: 1px solid rgba(11, 42, 82, 0.08);
   font-size: 11.5px;
   color: var(--text-body, #233852);
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .emp-ctt-chip {
   display: inline-flex;
@@ -2327,6 +2376,9 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
   border-radius: 999px;
   background: #ffffff;
   border: 1px solid rgba(11, 42, 82, 0.09);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .emp-ctt-chip.saldo-ok {
   background: #eefaf2;
@@ -2366,10 +2418,16 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 11px;
+  width: 100%;
+  min-width: 0;
 }
-.emp-col-full { grid-column: 1 / -1; }
-@media (max-width: 560px) {
-  .emp-fields-grid { grid-template-columns: 1fr; }
+.emp-fields-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.emp-col-full { grid-column: 1 / -1; min-width: 0; max-width: 100%; }
+@media (max-width: 640px) {
+  .emp-fields-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 .emp-input,
@@ -2402,6 +2460,10 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
   border: 1.5px solid rgba(10, 88, 202, 0.28);
   border-radius: 14px;
   padding: 12px 13px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .emp-valor-input {
   font-size: 20px;
@@ -2416,7 +2478,9 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
   font-weight: 400;
 }
 .emp-adjust-toggle {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
   gap: 4px;
   padding: 3px;
   border-radius: 10px;
@@ -2426,12 +2490,15 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
 .emp-adjust-btn {
   border: none;
   background: transparent;
-  padding: 5px 10px;
+  padding: 6px 8px;
   border-radius: 8px;
   font-size: 12px;
   font-weight: 500;
   color: var(--text-meta, #5a6d84);
   cursor: pointer;
+  line-height: 1.2;
+  text-align: center;
+  min-width: 0;
 }
 .emp-adjust-btn.active {
   background: #ffffff;
@@ -2490,7 +2557,7 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
   font-size: 12px;
 }
 @media (max-width: 520px) {
-  .emp-conf-grid { grid-template-columns: 1fr; }
+  .emp-conf-grid { grid-template-columns: minmax(0, 1fr); }
 }
 .emp-conf-kv span {
   display: block;
@@ -5846,7 +5913,7 @@ body.sg-modal-lock .scroll-view {
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
-  overflow: hidden;
+  overflow: visible;
 }
 .zm-composer-head {
   display: flex;
@@ -7083,7 +7150,7 @@ body.sg-modal-lock .scroll-view {
   }
 }
 
-@media (max-width: 899px) {
+@media (max-width: 1023px) {
   /* Safe areas horizontais/verticais no conteúdo principal (portrait + landscape notch) */
   .sg-wrap,
   .sh-wrap,
@@ -7093,7 +7160,7 @@ body.sg-modal-lock .scroll-view {
     padding-right: max(10px, env(safe-area-inset-right, 0px)) !important;
     padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important;
     max-width: 100%;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   /* Topbars (.sg-topbar em Zimbra/Contratos/SIGADAER) e Empenho sheet-top limpos sem quebra/clipping em 390px */
@@ -7128,14 +7195,24 @@ body.sg-modal-lock .scroll-view {
   }
   .sheet-top {
     display: flex !important;
-    flex-wrap: nowrap !important;
-    align-items: flex-start !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
     justify-content: space-between !important;
-    gap: 10px !important;
+    gap: 8px 10px !important;
+    max-width: 100%;
   }
-  .sheet-top > div { min-width: 0; flex: 1; }
+  .sheet-top > div { min-width: 0; flex: 1 1 200px; }
+  .sheet-top .sheet-title { min-width: 0; flex: 1; }
+  #detail-backdrop .sheet-top .sheet-head-controls {
+    order: 2;
+    flex-basis: 100%;
+  }
+  #detail-backdrop .sheet-top .close-circle {
+    order: 1;
+    margin-left: auto;
+  }
 
-  /* Master-Detail < 900px: lista em largura total; toque abre leitor limpo em tela cheia com ← Voltar fixo */
+  /* Master-Detail < 1024px: lista em largura total; toque abre leitor limpo em tela cheia com ← Voltar fixo */
   .zm-standalone-wrap.is-mobile-detail-open > :not(.zm-workspace),
   .sh-apple-wrap.is-mobile-detail-open > :not(.sh-workspace),
   .sh-wrap.is-mobile-detail-open > :not(.sh-workspace) {
@@ -7146,7 +7223,7 @@ body.sg-modal-lock .scroll-view {
   .zm-workspace {
     display: flex !important;
     flex-direction: column !important;
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr) !important;
     grid-template-rows: minmax(0, 1fr) !important;
     min-height: 0;
     width: 100%;
@@ -7223,7 +7300,7 @@ body.sg-modal-lock .scroll-view {
   .sg-field-row,
   .sg-meta-grid,
   .sh-meta-grid {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr) !important;
   }
   .emp-col-full { grid-column: 1 / -1 !important; }
   .emp-input,
@@ -7275,8 +7352,7 @@ body.sg-modal-lock .scroll-view {
     padding-top: 0 !important;
   }
   .zm-composer-select,
-  .zm-composer-input,
-  .zm-chip-box {
+  .zm-composer-input {
     min-width: 0 !important;
     max-width: 100% !important;
     width: 100% !important;
@@ -7284,10 +7360,30 @@ body.sg-modal-lock .scroll-view {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .zm-composer-footer,
-  .emp-actions-bar {
+  .zm-chip-box {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    overflow: visible !important;
+  }
+  .zm-composer-footer {
     flex-wrap: wrap;
     gap: 8px;
+  }
+  .emp-actions-bar {
+    position: sticky;
+    bottom: calc(-20px - env(safe-area-inset-bottom, 0px));
+    background: rgba(245, 248, 252, 0.96);
+    border-top: 1px solid rgba(11, 42, 82, 0.08);
+    padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    margin: 4px -16px calc(-20px - env(safe-area-inset-bottom, 0px));
+    z-index: 4;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .emp-actions-bar .sheet-btn {
+    flex: 1 1 130px;
   }
   .zm-composer-footer-left {
     display: flex;
@@ -7318,12 +7414,16 @@ body.sg-modal-lock .scroll-view {
     flex-wrap: wrap;
   }
   /* Sheets respeitam safe areas em todos os lados */
-  .sheet,
-  #empenho-sheet {
+  .sheet-panel,
+  .emp-sheet-panel {
     padding-left: max(16px, env(safe-area-inset-left, 0px)) !important;
     padding-right: max(16px, env(safe-area-inset-right, 0px)) !important;
     padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
     max-width: 100vw !important;
+  }
+  .close-circle.team-del-btn {
+    min-width: 34px !important;
+    min-height: 34px !important;
   }
 }
 
@@ -7646,12 +7746,31 @@ body.sg-modal-lock .scroll-view {
 
 /* Cabine Desktop Split-View (Apple Lembretes / Apple Mail) + Card SILOMS refatorado */
 @media (min-width: 1024px) {
-  .ck-wrap { max-width: 1220px; }
+  .ck-wrap { max-width: var(--hub-max-width, 1520px); }
   .ck-desktop-split {
     display: grid;
-    grid-template-columns: minmax(340px, 0.95fr) minmax(420px, 1.15fr);
+    grid-template-columns: minmax(340px, 0.92fr) minmax(420px, 1.18fr);
     gap: 16px;
     align-items: start;
+  }
+  .sg-wrap,
+  .sh-wrap,
+  .sh-apple-wrap,
+  .zm-standalone-wrap {
+    max-width: var(--hub-max-width, 1520px) !important;
+    margin-left: auto;
+    margin-right: auto;
+    width: 100%;
+  }
+  html[data-display-density="compact"] .sg-mail-row,
+  html[data-display-density="compact"] .zm-mail-row,
+  html[data-display-density="compact"] .sh-row-card {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  html[data-display-density="compact"] .ck-wrap,
+  html[data-display-density="compact"] .ev-hub-root {
+    gap: 12px;
   }
   .ck-master-col { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
   .ck-detail-pane {
@@ -7756,7 +7875,7 @@ body.sg-modal-lock .scroll-view {
 .ck-btn-touch { min-height: 44px; padding: 0 16px; font-size: 13.5px; }
 
 /* Mobile Universal Zero Zoom iOS Safari (16px em TODOS os campos focáveis) + Espaçamento Cabine */
-@media (max-width: 899px) {
+@media (max-width: 1023px) {
   html, body, .app-shell, .scroll-view, .view-inner, .ck-wrap, .sg-wrap, .sh-apple-wrap, .zm-standalone-wrap {
     overflow-x: clip !important;
   }
@@ -7941,10 +8060,10 @@ body.sg-modal-lock .scroll-view {
 .ev-step-edit-btn { height: 26px; font-size: 11.5px; flex-shrink: 0; }
 .ev-step-editor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--hairline); }
 
-@media (max-width: 899px) {
-  .ev-hub-root { grid-template-columns: 1fr; }
+@media (max-width: 1023px) {
+  .ev-hub-root { grid-template-columns: minmax(0, 1fr); }
   .ev-create-form,
-  .ev-step-editor { grid-template-columns: 1fr; }
+  .ev-step-editor { grid-template-columns: minmax(0, 1fr); }
   .ev-detail-wrap { padding: 12px; }
   .ev-step-check { width: 28px; height: 28px; }
 }
@@ -7955,13 +8074,13 @@ body.sg-modal-lock .scroll-view {
  * ========================================================================== */
 .sg-field-row {
   display: grid !important;
-  grid-template-columns: minmax(220px, 1.85fr) minmax(155px, 1fr) minmax(175px, 1fr) !important;
+  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr) minmax(0, 1fr) !important;
   gap: 12px !important;
   align-items: start !important;
   min-width: 0;
 }
 .sg-field-row.no-prazo {
-  grid-template-columns: minmax(260px, 2fr) minmax(180px, 1fr) !important;
+  grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr) !important;
 }
 .sg-field,
 .sg-field-sm {
@@ -8126,11 +8245,11 @@ body.sg-modal-lock .scroll-view {
   cursor: default;
 }
 
-@media (max-width: 899px) {
+@media (max-width: 1023px) {
   .sg-field-row,
   .sg-field-row.has-prazo,
   .sg-field-row.no-prazo {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr) !important;
     gap: 12px !important;
   }
   .sg-ac-dropdown {

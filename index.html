@@ -12,10 +12,11 @@
   <title>Subseção de Contratos</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
+  <script src="icons.js?v=66"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=65"></script>
+  <script defer src="motion.js?v=66"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -59,6 +60,15 @@
       --motion-settle: cubic-bezier(0.22, 1, 0.36, 1);
       --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --hub-max-width: 1180px;
+      --hub-pad-x: 24px;
+    }
+
+    @media (min-resolution: 2dppx), (-webkit-min-device-pixel-ratio: 2) {
+      html, body {
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+      }
     }
 
     *, *::before, *::after {
@@ -342,6 +352,7 @@
     }
 
     .brand-title-compact { display: none; }
+    .brand-title-desktop { display: none; }
 
     .brand-sub {
       font-size: 12px;
@@ -376,7 +387,6 @@
       .brand-sub-extra { display: none; }
       .header-actions { gap: 6px; }
       .icon-pill-btn { width: 32px; height: 32px; }
-      .profile-pill-btn { padding: 3px; gap: 0; }
       .profile-pill-name,
       .profile-pill-chevron { display: none; }
     }
@@ -433,6 +443,9 @@
 
     .profile-pill-btn:hover { background: #FFFFFF; }
     .profile-pill-btn:active { transform: scale(0.98); }
+    @media (max-width: 600px) {
+      .profile-pill-btn { padding: 3px; gap: 0; }
+    }
 
     .avatar-circle {
       border-radius: 50%;
@@ -471,13 +484,13 @@
 
     .view-inner {
       width: 100%;
-      max-width: 1120px;
+      max-width: var(--hub-max-width, 1180px);
       margin: 0 auto;
       padding: 12px 16px calc(98px + env(safe-area-inset-bottom, 0px));
     }
 
     @media (min-width: 768px) {
-      .view-inner { padding: 16px 28px calc(108px + env(safe-area-inset-bottom, 0px)); }
+      .view-inner { padding: 16px var(--hub-pad-x, 24px) calc(108px + env(safe-area-inset-bottom, 0px)); }
     }
 
     .intraer-strip {
@@ -572,7 +585,7 @@
       gap: 10px;
     }
 
-    @media (max-width: 899px) {
+    @media (max-width: 1023px) {
       input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
       textarea,
       select {
@@ -827,7 +840,7 @@
       flex: 1;
       min-height: 0;
       width: 100%;
-      max-width: 1120px;
+      max-width: var(--hub-max-width, 1180px);
       margin: 0 auto;
       display: flex;
       flex-direction: column;
@@ -1976,7 +1989,7 @@
 
     .sheet-backdrop.open .sheet-panel { transform: translate3d(0, 0, 0); }
     .sheet-handle { width: 36px; height: 4px; border-radius: var(--radius-pill); background: rgba(11, 42, 82, 0.16); margin: 0 auto 14px; }
-    .sheet-body { display: flex; flex-direction: column; gap: 12px; width: 100%; overflow-x: hidden; }
+    .sheet-body { display: flex; flex-direction: column; gap: 12px; width: 100%; overflow-x: clip; }
 
     .sheet-card {
       width: 100%;
@@ -2206,6 +2219,131 @@
       }
       #team-backdrop.open .sheet-panel { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
       #team-backdrop .sheet-handle { display: none; }
+
+      #empenho-backdrop,
+      #redist-backdrop,
+      #suggestions-backdrop,
+      #crop-backdrop {
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      #empenho-backdrop .sheet-panel {
+        max-width: 780px;
+        max-height: calc(100dvh - 48px);
+        border-radius: 22px;
+        border: 1px solid rgba(255, 255, 255, 0.95);
+        padding: 20px 22px 22px;
+        box-shadow: 0 24px 58px rgba(11, 31, 58, 0.22);
+        transform: translate3d(0, 14px, 0) scale(0.96);
+        opacity: 0;
+        transition: transform 0.38s var(--motion-settle), opacity 0.22s var(--motion-glide);
+      }
+      #redist-backdrop .sheet-panel,
+      #suggestions-backdrop .sheet-panel {
+        max-width: 560px;
+        max-height: calc(100dvh - 48px);
+        border-radius: 22px;
+        border: 1px solid rgba(255, 255, 255, 0.95);
+        padding: 18px 20px 20px;
+        box-shadow: 0 22px 54px rgba(11, 31, 58, 0.20);
+        transform: translate3d(0, 14px, 0) scale(0.96);
+        opacity: 0;
+        transition: transform 0.38s var(--motion-settle), opacity 0.22s var(--motion-glide);
+      }
+      #crop-backdrop .sheet-panel {
+        max-width: 440px;
+        max-height: calc(100dvh - 48px);
+        border-radius: 22px;
+        border: 1px solid rgba(255, 255, 255, 0.95);
+        padding: 18px 20px 20px;
+        box-shadow: 0 22px 54px rgba(11, 31, 58, 0.20);
+        transform: translate3d(0, 14px, 0) scale(0.96);
+        opacity: 0;
+        transition: transform 0.38s var(--motion-settle), opacity 0.22s var(--motion-glide);
+      }
+      #empenho-backdrop.open .sheet-panel,
+      #redist-backdrop.open .sheet-panel,
+      #suggestions-backdrop.open .sheet-panel,
+      #crop-backdrop.open .sheet-panel {
+        transform: translate3d(0, 0, 0) scale(1);
+        opacity: 1;
+      }
+      #empenho-backdrop .sheet-handle,
+      #redist-backdrop .sheet-handle,
+      #suggestions-backdrop .sheet-handle,
+      #crop-backdrop .sheet-handle { display: none; }
+    }
+
+    /* Seletor de Exibição / Tela (MacBook Retina & iMac 5K) nas Opções do Usuário */
+    .disp-pref-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .disp-res-pill {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-meta);
+      background: rgba(11, 42, 82, 0.055);
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      font-variant-numeric: tabular-nums;
+    }
+    .disp-seg-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .disp-seg-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .disp-seg-label {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-meta);
+    }
+    .disp-seg-bar {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 3px;
+      padding: 3px;
+      border-radius: 10px;
+      background: rgba(11, 42, 82, 0.075);
+    }
+    .disp-seg-bar.two-col {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .disp-seg-btn {
+      border: none;
+      background: transparent;
+      padding: 7px 6px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-meta);
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .disp-seg-btn.active {
+      background: #FFFFFF;
+      color: var(--text-title);
+      font-weight: 600;
+      box-shadow: 0 1px 4px rgba(10, 35, 70, 0.11);
+    }
+    .disp-pref-hint {
+      font-size: 11.5px;
+      color: var(--text-meta);
+      line-height: 1.38;
+      margin-top: 6px;
     }
 
     .theme-dot-btn {
@@ -2241,7 +2379,7 @@
     .meta-val { font-size: 13px; font-weight: 500; color: var(--text-card); font-variant-numeric: tabular-nums; word-break: break-word; }
 
     .field-label { display: block; font-size: 11.5px; font-weight: 500; color: var(--text-meta); margin-bottom: 4px; }
-    .inline-row, .note-input-row { display: flex; gap: 8px; width: 100%; align-items: center; }
+    .inline-row, .note-input-row { display: flex; gap: 8px; width: 100%; align-items: center; flex-wrap: wrap; min-width: 0; }
     .stacked-fields { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; width: 100%; }
 
     .text-input, .select-input {
@@ -2445,15 +2583,43 @@
 
     /* Sidebar fixa/translúcida estilo macOS para desktop (>= 1024px); dock mantida apenas < 1024px */
     .sidebar-brand-head { display: none; }
+    .dock-label .lbl-full { display: none; }
+    .dock-label .lbl-short { display: inline; }
     @media (min-width: 1024px) {
+      :root {
+        --hub-max-width: 1520px;
+        --hub-pad-x: 28px;
+      }
+      html[data-display-width="focused"] {
+        --hub-max-width: 1240px;
+      }
+      html[data-display-width="wide"] {
+        --hub-max-width: 100%;
+      }
+      html[data-display-density="compact"] {
+        --hub-pad-x: 20px;
+      }
+      html[data-display-density="compact"] .view-inner {
+        padding-top: 12px;
+      }
+      html[data-display-density="compact"] .ios-row,
+      html[data-display-density="compact"] .member-row {
+        padding-top: 8px;
+        padding-bottom: 8px;
+      }
       .app-shell {
         padding-left: 236px;
       }
       .top-header-inner {
-        max-width: 1240px;
-        padding: 12px 28px 11px;
+        max-width: var(--hub-max-width, 1520px);
+        padding: 11px var(--hub-pad-x, 28px) 10px;
       }
       .top-header .header-crest { display: none; }
+      .brand-title-full,
+      .brand-title-compact { display: none; }
+      .brand-title-desktop { display: inline; font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
+      .dock-label .lbl-short { display: none; }
+      .dock-label .lbl-full { display: inline; }
       .scroll-view {
         padding-bottom: 32px;
       }
@@ -2558,6 +2724,18 @@
         transform: none !important;
         font-size: 13px;
         line-height: 1.25;
+      }
+    }
+    @media (min-width: 1680px) {
+      html:not([data-display-width="focused"]):not([data-display-width="wide"]) {
+        --hub-max-width: 1960px;
+        --hub-pad-x: 34px;
+      }
+    }
+    @media (min-width: 2200px) {
+      html:not([data-display-width="focused"]):not([data-display-width="wide"]) {
+        --hub-max-width: 2320px;
+        --hub-pad-x: 40px;
       }
     }
 
@@ -3208,7 +3386,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="motion.css?v=65" />
+  <link rel="stylesheet" href="motion.css?v=66" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -3254,6 +3432,7 @@
             <h1 class="brand-title" aria-label="Subseção de Contratos">
               <span class="brand-title-full">Subseção de Contratos</span>
               <span class="brand-title-compact" aria-hidden="true">SCONT</span>
+              <span class="brand-title-desktop" id="brand-title-desktop">Visão Geral</span>
             </h1>
             <div id="brand-sub" class="brand-sub">SCONT · BASM · Toda a seção</div>
           </div>
@@ -3295,16 +3474,16 @@
       </div>
       <div class="tab-bar-inner">
         <button type="button" class="tab-btn active" data-tab="overview" onclick="switchTab('overview')">
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-          <span class="dock-label">Visão Geral</span>
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>
+          <span class="dock-label"><span class="lbl-short">Início</span><span class="lbl-full">Visão Geral</span></span>
         </button>
         <button type="button" class="tab-btn" data-tab="kanban" onclick="switchTab('kanban')">
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="14" rx="1"/></svg>
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="14" rx="1.5"/></svg>
           <span class="dock-label">Quadro</span>
         </button>
         <button type="button" class="tab-btn" data-tab="pdf" onclick="switchTab('pdf')">
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
-          <span class="dock-label">PAG · PDF</span>
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 13h6"/><path d="M9 17h4"/></svg>
+          <span class="dock-label"><span class="lbl-short">PDF</span><span class="lbl-full">PAG · PDF</span></span>
         </button>
       </div>
     </nav>
@@ -4395,10 +4574,77 @@
       if (ui.tab === 'kanban') requestAnimationFrame(() => jumpToColumn(ui.kanbanCol, false));
     }
 
+    const DISPLAY_PREFS_KEY = 'scont_display_prefs_v1';
+    function getDisplayPrefs() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(DISPLAY_PREFS_KEY) || '{}');
+        const widthMode = ['auto', 'focused', 'wide'].includes(raw.widthMode) ? raw.widthMode : 'auto';
+        const density = ['comfortable', 'compact'].includes(raw.density) ? raw.density : 'comfortable';
+        return { widthMode, density };
+      } catch {
+        return { widthMode: 'auto', density: 'comfortable' };
+      }
+    }
+    function applyDisplayPrefs() {
+      const prefs = getDisplayPrefs();
+      const root = typeof document !== 'undefined' ? document.documentElement : null;
+      if (!root) return;
+      if (root.dataset) {
+        root.dataset.displayWidth = prefs.widthMode;
+        root.dataset.displayDensity = prefs.density;
+      } else if (typeof root.setAttribute === 'function') {
+        root.setAttribute('data-display-width', prefs.widthMode);
+        root.setAttribute('data-display-density', prefs.density);
+      }
+    }
+    function setDisplayPref(key, val) {
+      const cur = getDisplayPrefs();
+      cur[key] = val;
+      try { localStorage.setItem(DISPLAY_PREFS_KEY, JSON.stringify(cur)); } catch {}
+      applyDisplayPrefs();
+      renderProfileMenu();
+      const labelMap = {
+        auto: 'Largura automática',
+        focused: 'Largura focada (MacBook)',
+        wide: 'Largura ampla (iMac 5K)',
+        comfortable: 'Densidade confortável',
+        compact: 'Densidade compacta',
+      };
+      showToast(labelMap[val] || 'Visualização atualizada');
+    }
+    function describeCurrentDisplay() {
+      const w = window.innerWidth || 0;
+      const h = window.innerHeight || 0;
+      const dpr = Math.round((window.devicePixelRatio || 1) * 10) / 10;
+      let tag = 'Desktop';
+      if (w < 768) tag = 'Celular';
+      else if (w < 1024) tag = 'Tablet';
+      else if (w >= 2100) tag = 'iMac 5K / Ultra-Wide';
+      else if (w >= 1680) tag = 'Tela Grande';
+      else tag = 'MacBook / Portátil';
+      const retinaTxt = dpr >= 1.75 ? ` · Retina ${dpr}×` : '';
+      return `${w}×${h}${retinaTxt} · ${tag}`;
+    }
+    applyDisplayPrefs();
+
+    const DESKTOP_TAB_TITLES = {
+      overview: 'Visão Geral',
+      kanban: 'Quadro de Processos',
+      pdf: 'PAG · PDF',
+      siloms_hub: 'Contratos e Empenhos',
+      zimbra_hub: 'E-mail',
+      sigadaer_hub: 'SIGADAER',
+      cockpit: 'Cabine de Controle',
+    };
+
     function renderHeader() {
       syncDevSimBanner();
       const profile = getActiveProfile();
       if (!profile) return;
+      const deskTitleEl = document.getElementById('brand-title-desktop');
+      if (deskTitleEl) {
+        deskTitleEl.textContent = DESKTOP_TAB_TITLES[ui.tab] || 'Subseção de Contratos';
+      }
       const subEl = document.getElementById('brand-sub');
       if (subEl) {
         const empTxt = ui.showEmpenhos ? ' · +Empenhos' : ' · Demandas';
@@ -4729,6 +4975,35 @@
             <button type="button" class="scope-btn ${ui.scope === 'mine' ? 'active' : ''}" onclick="setScope('mine')">Minhas tarefas (${mineCount})</button>
           </div>
         </div>
+
+        ${(() => {
+          const dp = getDisplayPrefs();
+          return `
+        <div class="sheet-card">
+          <div class="disp-pref-head">
+            <span class="sheet-section-label" style="margin:0;">Exibição e tela (Retina / 5K)</span>
+            <span class="disp-res-pill">${esc(describeCurrentDisplay())}</span>
+          </div>
+          <div class="disp-seg-group">
+            <div class="disp-seg-row">
+              <span class="disp-seg-label">Largura em telas grandes</span>
+              <div class="disp-seg-bar" role="group" aria-label="Largura da visualização">
+                <button type="button" class="disp-seg-btn ${dp.widthMode === 'auto' ? 'active' : ''}" onclick="setDisplayPref('widthMode','auto')">Automático</button>
+                <button type="button" class="disp-seg-btn ${dp.widthMode === 'focused' ? 'active' : ''}" onclick="setDisplayPref('widthMode','focused')">Focado</button>
+                <button type="button" class="disp-seg-btn ${dp.widthMode === 'wide' ? 'active' : ''}" onclick="setDisplayPref('widthMode','wide')">Amplo 5K</button>
+              </div>
+            </div>
+            <div class="disp-seg-row">
+              <span class="disp-seg-label">Densidade das listas e painéis</span>
+              <div class="disp-seg-bar two-col" role="group" aria-label="Densidade da visualização">
+                <button type="button" class="disp-seg-btn ${dp.density === 'comfortable' ? 'active' : ''}" onclick="setDisplayPref('density','comfortable')">Confortável</button>
+                <button type="button" class="disp-seg-btn ${dp.density === 'compact' ? 'active' : ''}" onclick="setDisplayPref('density','compact')">Compacta</button>
+              </div>
+            </div>
+          </div>
+          <p class="disp-pref-hint">No modo Automático, a área útil se adapta do MacBook Air até monitores iMac 5K (2560×1440+) mantendo leitura confortável.</p>
+        </div>`;
+        })()}
 
         <div class="sheet-card">
           <div class="sheet-section-label">Alterar minha senha</div>
@@ -5563,12 +5838,48 @@
       updateTabbarIndicator();
     })();
 
+    function resetTabToHome(tab) {
+      if (window.SCONT_NEW_MENU && typeof window.SCONT_NEW_MENU.close === 'function') window.SCONT_NEW_MENU.close();
+      if (window.SCONT_NOTIF && typeof window.SCONT_NOTIF.close === 'function') window.SCONT_NOTIF.close();
+      _scrollByTab[tab] = 0;
+      if (tab === 'overview') {
+        ui.overviewKpiFilter = 'all';
+        ui.overviewOriginFilter = 'all';
+        ui.overviewMobileSection = null;
+        ui.overviewCriticalExpanded = false;
+        ui.overviewNextExpanded = false;
+      } else if (tab === 'kanban') {
+        ui.kanbanMobileColOpen = false;
+      } else if (tab === 'siloms_hub' && window.SCONT_SILOMS_HUB && typeof window.SCONT_SILOMS_HUB.resetToHome === 'function') {
+        window.SCONT_SILOMS_HUB.resetToHome();
+      } else if (tab === 'zimbra_hub' && window.SCONT_ZIMBRA_HUB && typeof window.SCONT_ZIMBRA_HUB.resetToHome === 'function') {
+        window.SCONT_ZIMBRA_HUB.resetToHome();
+      } else if (tab === 'sigadaer_hub' && window.SCONT_SIGADAER_HUB && typeof window.SCONT_SIGADAER_HUB.resetToHome === 'function') {
+        window.SCONT_SIGADAER_HUB.resetToHome();
+      } else if (tab === 'cockpit' && window.SCONT_COCKPIT && typeof window.SCONT_COCKPIT.resetToHome === 'function') {
+        window.SCONT_COCKPIT.resetToHome();
+      } else if (tab === 'pdf' && window.SCONT_PAG_PDF && typeof window.SCONT_PAG_PDF.resetToHome === 'function') {
+        window.SCONT_PAG_PDF.resetToHome();
+      }
+      const scroller = document.querySelector('#app-content .scroll-view');
+      if (scroller) scroller.scrollTop = 0;
+    }
+
     function switchTab(tab, opts = {}) {
       if (tab === 'movements') {
         ui.overviewMovementsExpanded = true;
         tab = 'overview';
       }
-      saveCurrentTabScroll();
+      const hasContextFilter = Boolean(
+        opts.preserveSublevel || opts.fromDeepLink || opts.clearFilters ||
+        typeof opts.col === 'number' || opts.member !== undefined ||
+        opts.priority !== undefined || opts.type !== undefined || opts.sector !== undefined
+      );
+      if (!hasContextFilter) {
+        resetTabToHome(tab);
+      } else {
+        saveCurrentTabScroll();
+      }
       ui.tab = tab;
       if (opts.clearFilters) {
         ui.kanbanMember = 'all';
@@ -5577,7 +5888,10 @@
         ui.kanbanSector = 'all';
         ui.kanbanSearch = '';
       }
-      if (typeof opts.col === 'number') ui.kanbanCol = opts.col;
+      if (typeof opts.col === 'number') {
+        ui.kanbanCol = opts.col;
+        ui.kanbanMobileColOpen = true;
+      }
       if (opts.member !== undefined) ui.kanbanMember = opts.member;
       if (opts.priority !== undefined) ui.kanbanPriority = opts.priority;
       if (opts.type !== undefined) ui.kanbanType = opts.type;
@@ -5606,7 +5920,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=65';
+          s.src = 'pag-pdf.js?v=66';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -5624,13 +5938,13 @@
         copyText(pag, 'PAG copiado · abrindo PAG · PDF');
       }
       closeSheet('detail');
-      switchTab('pdf');
+      switchTab('pdf', { preserveSublevel: true });
       ensurePdfAppLoaded().then(() => {
         if (pag && window.SCONT_PAG_PDF) window.SCONT_PAG_PDF.setPagHint(pag);
       });
     }
 
-    const TAB_ORDER = ['overview', 'kanban', 'pdf', 'siloms_hub', 'sigadaer_hub', 'zimbra_hub', 'cockpit'];
+    const TAB_ORDER = ['overview', 'kanban', 'pdf', 'siloms_hub', 'zimbra_hub', 'sigadaer_hub', 'cockpit'];
 
     function getTabAnimClass(prevTab, nextTab) {
       if (!prevTab || prevTab === nextTab) return '';
@@ -5823,7 +6137,7 @@
       } else if (kind === 'zimbra_msg') {
         if (window.SCONT_ZIMBRA_HUB?.selectMessage) {
           window.SCONT_ZIMBRA_HUB.selectMessage(payload);
-          switchTab('zimbra_hub');
+          switchTab('zimbra_hub', { preserveSublevel: true });
         } else {
           switchTab('zimbra_hub');
         }
@@ -5834,16 +6148,17 @@
           switchTab('siloms_hub');
         }
       } else if (kind === 'contrato_dil') {
-        switchTab('siloms_hub');
+        switchTab('siloms_hub', { preserveSublevel: true });
         setTimeout(() => {
-          if (window.SCONT_SILOMS_HUB?.setSubtab) window.SCONT_SILOMS_HUB.setSubtab('diligencias');
-          else if (window.SCONT_SILOMS_HUB?.setSubTab) window.SCONT_SILOMS_HUB.setSubTab('diligencias');
+          if (window.SCONT_SILOMS_HUB?.openMobileSection) window.SCONT_SILOMS_HUB.openMobileSection('diligencias');
+          else if (window.SCONT_SILOMS_HUB?.setSubtab) window.SCONT_SILOMS_HUB.setSubtab('diligencias');
           if (window.SCONT_SILOMS_HUB?.openComposeDil) window.SCONT_SILOMS_HUB.openComposeDil(payload);
         }, 60);
       } else if (kind === 'lotacao_il') {
-        switchTab('siloms_hub');
+        switchTab('siloms_hub', { preserveSublevel: true });
         setTimeout(() => {
-          if (window.SCONT_SILOMS_HUB?.setSubtab) window.SCONT_SILOMS_HUB.setSubtab('lotacao');
+          if (window.SCONT_SILOMS_HUB?.openMobileSection) window.SCONT_SILOMS_HUB.openMobileSection('lotacao');
+          else if (window.SCONT_SILOMS_HUB?.setSubtab) window.SCONT_SILOMS_HUB.setSubtab('lotacao');
         }, 60);
       } else if (kind === 'contrato_evento') {
         if (window.SCONT_EVENTOS?.openEventOrAlert) {
@@ -7867,8 +8182,8 @@
           <div class="sheet-section-label">Cadastrar novo militar</div>
           <div class="stacked-fields" style="margin-top:0;">
             <div class="inline-row">
-              <input id="new-rank" type="text" class="text-input" placeholder="Posto/Grad (ex: 3º Sgt)" style="max-width:150px;" />
-              <input id="new-name" type="text" class="text-input" placeholder="Nome de guerra" />
+              <input id="new-rank" type="text" class="text-input" placeholder="Posto/Grad (ex: 3º Sgt)" style="flex:1 1 130px;" />
+              <input id="new-name" type="text" class="text-input" placeholder="Nome de guerra" style="flex:2 1 160px;" />
             </div>
             <input id="new-email" type="email" class="text-input" placeholder="E-mail de acesso" />
             <input id="new-pass" type="text" class="text-input" placeholder="Senha inicial (mín. 6 caracteres)" />
@@ -7899,7 +8214,7 @@
                   ${m.onLeave ? 'Férias' : 'Ativo'}
                 </button>
                 ${m.id !== getActiveProfile()?.id && m.role !== 'gestor' ? `
-                  <button type="button" class="close-circle" style="width:28px;height:28px;color:var(--red);border-color:rgba(184,50,39,0.28);" onclick="deleteTeamMember('${m.id}')" title="Excluir ${esc(m.name)}" aria-label="Excluir ${esc(m.name)}">
+                  <button type="button" class="close-circle team-del-btn" style="width:32px;height:32px;min-width:32px;min-height:32px;color:var(--red);border-color:rgba(184,50,39,0.28);" onclick="deleteTeamMember('${m.id}')" title="Excluir ${esc(m.name)}" aria-label="Excluir ${esc(m.name)}">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
                   </button>
                 ` : ''}
@@ -8231,13 +8546,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=65';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=66';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=65';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=66';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -8245,7 +8560,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=65';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=66';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -8253,7 +8568,7 @@
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
-            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=65';
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=66';
             s4.onload = resolve; s4.onerror = reject;
             document.body.appendChild(s4);
           });
@@ -8261,7 +8576,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=65';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=66';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });
@@ -8269,7 +8584,7 @@
         if (!window.SCONT_EVENTOS) {
           await new Promise((resolve, reject) => {
             const se = document.createElement('script');
-            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=65';
+            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=66';
             se.onload = resolve; se.onerror = reject;
             document.body.appendChild(se);
           });

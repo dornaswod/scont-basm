@@ -186,7 +186,7 @@
     return `${dd}/${mm}/${yyyy} ${hh}:${mi}`;
   }
   function isMobileViewport() {
-    return typeof window !== "undefined" && window.innerWidth < 900;
+    return typeof window !== "undefined" && window.innerWidth < 1024;
   }
 
   function rerenderHost() {
@@ -881,7 +881,7 @@
     } else if (window.SCONT_SILOMS_HUB?.setSubtab) {
       window.SCONT_SILOMS_HUB.setSubtab("eventos");
     }
-    if (host().switchTab) host().switchTab("siloms_hub");
+    if (host().switchTab) host().switchTab("siloms_hub", { preserveSublevel: true });
     rerenderHost();
   }
 
@@ -902,6 +902,7 @@
     setQuery(q) { ev.q = q; rerenderHost(); },
     selectEvent(id) { ev.selectedId = id; ev.mobileDetailOpen = true; ev.editingStepId = ""; rerenderHost(); },
     closeMobileDetail() { ev.mobileDetailOpen = false; rerenderHost(); },
+    resetToHome() { ev.mobileDetailOpen = false; ev.creating = false; ev.editingStepId = ""; },
     toggleCreate(open) { ev.creating = Boolean(open); rerenderHost(); },
     onCreateRitoChange(selEl) {
       const sub = document.getElementById("ev-create-subtipo");

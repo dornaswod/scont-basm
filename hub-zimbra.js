@@ -154,7 +154,7 @@
   }
 
   function isCompactMobile() {
-    return typeof window !== "undefined" && window.innerWidth < 900;
+    return typeof window !== "undefined" && window.innerWidth < 1024;
   }
 
   // ---- DIAGNOSTICO ESPECIFICO DE ERROS (ZERO ERRO GENERICO OPACO) ----
@@ -577,7 +577,7 @@
       btn.dataset.tab = "zimbra_hub";
       btn.setAttribute("onclick", "switchTab('zimbra_hub')");
       btn.innerHTML = `
-        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+        ${window.SCONT_ICONS ? window.SCONT_ICONS.icon("tab-mail", { size: 21 }) : '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>'}
         <span class="dock-label">E-mail</span>`;
       const sigBtn = inner.querySelector('.tab-btn[data-tab="sigadaer_hub"]');
       const cockpitBtn = inner.querySelector('.tab-btn[data-tab="cockpit"]');
@@ -1875,17 +1875,17 @@
     }
     const ctt = kind === "contrato" ? findContratoByRef(val, "") : findContratoByRef("", val);
     if (ctt && window.SCONT_SILOMS_HUB && typeof window.SCONT_SILOMS_HUB.openContrato === "function") {
-      if (typeof window.switchTab === "function") window.switchTab("siloms_hub");
+      if (typeof window.switchTab === "function") window.switchTab("siloms_hub", { preserveSublevel: true });
       setTimeout(() => window.SCONT_SILOMS_HUB.openContrato(ctt.numero_contrato), 60);
       return;
     }
     if (kind === "contrato" && window.SCONT_SILOMS_HUB && typeof window.SCONT_SILOMS_HUB.openContrato === "function") {
-      if (typeof window.switchTab === "function") window.switchTab("siloms_hub");
+      if (typeof window.switchTab === "function") window.switchTab("siloms_hub", { preserveSublevel: true });
       setTimeout(() => window.SCONT_SILOMS_HUB.openContrato(val), 60);
       return;
     }
     if (typeof window.switchTab === "function") {
-      window.switchTab("siloms_hub");
+      window.switchTab("siloms_hub", { preserveSublevel: true });
       toast(`Abrindo Contratos para consultar ${kind === "pag" ? "PAG" : "contrato"} ${val}.`);
     }
   }
@@ -1921,7 +1921,7 @@
 
     const firstPag = (msg.detected_refs?.pags || [])[0] || "";
     if (typeof window.switchTab === "function") {
-      window.switchTab("pdf");
+      window.switchTab("pdf", { preserveSublevel: true });
     }
 
     const deliver = () => {
@@ -2895,6 +2895,14 @@
     getHubContactSuggestions,
     assembleComposerPayload,
     _getState: () => zm,
+    resetToHome() {
+      zm.mobileDetailOpen = false;
+      zm.mobileView = "mailboxes";
+      zm.composerOpen = false;
+      zm.selectedIds = new Set();
+      syncBatchBarPortal();
+      rerender();
+    },
     _patchState(patch) {
       Object.assign(zm, patch || {});
       zm.loaded = true;

@@ -3,7 +3,6 @@
   const OWNER_UUID = "6558cd89-1da1-4869-bd12-976fbd5f5db7";
   const STALE_SEC = 120;
   const DISMISSED_KEY = "scont_cockpit_dismissed_alerts_v1";
-  const DECODE_GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
   const cs = {
     authorized: false, isOwner: false, userId: null, agent: null, jobs: [], logs: [], inbox: [],
@@ -1255,30 +1254,8 @@
 
   function decodeElementText(el, key, target) {
     if (!el) return;
-    const prev = cs.lastDecoded[key];
     cs.lastDecoded[key] = target;
-    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduce || !prev || prev === target) {
-      if (el.textContent !== target) el.textContent = target;
-      return;
-    }
-    const start = performance.now();
-    const duration = 200;
-    const step = (now) => {
-      if (!el.isConnected) return;
-      const p = Math.min(1, (now - start) / duration);
-      const reveal = Math.floor(p * target.length);
-      let out = "";
-      for (let i = 0; i < target.length; i++) {
-        const ch = target[i];
-        if (i < reveal || ch === " " || ch === "·") out += ch;
-        else out += DECODE_GLYPHS[(i + Math.floor(now / 32)) % DECODE_GLYPHS.length];
-      }
-      el.textContent = out;
-      if (p < 1) requestAnimationFrame(step);
-      else el.textContent = target;
-    };
-    requestAnimationFrame(step);
+    if (el.textContent !== target) el.textContent = target;
   }
 
   function alertPriorityScore(al) {
@@ -1667,7 +1644,8 @@
       bg.id = "ck-sheet-bg";
       bg.className = "ck-sheet-bg";
       bg.addEventListener("click", (e) => { if (e.target === bg) closeSheet(); });
-      bg.innerHTML = `<div class="ck-sheet" role="dialog"><div class="ck-sheet-head"><div class="ck-sheet-title" id="ck-sheet-title">Detalhes</div><button type="button" class="close-circle" id="ck-sheet-close" aria-label="Fechar">✕</button></div><div class="ck-sheet-body" id="ck-sheet-body"></div></div>`;
+      const closeIco = window.SCONT_ICONS ? window.SCONT_ICONS.icon("x", { size: 15 }) : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+      bg.innerHTML = `<div class="ck-sheet" role="dialog"><div class="ck-sheet-head"><div class="ck-sheet-title" id="ck-sheet-title">Detalhes</div><button type="button" class="close-circle" id="ck-sheet-close" aria-label="Fechar">${closeIco}</button></div><div class="ck-sheet-body" id="ck-sheet-body"></div></div>`;
       document.body.appendChild(bg);
       bg.querySelector("#ck-sheet-close").onclick = closeSheet;
     }
@@ -1826,6 +1804,8 @@
       spec.draftDespacho = actions[0]?.despacho || "";
     }
     cs.sheet = spec;
+    const sheetEl = document.querySelector("#ck-sheet-bg .ck-sheet");
+    if (sheetEl) sheetEl.dataset.kind = spec.type || "";
     renderSheet();
     requestAnimationFrame(() => {
       const bg = document.getElementById("ck-sheet-bg");
@@ -7453,6 +7433,18 @@
   window.SCONT_COCKPIT = {
     init, teardown, refresh, ensureTabMounted, render, afterRender, openCmd,
     openDrawer: () => openSheet({ type: "station" }),
+    resetToHome() {
+      closeSheet();
+      closeCmd();
+      cs.verifyMenuOpen = false;
+      cs.view = "inbox";
+      cs.mobileLevel = "home";
+      cs.mobileQueueSection = null;
+      if (typeof window !== "undefined" && window.innerWidth < 1024) {
+        cs.selectedAlertKey = null;
+      }
+      if (host().ui?.tab === "cockpit") rerender();
+    },
     isAuthorized: () => cs.authorized,
     getCabineConnectionState: computeCabineConnectionState,
     refreshCabineIndicator: updateTabDot,

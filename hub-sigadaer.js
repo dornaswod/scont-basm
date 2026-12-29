@@ -215,10 +215,10 @@
     return host().ui?.tab === "sigadaer_hub";
   }
   function isDesktopMasterDetail() {
-    return typeof window !== "undefined" && window.innerWidth >= 900;
+    return typeof window !== "undefined" && window.innerWidth >= 1024;
   }
   function isMobileViewport() {
-    return typeof window !== "undefined" && window.innerWidth < 900;
+    return typeof window !== "undefined" && window.innerWidth < 1024;
   }
 
   // ---- FORMATACAO LIMPA DE ROTULOS (SEM CHAVES TECNICAS) ----
@@ -802,7 +802,7 @@
       btn.dataset.tab = "sigadaer_hub";
       btn.setAttribute("onclick", "switchTab('sigadaer_hub')");
       btn.innerHTML = `
-        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+        ${window.SCONT_ICONS ? window.SCONT_ICONS.icon("tab-sigadaer", { size: 21 }) : '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>'}
         <span class="dock-label">SIGADAER</span>`;
       const cockpitBtn = inner.querySelector('.tab-btn[data-tab="cockpit"]');
       if (cockpitBtn) inner.insertBefore(btn, cockpitBtn);
@@ -2127,7 +2127,7 @@
       const baseVp = page.getViewport({ scale: 1 });
       const fitScale = availW / Math.max(1, baseVp.width);
       const scale = fitScale * ((vs.zoom || 100) / 100);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
       const vp = page.getViewport({ scale: scale * dpr });
 
       const cssW = Math.round(vp.width / dpr);
@@ -3552,7 +3552,8 @@
     openDoc(docId) {
       const did = String(docId || "").trim();
       if (!did) return;
-      if (host().switchTab) host().switchTab("sigadaer_hub");
+      sg.mobileLevel = "list";
+      if (host().switchTab) host().switchTab("sigadaer_hub", { preserveSublevel: true });
       sg.selectedKey = `doc:${did}`;
       rerender();
       if (!sg.docs.some((d) => String(d.doc_id) === did)) {
@@ -3599,7 +3600,18 @@
       if (window.SCONT_ZIMBRA_HUB && typeof window.SCONT_ZIMBRA_HUB.selectMessage === "function") {
         window.SCONT_ZIMBRA_HUB.selectMessage(msgId);
       }
-      if (host().switchTab) host().switchTab("zimbra_hub");
+      if (host().switchTab) host().switchTab("zimbra_hub", { preserveSublevel: true });
+    },
+    resetToHome() {
+      sg.mobileLevel = "home";
+      sg.overflowOpen = false;
+      sg.modal = null;
+      sg.patternsModal.open = false;
+      sg.selectedKey = "";
+      sg.q = "";
+      document.documentElement.classList.remove("sg-modal-lock");
+      document.body.classList.remove("sg-modal-lock");
+      rerender();
     },
     onTabLeave() {
       sg.overflowOpen = false;
@@ -3707,7 +3719,8 @@
           sg.caixa = doc.caixa;
         }
       }
-      if (host().switchTab) host().switchTab("sigadaer_hub");
+      sg.mobileLevel = "list";
+      if (host().switchTab) host().switchTab("sigadaer_hub", { preserveSublevel: true });
     },
     openContrato(numeroContrato) {
       if (window.SCONT_SILOMS_HUB && typeof window.SCONT_SILOMS_HUB.openContrato === "function") {
