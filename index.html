@@ -15,7 +15,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=62"></script>
+  <script defer src="motion.js?v=63"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -3208,7 +3208,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="motion.css?v=62" />
+  <link rel="stylesheet" href="motion.css?v=63" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -5606,7 +5606,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=62';
+          s.src = 'pag-pdf.js?v=63';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -5845,6 +5845,12 @@
         setTimeout(() => {
           if (window.SCONT_SILOMS_HUB?.setSubtab) window.SCONT_SILOMS_HUB.setSubtab('lotacao');
         }, 60);
+      } else if (kind === 'contrato_evento') {
+        if (window.SCONT_EVENTOS?.openEventOrAlert) {
+          window.SCONT_EVENTOS.openEventOrAlert(payload || '');
+        } else {
+          switchTab('siloms_hub');
+        }
       } else if (kind === 'empenho_modal') {
         if (window.SCONT_NEW_EMPENHO?.open) {
           window.SCONT_NEW_EMPENHO.open({ tipo: 'empenho', contrato: payload || '' });
@@ -6029,7 +6035,27 @@
         });
       });
 
-      // 5) Contratos: vigências encerradas, próximas do término, reajustes e saldo baixo
+      // 5) Contratos: Eventos Contratuais em acompanhamento + alertas do radar
+      const eventosAtivos = (window.SCONT_EVENTOS?.getNotificationSummary?.().items || []).filter((x) => x.kind === 'event');
+      eventosAtivos.slice(0, 8).forEach((evIt) => {
+        rawItems.push({
+          id: `evento:${evIt.id}`,
+          dedupeKey: `evento:${evIt.id}`,
+          origin: 'contratos',
+          originLabel: 'Eventos',
+          originCls: 'contratos',
+          kpiBucket: 'contracts',
+          urgency: 'warn',
+          score: 76,
+          title: `${evIt.tipo_alerta} · Contrato ${evIt.numero_contrato}`,
+          reason: `Em acompanhamento (${evIt.resumo}).`,
+          actionLabel: 'Acompanhar',
+          openKind: 'contrato_evento',
+          openPayload: evIt.id,
+          secondaryContrato: evIt.numero_contrato,
+        });
+      });
+
       const radarContratos = Array.isArray(src.contratoAlerts)
         ? src.contratoAlerts
         : (window.SCONT_SILOMS_HUB?._fiscalEmailHelpers?.computeRadarDiligencias?.() || []);
@@ -6055,8 +6081,8 @@
           score,
           title,
           reason,
-          actionLabel: isSaldoAlert ? 'Ver empenho' : 'Avisar fiscal',
-          openKind: isSaldoAlert ? 'empenho_modal' : (al.key ? 'contrato_dil' : 'contrato'),
+          actionLabel: isSaldoAlert ? 'Ver empenho' : 'Acompanhar',
+          openKind: isSaldoAlert ? 'empenho_modal' : (al.key ? 'contrato_evento' : 'contrato'),
           openPayload: isSaldoAlert ? al.numero_contrato : (al.key || al.numero_contrato),
           secondaryContrato: al.numero_contrato,
         });
@@ -8205,13 +8231,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=62';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=63';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=62';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=63';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -8219,7 +8245,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=62';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=63';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -8227,7 +8253,7 @@
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
-            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=62';
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=63';
             s4.onload = resolve; s4.onerror = reject;
             document.body.appendChild(s4);
           });
@@ -8235,13 +8261,22 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=62';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=63';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });
         }
+        if (!window.SCONT_EVENTOS) {
+          await new Promise((resolve, reject) => {
+            const se = document.createElement('script');
+            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=63';
+            se.onload = resolve; se.onerror = reject;
+            document.body.appendChild(se);
+          });
+        }
         const subInitTasks = [];
         if (window.SCONT_SILOMS_HUB) subInitTasks.push(Promise.resolve(window.SCONT_SILOMS_HUB.init()));
+        if (window.SCONT_EVENTOS) subInitTasks.push(Promise.resolve(window.SCONT_EVENTOS.init()));
         if (window.SCONT_ZIMBRA_HUB) subInitTasks.push(Promise.resolve(window.SCONT_ZIMBRA_HUB.init()));
         if (window.SCONT_SIGADAER_HUB) subInitTasks.push(Promise.resolve(window.SCONT_SIGADAER_HUB.init()));
         return subInitTasks;

@@ -10,9 +10,9 @@
 |---|---|---|---|---|
 | **Etapa 1** | Conexão INTRAER (MacBook), Botão da Cabine e Empenhos (PI, contagem real, movimentações) | `CONCLUIDA` | `siloms-cli`: `e0e97fd`<br>`scont-agent`: `5d96bd7`<br>`scont-basm`: `6c3ba83` | VPN condicional MacBook, botão split/dropdown Cabine, ícone estação, PI indexado/exibido, contagem real NEs e Movimentações recentes |
 | **Etapa 2** | Zimbra (Original + IA anti-alucinação + fix mobile) e Equipe / SLA | `CONCLUIDA` | `scont-agent`: `5aa6415`<br>`scont-basm`: `ca010ef` | Resumo IA no topo + Mensagem Original completa, prompt/guarda anti-alucinação + regressão, fix select mobile, sobrecarga relativa e SLA andamento 2d/5d |
-| **Etapa 3** | Padrão Apple Lembretes/Mail, Zero Zoom iOS e Card SILOMS | `CONCLUIDA` | `scont-basm`: (commit etapa-3) | Zero zoom 16px universal iOS, fix busca Empenhos e corte COMFIS, Apple Lembretes 2 níveis mobile, Cabine split-view desktop e card SILOMS em 4 submenus limpos |
-| **Etapa 4** | Central de Acompanhamento de Eventos Contratuais (3 Ritos) | `EM_ANDAMENTO` | — | Iniciando Etapa 4 |
-| **Etapa 5** | SIGADAER (Miniatura PDF, Fim do Flicker, Autocomplete Real + Atalhos Fixos, Prazo Condicional) | `PENDENTE` | — | Aguardando conclusão da Etapa 4 |
+| **Etapa 3** | Padrão Apple Lembretes/Mail, Zero Zoom iOS e Card SILOMS | `CONCLUIDA` | `scont-basm`: `05403f5` | Zero zoom 16px universal iOS, fix busca Empenhos e corte COMFIS, Apple Lembretes 2 níveis mobile, Cabine split-view desktop e card SILOMS em 4 submenus limpos |
+| **Etapa 4** | Central de Acompanhamento de Eventos Contratuais (3 Ritos) | `CONCLUIDA` | `scont-agent`: `62d879c`<br>`scont-basm`: (commit etapa-4) | Tabela `contract_event_workflows` (RLS + Realtime), 3 ritos completos (19 etapas Apostilamento, Prorrogação MJR/CJU+DOU, Reequilíbrio Manifestação+OD+TA) e sincronia total com Sininho e Visão Geral |
+| **Etapa 5** | SIGADAER (Miniatura PDF, Fim do Flicker, Autocomplete Real + Atalhos Fixos, Prazo Condicional) | `EM_ANDAMENTO` | — | Iniciando Etapa 5 |
 | **Etapa 6** | Testes Reais no SIGADAER (Produção), Auditoria Final Mobile+Desktop e Relatório | `PENDENTE` | — | Aguardando conclusão da Etapa 5 |
 
 ---
@@ -41,12 +41,14 @@
 - **Validações executadas:** `scont-basm/_tools/validar` (PASS, 32/32), `node --check` todos JS, auditoria Chrome headless real em `390×844` (`0` overflow, `0` inputs <16px, `searchH=36px`, `backRight=179<=390`, 6 cards Nível 1, `0` console/page errors) e `1440×900` (`0` overflow, `0` erros), `local-ai diff`.
 
 ### Etapa 4 — Central de Acompanhamento de Eventos Contratuais
-- **Status:** `EM_ANDAMENTO`
-- **Arquivos alterados:** —
-- **Validações executadas:** —
+- **Status:** `CONCLUIDA`
+- **Arquivos alterados:**
+  - `scont-agent/sql/16_contract_event_workflows.sql` (`62d879c`) — criação da tabela `public.contract_event_workflows` no Supabase (`bibuovyeyhcfolodkusb`) com índices, trigger `updated_at`, RLS forçada e Realtime ativo.
+  - `scont-basm/hub-eventos.js` [NEW], `hub-siloms.js`, `cockpit.js`, `index.html`, `cockpit.css`, `sw.js` — módulo completo da Central de Eventos Contratuais com os 3 ritos oficiais (Reajuste/Repactuação 19 etapas, Prorrogação com flag MJR/CJU + DOU, Reequilíbrio com Manifestação da Subseção de Contratos + Despacho Decisório da OD + TA), criação a partir de alertas do radar ou manual, checklist persistido por etapa (data, responsável, prazo, observações), subaba `Eventos` em Contratos + card Nível 1 mobile, sincronia bidirecional com o sininho (`SCONT_NOTIF.openEvento`) e Visão Geral, `CACHE_NAME=scont-basm-shell-v63`.
+- **Validações executadas:** `scont-basm/_tools/validar` (PASS, 32/32), `node --check` em todos os JS, teste funcional Node dos 3 ritos (`19`, `22`/`20`, `24` etapas), smoke test SQL insert/delete no Supabase, Security Advisors (0 `ERROR`), `local-ai diff`.
 
 ### Etapa 5 — SIGADAER (Miniatura, Fim do Flicker, Autocomplete e Prazo)
-- **Status:** `PENDENTE`
+- **Status:** `EM_ANDAMENTO`
 - **Arquivos alterados:** —
 - **Validações executadas:** —
 

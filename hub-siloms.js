@@ -2818,6 +2818,7 @@
       if (hs.empFilter === "movimentacoes") return { title: "Movimentações", sub: "Últimos andamentos em empenhos" };
       return { title: "Empenhos", sub: "NEs emitidas, solicitações e reforços" };
     }
+    if (hs.subtab === "eventos") return { title: "Eventos Contratuais", sub: "Reajuste, Repactuação, Prorrogação e Reequilíbrio" };
     if (hs.subtab === "diligencias") return { title: "Diligências", sub: "Alertas de prorrogação e reajuste" };
     if (hs.subtab === "liquidacao") return { title: "Liquidação", sub: "Pipeline de 7 etapas até pagamento" };
     return { title: "Crédito / IL", sub: "Indicadores de Lotação disponíveis" };
@@ -2860,12 +2861,12 @@
             <span class="sh-rem-label">Empenhos (NEs)</span>
           </button>
 
-          <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('diligencias', { dilFilter: 'radar' })">
+          <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('eventos')">
             <div class="sh-rem-tile-top">
               <span class="sh-rem-ico amber"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
-              <strong class="sh-rem-count tabular">${radarCount}</strong>
+              <strong class="sh-rem-count tabular">${(window.SCONT_EVENTOS?.getNotificationSummary?.().totalCount ?? radarCount)}</strong>
             </div>
-            <span class="sh-rem-label">Alertas / Diligências</span>
+            <span class="sh-rem-label">Eventos / Alertas</span>
           </button>
 
           <button type="button" class="sh-rem-tile" onclick="window.SCONT_SILOMS_HUB.openMobileSection('liquidacao', { liqStage: 'andamento' })">
@@ -2944,13 +2945,15 @@
       `;
     }
 
+    const evSummary = window.SCONT_EVENTOS?.getNotificationSummary?.() || { totalCount: radarCount, activeCount: 0 };
     const isContratosMaster = hs.subtab === "contratos";
     const mobileCttOpen = Boolean(isContratosMaster && hs.cttView !== "pessoas" && hs.mobileDetailOpen && hs.expandedCtt);
     const rawContent = hs.subtab === "contratos" ? renderContratosTab()
-      : hs.subtab === "diligencias" ? renderDiligenciasTab()
-        : hs.subtab === "empenhos" ? renderEmpenhosTab()
-          : hs.subtab === "liquidacao" ? renderLiquidacaoTab()
-            : renderLotacaoTab();
+      : hs.subtab === "eventos" ? (window.SCONT_EVENTOS ? window.SCONT_EVENTOS.renderTab() : `<div class="glass-card sh-empty">Carregando Central de Eventos Contratuais…</div>`)
+        : hs.subtab === "diligencias" ? renderDiligenciasTab()
+          : hs.subtab === "empenhos" ? renderEmpenhosTab()
+            : hs.subtab === "liquidacao" ? renderLiquidacaoTab()
+              : renderLotacaoTab();
     const content = isContratosMaster ? rawContent : `<div class="sh-subtab-scroll" id="sh-subtab-scroll" onscroll="window.SCONT_SILOMS_HUB.onMobileSectionScroll(this)">${rawContent}</div>`;
     const secMeta = getMobileSectionMeta();
 
@@ -2984,6 +2987,7 @@
 
           <div class="zm-origin-pills sh-subtabs-apple" role="tablist" aria-label="Módulos de Contratos e Execução">
             <button type="button" role="tab" aria-selected="${hs.subtab === "contratos" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "contratos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('contratos')"><span>Contratos</span><span class="zm-origin-count tabular">${hs.contratos.length}</span></button>
+            <button type="button" role="tab" aria-selected="${hs.subtab === "eventos" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "eventos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('eventos')"><span>Eventos</span>${evSummary.totalCount ? `<span class="zm-origin-count tabular">${evSummary.totalCount}</span>` : ""}</button>
             <button type="button" role="tab" aria-selected="${hs.subtab === "diligencias" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "diligencias" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('diligencias')"><span>Diligências</span>${radarCount ? `<span class="zm-origin-count tabular">${radarCount}</span>` : ""}</button>
             <button type="button" role="tab" aria-selected="${hs.subtab === "empenhos" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "empenhos" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('empenhos')"><span>Empenhos</span><span class="zm-origin-count tabular">${emittedNeCount.toLocaleString("pt-BR")}</span></button>
             <button type="button" role="tab" aria-selected="${hs.subtab === "liquidacao" ? "true" : "false"}" class="zm-origin-pill ${hs.subtab === "liquidacao" ? "active" : ""}" onclick="window.SCONT_SILOMS_HUB.setSubtab('liquidacao')"><span>Liquidação</span><span class="zm-origin-count tabular">${emAndamLiq}</span></button>

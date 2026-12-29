@@ -7015,12 +7015,13 @@
       .slice(0, 8);
     const failedRecent = recent.filter((j) => j.status === "failed");
     const dilSum = window.SCONT_SILOMS_HUB?.getPendingDiligenciasSummary ? window.SCONT_SILOMS_HUB.getPendingDiligenciasSummary() : { radarCount: 0, openLogCount: 0, topAlerts: [] };
+    const evSum = window.SCONT_EVENTOS?.getNotificationSummary ? window.SCONT_EVENTOS.getNotificationSummary() : { activeCount: 0, radarCount: dilSum.radarCount, totalCount: dilSum.radarCount, items: [] };
 
-    const alertCount = running.length + failedRecent.length + (dilSum.radarCount > 0 ? 1 : 0);
+    const alertCount = running.length + failedRecent.length + (evSum.totalCount > 0 ? 1 : 0);
     btn.classList.toggle("is-running", running.length > 0);
     btn.classList.toggle("has-error", running.length === 0 && failedRecent.length > 0);
     const badgeVal = alertCount > 0
-      ? (running.length > 0 ? `${running.length}` : String(Math.min(99, failedRecent.length + dilSum.radarCount)))
+      ? (running.length > 0 ? `${running.length}` : String(Math.min(99, failedRecent.length + evSum.totalCount)))
       : 0;
     const badgeKey = `${badgeVal}|${running.length > 0 ? "r" : ""}|${failedRecent.length > 0 ? "e" : ""}`;
     if (notifState._lastBadgeKey !== badgeKey) {
@@ -7077,16 +7078,17 @@
         </div>
       ` : ""}
 
-      ${dilSum.radarCount > 0 ? `
+      ${evSum.totalCount > 0 ? `
         <div class="hub-notif-sec">
-          <div class="hub-notif-sec-lbl">Diligências Contratuais (${dilSum.radarCount} no radar)</div>
-          <div class="hub-notif-item warn clickable" onclick="window.SCONT_NOTIF.openDiligencias()">
-            <div class="hub-notif-item-top">
-              <strong>Reajustes e Prorrogações pendentes</strong>
-              <span class="sh-pill warn">${dilSum.radarCount}</span>
-            </div>
-            <div class="hub-notif-item-desc">${esc(dilSum.topAlerts.slice(0, 2).map((a) => `${a.numero_contrato} (${a.tipo_alerta.replace("ALERTA ", "")})`).join(" · "))}</div>
-          </div>
+          <div class="hub-notif-sec-lbl">Eventos Contratuais (${evSum.activeCount} em andamento · ${evSum.radarCount} no radar)</div>
+          ${evSum.items.slice(0, 6).map((it) => `
+            <div class="hub-notif-item ${it.kind === "event" ? "ok" : (it.urgencia === "err" ? "error" : "warn")} clickable" onclick="window.SCONT_NOTIF.openEvento('${esc(it.key)}')">
+              <div class="hub-notif-item-top">
+                <strong>${esc(it.numero_contrato)} · ${esc(it.tipo_alerta)}</strong>
+                <span class="sh-pill ${it.kind === "event" ? "info" : "warn"}">${it.kind === "event" ? `${it.pct}%` : "Iniciar"}</span>
+              </div>
+              <div class="hub-notif-item-desc">${esc(it.resumo)}</div>
+            </div>`).join("")}
         </div>
       ` : ""}
 
@@ -7158,6 +7160,15 @@
       notifState.open = false;
       renderNotifCenter();
       if (window.SCONT_SILOMS_HUB) window.SCONT_SILOMS_HUB.openDiligencias();
+    },
+    openEvento(keyOrId) {
+      notifState.open = false;
+      renderNotifCenter();
+      if (window.SCONT_EVENTOS && typeof window.SCONT_EVENTOS.openEventOrAlert === "function") {
+        window.SCONT_EVENTOS.openEventOrAlert(keyOrId);
+      } else if (window.SCONT_SILOMS_HUB) {
+        window.SCONT_SILOMS_HUB.openDiligencias();
+      }
     },
   };
 
