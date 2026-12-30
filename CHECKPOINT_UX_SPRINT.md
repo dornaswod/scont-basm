@@ -77,3 +77,14 @@
   - `1440×900`: sidebar expandida (`236px`) com os 3 grupos semânticos, aba `SILOMS`, botão `Recolher menu`, transição para `70px` expandindo a área principal de `1204px` para `1370px`, tooltip flutuante `"SILOMS"` no hover, e Kanban com 3 raias estruturadas e notas multilinha sem truncamento.
   - `1180×800`: auto-colapso automático para `70px` validado com as 3 colunas do Kanban legíveis e sem corte horizontal.
   - `390×844`: barra inferior dock funcional, botão desktop oculto, sem overflow horizontal.
+
+---
+
+## Frente C — Auto-colapso da Sidebar, Abertura de Arquivados e Controle CJU
+
+**Arquivos:** `motion.js`, `index.html`, `cockpit.css`, `cockpit.js`, `sw.js` (`v72`) e `scont-agent/plugins/siloms.py`.
+
+- **Menu lateral com colapso automático:** inicia recolhido (`70px`) em desktop quando não fixado (`scont_sidebar_state_v2`), expande em overlay suave (`236px`) ao passar o mouse sem deslocar `.app-shell`, colapsa sozinho ao sair do ponteiro (`240ms`) ou ao clicar em uma aba, e fixa/solta via `#sidebar-toggle-btn` ou `Cmd/Ctrl + \`.
+- **Subprocessos arquivados abrem normalmente:** `openDetailSheet` faz busca sob demanda no Supabase quando o documento não está em `state.processes`, armazena em `state.archivedProcessesCache` e exibe o banner `.detail-archive-banner` com ação de 1 clique (**Confirmar envio à CJU** / **Trazer para controle · CJU**).
+- **Controle CJU de arquivados:** query principal, `mapProcessRow`, `renderDecisionCenter`, `onRealtimeProcess` e `scont-agent/plugins/siloms.py` preservam sob controle do gestor subprocessos com `cju_status = 'enviado_cju'`, `cju_confirmacao_pendente = true` ou despacho com menção à CJU/AGU/Consultoria Jurídica.
+- **Validado no navegador real (`http://127.0.0.1:8791/`, `1440×900`):** auto-colapso (`70px ↔ 236px` sem shift), abertura de subprocesso arquivado de IMR pela busca inline com banner e botão de controle CJU, 0 erros de console JS e 0 falhas HTTP.

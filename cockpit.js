@@ -2254,7 +2254,11 @@
       title = meta.nome_objeto || localP?.nome || `Subprocesso ${nr}`;
       code = [nr ? `Subprocesso nº ${nr}` : "", meta.pag || localP?.pag ? `PAG ${meta.pag || localP?.pag}` : ""].filter(Boolean).join(" · ");
       summary = [localP?.proximoPasso || localP?.etapaInterna, meta.fluxo || meta.categoria].filter(Boolean).join(" · ") || rawSubtitle;
-      status = localP ? cmdProcessStatusInfo(localP) : (meta.coluna_kanban ? { label: meta.coluna_kanban === "scont" ? "Na Subseção de Contratos" : meta.coluna_kanban, tone: "info" } : null);
+      status = localP
+        ? cmdProcessStatusInfo(localP)
+        : (meta.coluna_kanban === "arquivado"
+            ? { label: "Arquivado no SILOMS", tone: "neutral" }
+            : (meta.coluna_kanban ? { label: meta.coluna_kanban === "scont" || meta.coluna_kanban === "na_scont" ? "Na Subseção de Contratos" : meta.coluna_kanban, tone: "info" } : null));
       if (localP?.diasParado > 0) dates.push(`${localP.diasParado} dias úteis sem andamento`);
       if (localP?.cjuExpectedDate) dates.push(`Previsão CJU: ${cmdFmtDate(localP.cjuExpectedDate)}`);
       const lastMov = cmdLastMovementForDoc(nr);

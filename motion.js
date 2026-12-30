@@ -1535,9 +1535,9 @@
   /* =========================================================================
    * 8. SIDEBAR DESKTOP (AUTO-COLAPSO + REORGANIZAÇÃO COESA + TOOLTIPS)
    * ========================================================================= */
-  const SIDEBAR_PREF_KEY = "scont_sidebar_state_v1";
+  const SIDEBAR_PREF_KEY = "scont_sidebar_state_v2";
   const SIDEBAR_DESKTOP_MIN = 1024;
-  const SIDEBAR_AUTO_COLLAPSE_MAX = 1280;
+  const SIDEBAR_HOVER_CLOSE_MS = 240;
   const SIDEBAR_GROUPS = [
     { key: "operacao", label: "Operação", tabs: ["overview", "kanban", "siloms_hub"] },
     { key: "comunicacao", label: "Comunicação", tabs: ["sigadaer_hub", "zimbra_hub"] },
@@ -1557,28 +1557,23 @@
   let _sidebarOrganizing = false;
   let _sidebarObserver = null;
   let _sidebarTooltipEl = null;
-  let _sidebarLastBand = null;
+  let _sidebarHoverTimer = null;
+  let _sidebarHoverOpen = false;
 
   function readSidebarPref() {
     try {
       const raw = JSON.parse(localStorage.getItem(SIDEBAR_PREF_KEY) || "null");
-      if (raw && typeof raw.collapsed === "boolean") {
-        return { collapsed: raw.collapsed, manual: Boolean(raw.manual) };
+      if (raw && typeof raw.pinned === "boolean") {
+        return { pinned: raw.pinned };
       }
     } catch (_) {}
-    return { collapsed: false, manual: false };
+    return { pinned: false };
   }
 
   function writeSidebarPref(pref) {
     try {
-      localStorage.setItem(SIDEBAR_PREF_KEY, JSON.stringify(pref));
+      localStorage.setItem(SIDEBAR_PREF_KEY, JSON.stringify({ pinned: Boolean(pref && pref.pinned) }));
     } catch (_) {}
-  }
-
-  function getSidebarBand(w) {
-    if (w < SIDEBAR_DESKTOP_MIN) return "mobile";
-    if (w <= SIDEBAR_AUTO_COLLAPSE_MAX) return "compact-desktop";
-    return "wide-desktop";
   }
 
   function ensureSidebarTooltipEl() {
@@ -1686,76 +1681,84 @@
     }
   }
 
-  function updateSidebarToggleUI(collapsed, isAuto) {
+  function updateSidebarToggleUI(collapsed, opts = {}) {
     const btn = document.getElementById("sidebar-toggle-btn");
     if (!btn) return;
+    const pinned = Boolean(opts.pinned);
+    const hover = Boolean(opts.hover);
     btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-    const actionLabel = collapsed ? "Expandir menu lateral" : "Recolher menu lateral";
+    const actionLabel = pinned ? "Recolher menu lateral" : "Fixar menu lateral aberto";
     btn.setAttribute("aria-label", actionLabel);
-    btn.setAttribute("data-sidebar-tooltip", collapsed ? "Expandir menu (⌘\\)" : "Recolher menu (⌘\\)");
+    btn.setAttribute("data-sidebar-tooltip", pinned ? "Recolher menu (⌘\\)" : "Fixar menu (⌘\\)");
     btn.setAttribute("title", actionLabel);
     const txt = btn.querySelector(".sidebar-toggle-label");
-    if (txt) txt.textContent = collapsed ? "Expandir" : "Recolher menu";
-    btn.dataset.autoMode = isAuto ? "true" : "false";
+    if (txt) txt.textContent = pinned ? "Recolher menu" : (hover ? "Fixar menu" : "Expandir");
+    btn.dataset.autoMode = pinned ? "false" : "true";
   }
 
   function applySidebarState(collapsed, opts = {}) {
     const root = document.documentElement;
     const isDesktop = window.innerWidth >= SIDEBAR_DESKTOP_MIN;
     const effective = isDesktop ? Boolean(collapsed) : false;
+    const hover = isDesktop && !effective && Boolean(opts.hover);
+    const pinned = isDesktop && !effective && !hover;
     const prev = root.dataset.sidebarCollapsed === "true";
+    const prevHover = root.dataset.sidebarHover === "true";
 
     root.dataset.sidebarCollapsed = effective ? "true" : "false";
-    root.dataset.sidebarAuto = opts.auto ? "true" : "false";
-    updateSidebarToggleUI(effective, Boolean(opts.auto));
+    root.dataset.sidebarHover = hover ? "true" : "false";
+    root.dataset.sidebarAuto = pinned ? "false" : "true";
+    updateSidebarToggleUI(effective, { pinned, hover });
     hideSidebarTooltip();
 
-    if (prev !== effective) {
+    if (prev !== effective || prevHover !== hover) {
       try {
-        window.dispatchEvent(new CustomEvent("scont:sidebar-change", { detail: { collapsed: effective, auto: Boolean(opts.auto) } }));
+        window.dispatchEvent(new CustomEvent("scont:sidebar-change", { detail: { collapsed: effective, hover, pinned } }));
       } catch (_) {}
-      setTimeout(refresh, 300);
+      if (!hover) setTimeout(refresh, 300);
     }
   }
 
-  function syncSidebarResponsive(forceAuto = false) {
-    const w = window.innerWidth || 0;
-    const band = getSidebarBand(w);
-    const bandChanged = _sidebarLastBand !== null && _sidebarLastBand !== band;
-    _sidebarLastBand = band;
+  function clearSidebarHoverTimer() {
+    if (_sidebarHoverTimer) {
+      clearTimeout(_sidebarHoverTimer);
+      _sidebarHoverTimer = null;
+    }
+  }
 
-    if (band === "mobile") {
-      applySidebarState(false, { auto: true });
+  function syncSidebarResponsive() {
+    clearSidebarHoverTimer();
+    _sidebarHoverOpen = false;
+    if (window.innerWidth < SIDEBAR_DESKTOP_MIN) {
+      applySidebarState(false, { hover: false });
       return;
     }
-
     const pref = readSidebarPref();
-    if (forceAuto || !pref.manual || bandChanged) {
-      const shouldCollapse = band === "compact-desktop";
-      if (bandChanged && pref.manual) {
-        writeSidebarPref({ collapsed: shouldCollapse, manual: false });
-      }
-      applySidebarState(shouldCollapse, { auto: true });
-    } else {
-      applySidebarState(pref.collapsed, { auto: false });
-    }
+    applySidebarState(!pref.pinned, { hover: false });
   }
 
   function setSidebarCollapsed(collapsed, manual = true) {
-    writeSidebarPref({ collapsed: Boolean(collapsed), manual: Boolean(manual) });
-    applySidebarState(Boolean(collapsed), { auto: !manual });
+    clearSidebarHoverTimer();
+    _sidebarHoverOpen = false;
+    const pinned = !Boolean(collapsed);
+    if (manual) writeSidebarPref({ pinned });
+    applySidebarState(Boolean(collapsed), { hover: false });
   }
 
   function toggleSidebar() {
     if (window.innerWidth < SIDEBAR_DESKTOP_MIN) return;
-    const cur = document.documentElement.dataset.sidebarCollapsed === "true";
-    setSidebarCollapsed(!cur, true);
+    const pref = readSidebarPref();
+    const nextPinned = !pref.pinned;
+    clearSidebarHoverTimer();
+    _sidebarHoverOpen = false;
+    writeSidebarPref({ pinned: nextPinned });
+    applySidebarState(!nextPinned, { hover: false });
   }
 
   function initSidebar() {
     if (_sidebarInitialized) {
       organizeSidebarItems();
-      syncSidebarResponsive(false);
+      syncSidebarResponsive();
       return;
     }
     const nav = document.getElementById("scont-tabbar");
@@ -1764,7 +1767,7 @@
     _sidebarInitialized = true;
 
     organizeSidebarItems();
-    syncSidebarResponsive(false);
+    syncSidebarResponsive();
 
     if (typeof MutationObserver !== "undefined") {
       _sidebarObserver = new MutationObserver(() => {
@@ -1776,8 +1779,31 @@
     let resizeTimer = null;
     window.addEventListener("resize", () => {
       if (resizeTimer) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => syncSidebarResponsive(false), 90);
+      resizeTimer = setTimeout(() => syncSidebarResponsive(), 90);
     }, { passive: true });
+
+    // Auto-expansão ao passar o mouse/focar e auto-colapso ao sair ou clicar em uma aba (quando não fixada)
+    nav.addEventListener("pointerenter", (e) => {
+      if (window.innerWidth < SIDEBAR_DESKTOP_MIN) return;
+      if (e.pointerType === "touch") return;
+      if (readSidebarPref().pinned) return;
+      clearSidebarHoverTimer();
+      _sidebarHoverOpen = true;
+      applySidebarState(false, { hover: true });
+    });
+
+    nav.addEventListener("pointerleave", (e) => {
+      if (window.innerWidth < SIDEBAR_DESKTOP_MIN) return;
+      if (e.pointerType === "touch") return;
+      if (readSidebarPref().pinned) return;
+      clearSidebarHoverTimer();
+      _sidebarHoverTimer = setTimeout(() => {
+        _sidebarHoverTimer = null;
+        if (readSidebarPref().pinned) return;
+        _sidebarHoverOpen = false;
+        applySidebarState(true, { hover: false });
+      }, SIDEBAR_HOVER_CLOSE_MS);
+    });
 
     // Tooltips flutuantes no modo recolhido
     nav.addEventListener("pointerover", (e) => {
@@ -1792,10 +1818,32 @@
       const t = e.target.closest(".tab-btn, #sidebar-toggle-btn");
       if (t) showSidebarTooltip(t);
     });
-    nav.addEventListener("focusout", () => hideSidebarTooltip());
-    nav.addEventListener("click", () => hideSidebarTooltip());
+    nav.addEventListener("focusout", (e) => {
+      hideSidebarTooltip();
+      if (window.innerWidth < SIDEBAR_DESKTOP_MIN || readSidebarPref().pinned) return;
+      if (_sidebarHoverOpen && !nav.contains(e.relatedTarget)) {
+        clearSidebarHoverTimer();
+        _sidebarHoverTimer = setTimeout(() => {
+          _sidebarHoverTimer = null;
+          if (!readSidebarPref().pinned && !nav.matches(":hover")) {
+            _sidebarHoverOpen = false;
+            applySidebarState(true, { hover: false });
+          }
+        }, SIDEBAR_HOVER_CLOSE_MS);
+      }
+    });
+    nav.addEventListener("click", (e) => {
+      hideSidebarTooltip();
+      if (window.innerWidth < SIDEBAR_DESKTOP_MIN) return;
+      if (e.target.closest("#sidebar-toggle-btn")) return;
+      if (e.target.closest(".tab-btn") && !readSidebarPref().pinned) {
+        clearSidebarHoverTimer();
+        _sidebarHoverOpen = false;
+        applySidebarState(true, { hover: false });
+      }
+    });
 
-    // Atalho Cmd/Ctrl + \ para alternar sidebar no desktop
+    // Atalho Cmd/Ctrl + \ para alternar fixação da sidebar no desktop
     document.addEventListener("keydown", (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "\\" && !e.shiftKey && !e.altKey) {
         const tag = (e.target && e.target.tagName || "").toLowerCase();

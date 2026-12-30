@@ -10,17 +10,17 @@
   <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: dark)" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=71" />
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=71" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=71" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=72" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=72" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=72" />
   <title>Subseção de Contratos</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
-  <script src="icons.js?v=71"></script>
+  <script src="icons.js?v=72"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=71"></script>
+  <script defer src="motion.js?v=72"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -2793,6 +2793,14 @@
       html[data-sidebar-collapsed="true"] {
         --sidebar-w: var(--sidebar-w-collapsed);
       }
+      html[data-sidebar-hover="true"] .app-shell {
+        padding-left: var(--sidebar-w-collapsed);
+      }
+      html[data-sidebar-hover="true"] #scont-tabbar.tab-bar {
+        width: var(--sidebar-w-expanded) !important;
+        z-index: 60 !important;
+        box-shadow: 12px 0 32px rgba(10, 35, 70, 0.14);
+      }
       html[data-display-width="focused"] {
         --hub-max-width: 1240px;
       }
@@ -3779,7 +3787,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="motion.css?v=71" />
+  <link rel="stylesheet" href="motion.css?v=72" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -4483,6 +4491,31 @@
       return _bootInFlight;
     }
 
+    const PROCESS_SELECT_COLS = 'id,nr_documento,pag,nome_objeto,fluxo,categoria,peso,sla_interno_dias,coluna_kanban,ug_atual,setor_atual,data_ultima_movimentacao,dias_uteis_parado,ultimo_despacho_autor,ultimo_despacho_data,ultimo_despacho_texto,arquivado_siloms,siloms_hash,responsavel_id,atribuido_em,marcado_despachado_em,sigad_oficio,cju_status,cju_enviado_em,cju_previsao_retorno,cju_confirmacao_pendente,snooze_ate,snooze_motivo,apple_reminder_id,apple_reminder_synced_at,created_at,updated_at,etapa_interna,ultimo_feito,proximo_passo,ultima_tramitacao_interna_em,ultimo_despacho_handoff_hash,cju_notificado_em,data_criacao,dias_uteis_total,siloms_detail_url,sigad,observacoes,prioridade_gestor,prioridade_motivo,prioridade_definida_em,categoria_manual,na_minha_caixa';
+    const CJU_ARCHIVE_HINT_RE = /\b(cju|agu|consultoria\s+jur[ií]dica|parecer\s+jur[ií]dico|an[aá]lise\s+jur[ií]dica|envi[oa]\s+[àa]\s+cju|encaminh\w*\s+[àa]\s+cju)\b/i;
+
+    function findProcessByDoc(doc) {
+      const clean = String(doc || '').replace(/^#/, '').trim();
+      if (!clean) return null;
+      const inList = (state.processes || []).find(x => String(x.doc || '').replace(/^#/, '').trim() === clean);
+      if (inList) return inList;
+      if (state.archivedProcessesCache instanceof Map) {
+        return state.archivedProcessesCache.get(clean) || null;
+      }
+      return null;
+    }
+
+    function isPossibleCjuArchive(p) {
+      if (!p) return false;
+      if (p.cjuStatus === 'enviado_cju') return false;
+      if (p.coluna !== 'arquivado' && !p.arquivadoSiloms) return false;
+      if (p.cjuConfirmacaoPendente) return true;
+      const histText = Array.isArray(p.historicoSiloms)
+        ? p.historicoSiloms.slice(0, 6).map(h => `${h?.texto || ''} ${h?.resumo || ''} ${h?.despacho || ''}`).join(' ')
+        : '';
+      return CJU_ARCHIVE_HINT_RE.test(`${p.despachoTexto || ''} ${histText}`);
+    }
+
     async function refreshAllData(silent = false, opts = {}) {
       if (!sb) return;
       if (_refreshAllInFlight) return _refreshAllInFlight;
@@ -4504,7 +4537,7 @@
           sb.from('settings').select('*').eq('id', 1).maybeSingle(),
           sb.from('holidays').select('data'),
           sb.from('profiles').select('*').eq('ativo', true).order('posto_grad'),
-          sb.from('processes').select('id,nr_documento,pag,nome_objeto,fluxo,categoria,peso,sla_interno_dias,coluna_kanban,ug_atual,setor_atual,data_ultima_movimentacao,dias_uteis_parado,ultimo_despacho_autor,ultimo_despacho_data,ultimo_despacho_texto,arquivado_siloms,siloms_hash,responsavel_id,atribuido_em,marcado_despachado_em,sigad_oficio,cju_status,cju_enviado_em,cju_previsao_retorno,cju_confirmacao_pendente,snooze_ate,snooze_motivo,apple_reminder_id,apple_reminder_synced_at,created_at,updated_at,etapa_interna,ultimo_feito,proximo_passo,ultima_tramitacao_interna_em,ultimo_despacho_handoff_hash,cju_notificado_em,data_criacao,dias_uteis_total,siloms_detail_url,sigad,observacoes,prioridade_gestor,prioridade_motivo,prioridade_definida_em,categoria_manual,na_minha_caixa').neq('coluna_kanban', 'arquivado').order('dias_uteis_parado', { ascending: false }),
+          sb.from('processes').select(PROCESS_SELECT_COLS).or('coluna_kanban.neq.arquivado,cju_status.eq.enviado_cju,cju_confirmacao_pendente.eq.true,ultimo_despacho_texto.ilike.%CJU%,ultimo_despacho_texto.ilike.%consultoria jur%,ultimo_despacho_texto.ilike.%AGU%').order('dias_uteis_parado', { ascending: false }),
           sb.from('movements').select('*').order('detectado_em', { ascending: false }).limit(80),
           sb.from('dispatch_logs').select('militar_id, dias_uteis').limit(400)
         ]);
@@ -4573,7 +4606,8 @@
     }
 
     function mapProcessRow(r) {
-      const col = mapColFromDB(r.coluna_kanban);
+      let col = mapColFromDB(r.coluna_kanban);
+      if (col === 'arquivado' && r.cju_status === 'enviado_cju') col = 'externo';
       return {
         id: r.id,
         doc: r.nr_documento,
@@ -4585,6 +4619,8 @@
         prioridadeMotivo: r.prioridade_motivo || '',
         nome: r.nome_objeto || `Subprocesso ${r.nr_documento}`,
         coluna: col,
+        arquivadoSiloms: Boolean(r.arquivado_siloms),
+        cjuConfirmacaoPendente: Boolean(r.cju_confirmacao_pendente),
         naMinhaCaixa: [r.na_minha_caixa, r.in_my_inbox, r.meu_perfil, r.in_inbox].find(v => typeof v === 'boolean'),
         ugAtual: r.ug_atual || 'BASM',
         setorAtual: r.setor_atual || 'SCONT',
@@ -6334,7 +6370,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=71';
+          s.src = 'pag-pdf.js?v=72';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -6917,13 +6953,19 @@
       const today = new Date().toLocaleDateString('sv-SE');
       const docs = new Map();
       for (const p of state.processes) {
-        if (p.coluna === 'arquivado') continue;
+        const cju = p.cjuStatus === 'enviado_cju';
+        const cjuArchivePending = isPossibleCjuArchive(p);
+        if (p.coluna === 'arquivado' && !cju && !cjuArchivePending) continue;
         docs.set(String(p.doc), p);
         const status = getProcessStatus(p);
         const owner = getMember(p.assigneeId)?.shortName || 'Sem responsável';
         const detail = [owner, p.proximoPasso || p.etapaInterna, p.diasParado > 0 ? p.diasParado + ' dias úteis sem andamento' : 'Atualizado hoje'].filter(Boolean).join(' · ');
         const put = (i, reason, rank, tag = '') => add(i, 'p'+p.doc, p.nome, [reason, detail].filter(Boolean).join(' · '), 'siloms_proc', p.doc, rank, tag || (p.doc ? 'Nº ' + p.doc : ''));
-        const cju = p.cjuStatus === 'enviado_cju';
+        if (cjuArchivePending) {
+          put(0, 'Arquivado no SILOMS com menção à CJU — confirmar controle', 180 + p.diasParado, 'Confirmar CJU');
+          put(4, 'Arquivado no SILOMS · confirmar envio à CJU', 180 + p.diasParado, 'Envio à CJU');
+          continue;
+        }
         if (p.coluna !== 'scont' || cju) put(2, cju ? 'Aguardando parecer da CJU' : (p.setorAtual || p.ugAtual || 'Em outro setor'), p.diasParado, cju ? 'CJU' : (p.setorAtual || p.ugAtual || ''));
         else if (p.etapaInterna === 'Revisão Gestor' || (p.assigneeId && p.assigneeId === getActiveProfile()?.id))
           put(0, 'Revisão da chefia', p.diasParado, p.doc ? 'Nº ' + p.doc : '');
@@ -8086,9 +8128,30 @@
     }
 
     async function openDetailSheet(doc) {
-      const p = state.processes.find(x => x.doc === doc);
-      if (!p) return;
-      ui.detailDoc = doc;
+      const cleanDoc = String(doc || '').replace(/^#/, '').trim();
+      if (!cleanDoc) return;
+      let p = findProcessByDoc(cleanDoc);
+      if (!p && sb) {
+        try {
+          const { data, error } = await sb
+            .from('processes')
+            .select(PROCESS_SELECT_COLS)
+            .eq('nr_documento', cleanDoc)
+            .maybeSingle();
+          if (!error && data) {
+            p = mapProcessRow(data);
+            if (!(state.archivedProcessesCache instanceof Map)) state.archivedProcessesCache = new Map();
+            state.archivedProcessesCache.set(String(p.doc || cleanDoc).replace(/^#/, '').trim(), p);
+          }
+        } catch (err) {
+          console.error(err);
+        }
+      }
+      if (!p) {
+        showToast('Subprocesso não encontrado na base.');
+        return;
+      }
+      ui.detailDoc = p.doc;
       ui.detailHistoryExpanded = false;
       ui.detailShowHandoffForm = false;
       ui.detailActionPanel = null;
@@ -8100,9 +8163,9 @@
       renderDetailSheet();
       document.getElementById('detail-backdrop').classList.add('open');
       await ensureProcessHistory(p);
-      if (ui.detailDoc === doc) renderDetailSheet();
-      await loadHandoffsForProcess(doc);
-      if (ui.detailDoc === doc) renderDetailSheet();
+      if (ui.detailDoc === p.doc) renderDetailSheet();
+      await loadHandoffsForProcess(p.doc);
+      if (ui.detailDoc === p.doc) renderDetailSheet();
     }
 
     function closeSheet(which, e) {
@@ -8126,7 +8189,7 @@
 
     async function setProcessPriority(doc, level, opts = {}) {
       if (!isGestor()) return;
-      const p = state.processes.find(x => x.doc === doc);
+      const p = findProcessByDoc(doc);
       if (!p) return;
       const prevLevel = p.prioridade;
       const prevMotivo = p.prioridadeMotivo;
@@ -8186,7 +8249,7 @@
 
     async function savePriorityReason(doc) {
       if (!isGestor()) return;
-      const p = state.processes.find(x => x.doc === doc);
+      const p = findProcessByDoc(doc);
       const val = (document.getElementById('prio-motivo-input')?.value || '').trim();
       if (!p) return;
       const patch = { prioridade_motivo: val || null };
@@ -8205,7 +8268,7 @@
 
     async function updateProcessCategory(doc, newCat) {
       if (!isGestor()) return;
-      const p = state.processes.find(x => x.doc === doc);
+      const p = findProcessByDoc(doc);
       if (!p || !TYPE_META[newCat]) return;
       if (await updateProcessFields(p, { categoria_manual: newCat, categoria: newCat }, `Catalogado como ${newCat}`)) {
         p.tipo = newCat;
@@ -8217,7 +8280,7 @@
     }
 
     async function saveSigad(doc) {
-      const p = state.processes.find(x => x.doc === doc);
+      const p = findProcessByDoc(doc);
       const val = (document.getElementById('sigad-input')?.value || '').trim();
       if (!p) return;
       if (await updateProcessFields(p, { sigad: val || null }, val ? 'SIGAD salvo' : 'SIGAD removido')) {
@@ -8228,7 +8291,7 @@
     }
 
     async function updateCjuStatus(doc, status) {
-      const p = state.processes.find(x => x.doc === doc);
+      const p = findProcessByDoc(doc);
       if (!p) return;
       const baseDate = p.cjuEnviadoEm || p.dataUltimaMovISO || toISO(new Date());
       const patch = { cju_status: status, cju_confirmacao_pendente: false };
@@ -8240,13 +8303,21 @@
         patch.cju_previsao_retorno = addBusinessDays(baseDate, 15);
         if (status === 'enviado_cju') patch.coluna_kanban = 'externos';
       }
-      if (await updateProcessFields(p, patch, 'Trâmite jurídico atualizado')) {
+      if (await updateProcessFields(p, patch, status === 'enviado_cju' ? 'Enviado à CJU — trazido para seu controle' : 'Trâmite jurídico atualizado')) {
+        p.cjuStatus = status;
+        p.cjuConfirmacaoPendente = false;
+        if (status === 'enviado_cju') {
+          p.coluna = 'externo';
+          p.cjuEnviadoEm = patch.cju_enviado_em;
+          p.cjuExpectedDate = patch.cju_previsao_retorno;
+        }
         await refreshAllData(true);
+        if (ui.detailDoc === p.doc) renderDetailSheet();
       }
     }
 
     async function updateCjuDate(doc, field, newIso) {
-      const p = state.processes.find(x => x.doc === doc);
+      const p = findProcessByDoc(doc);
       if (!p || !newIso) return;
       const patch = field === 'envio'
         ? { cju_enviado_em: newIso, cju_previsao_retorno: addBusinessDays(newIso, 15) }
@@ -8257,7 +8328,7 @@
     }
 
     async function submitInternalHandoff(doc) {
-      const p = state.processes.find(x => x.doc === doc);
+      const p = findProcessByDoc(doc);
       if (!p || !sb) return;
       const paraId = document.getElementById('handoff-target')?.value || null;
       const etapa = document.getElementById('handoff-stage')?.value || 'Em instrução';
@@ -8352,7 +8423,7 @@
 
     async function assignMemberQuick(doc, memberId) {
       if (!isGestor()) return;
-      const p = state.processes.find(x => x.doc === doc);
+      const p = findProcessByDoc(doc);
       if (!p) return;
       const patch = {
         responsavel_id: memberId || null,
@@ -8365,7 +8436,7 @@
     }
 
     async function addSectionNote(doc) {
-      const p = state.processes.find(x => x.doc === doc);
+      const p = findProcessByDoc(doc);
       const input = document.getElementById('new-note-input');
       const text = (input?.value || '').trim();
       if (!p || !text) return;
@@ -8383,7 +8454,7 @@
     }
 
     async function savePause(doc) {
-      const p = state.processes.find(x => x.doc === doc);
+      const p = findProcessByDoc(doc);
       const dt = document.getElementById('pause-date-input')?.value;
       const reason = (document.getElementById('pause-reason-input')?.value || '').trim();
       if (!p || !dt || !reason) {
@@ -8397,7 +8468,7 @@
     }
 
     async function resumeAlert(doc) {
-      const p = state.processes.find(x => x.doc === doc);
+      const p = findProcessByDoc(doc);
       if (!p) return;
       if (await updateProcessFields(p, { snooze_ate: null, snooze_motivo: null }, 'Alerta reativado')) {
         await refreshAllData(true);
@@ -8405,7 +8476,7 @@
     }
 
     function downloadICS(doc) {
-      const p = state.processes.find(x => x.doc === doc);
+      const p = findProcessByDoc(doc);
       if (!p) return;
       const due = (p.pauseUntil || p.cjuExpectedDate || addDaysISO(3)).replace(/-/g, '');
       const title = `Acompanhar ${p.doc}, ${p.nome.split(' — ')[0]}`.replace(/\n/g, ' ');
@@ -8613,7 +8684,7 @@
     }
 
     function renderDetailSheet() {
-      const p = state.processes.find(x => x.doc === ui.detailDoc);
+      const p = findProcessByDoc(ui.detailDoc);
       if (!p) return;
       const st = getProcessStatus(p);
       const gestor = isGestor();
@@ -8729,6 +8800,28 @@
         </div>
 
         <h2 class="sheet-title">${esc(tituloCurto || p.nome)}</h2>
+
+        ${(p.coluna === 'arquivado' || p.arquivadoSiloms) ? `
+          <div class="detail-archive-banner ${p.cjuStatus === 'enviado_cju' ? 'is-cju-active' : (isPossibleCjuArchive(p) ? 'is-cju-pending' : 'is-archived')}">
+            <div class="detail-archive-copy">
+              <strong>${p.cjuStatus === 'enviado_cju'
+                ? 'Enviado à CJU (autuado/arquivado no SILOMS — sob seu controle)'
+                : isPossibleCjuArchive(p)
+                  ? 'Arquivado no SILOMS com menção à CJU'
+                  : 'Subprocesso arquivado no SILOMS'}</strong>
+              <span>${p.cjuStatus === 'enviado_cju'
+                ? (p.cjuExpectedDate ? `Previsão de retorno jurídico: ${fmtDateBR(p.cjuExpectedDate)}` : 'Acompanhamento jurídico ativo na fila Aguardando terceiros e em Externos.')
+                : isPossibleCjuArchive(p)
+                  ? 'Este arquivamento indica envio à Consultoria Jurídica. Confirme para mantê-lo no seu controle e na Central de Decisão.'
+                  : 'Se este arquivamento foi realizado para envio à CJU, traga-o para o seu controle com um clique.'}</span>
+            </div>
+            ${p.cjuStatus !== 'enviado_cju' ? `
+              <button type="button" class="btn-sm primary detail-archive-btn" onclick="updateCjuStatus('${esc(p.doc)}','enviado_cju')">
+                ${isPossibleCjuArchive(p) ? 'Confirmar envio à CJU' : 'Trazer para controle · CJU'}
+              </button>
+            ` : ''}
+          </div>
+        ` : ''}
 
         ${renderDetailToolPanel(p, gestor, assignee, handoffs, chargeMsg)}
 
@@ -9373,7 +9466,10 @@
         };
         const onRealtimeProcess = (eventType, rec, oldRec) => {
           const targetId = rec?.id || oldRec?.id;
-          if (eventType === 'DELETE' || rec?.coluna_kanban === 'arquivado') {
+          const keepArchived = Boolean(
+            rec && (rec.cju_status === 'enviado_cju' || rec.cju_confirmacao_pendente || CJU_ARCHIVE_HINT_RE.test(rec.ultimo_despacho_texto || ''))
+          );
+          if (eventType === 'DELETE' || (rec?.coluna_kanban === 'arquivado' && !keepArchived)) {
             if (targetId) state.processes = (state.processes || []).filter((p) => String(p.id) !== String(targetId));
           } else if (rec) {
             const mapped = mapProcessRow(rec);
@@ -9395,13 +9491,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=71';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=72';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=71';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=72';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -9409,7 +9505,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=71';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=72';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -9417,7 +9513,7 @@
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
-            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=71';
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=72';
             s4.onload = resolve; s4.onerror = reject;
             document.body.appendChild(s4);
           });
@@ -9425,7 +9521,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=71';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=72';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });
@@ -9433,7 +9529,7 @@
         if (!window.SCONT_EVENTOS) {
           await new Promise((resolve, reject) => {
             const se = document.createElement('script');
-            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=71';
+            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=72';
             se.onload = resolve; se.onerror = reject;
             document.body.appendChild(se);
           });

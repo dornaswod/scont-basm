@@ -6657,13 +6657,20 @@ body.sg-modal-lock .scroll-view {
   border-radius: 13px;
   background: #ffffff;
   border: 1px solid var(--sg-hairline);
+  flex: 0 0 auto;
+  height: auto;
+  max-height: none;
+  overflow: visible;
 }
 .zm-body-text {
   font-size: 13.5px;
   line-height: 1.58;
   color: var(--sg-ink);
-  white-space: pre-wrap;
+  white-space: normal;
   word-break: break-word;
+  max-height: none;
+  height: auto;
+  overflow: visible;
 }
 
 .zm-detail-secondary-bar {
@@ -6857,11 +6864,13 @@ body.sg-modal-lock .scroll-view {
 .zm-body-card {
   min-width: 0;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow: visible;
 }
 .zm-body-text {
   overflow-wrap: anywhere;
   word-break: break-word;
+  overflow-x: visible;
+  overflow-y: visible;
 }
 .zm-detail-subject,
 .zm-detail-meta,
@@ -6888,6 +6897,9 @@ body.sg-modal-lock .scroll-view {
   border-radius: 13px;
   background: rgba(255, 255, 255, 0.94);
   border: 1px solid rgba(0, 122, 255, 0.22);
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
 }
 .zm-suggested-draft-head {
   display: flex;
@@ -6899,6 +6911,186 @@ body.sg-modal-lock .scroll-view {
   text-transform: uppercase;
   letter-spacing: 0.03em;
   color: var(--sg-blue, #007aff);
+}
+
+/* Leitor do Zimbra sem cortes: painel direito rola por inteiro e filhos não encolhem. */
+.zm-detail-col {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.zm-detail-col > * {
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.zm-original-section,
+.zm-thread-section {
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+}
+.zm-email-iframe {
+  min-height: 160px;
+  height: auto;
+  max-width: 100%;
+}
+
+/* Cadeia completa de e-mails (threads) */
+.zm-thread-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.zm-thread-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--sg-muted);
+  padding: 2px 2px 0;
+}
+.zm-thread-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.zm-thread-item {
+  border: 1px solid var(--sg-hairline);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.9);
+  overflow: visible;
+  min-width: 0;
+  max-width: 100%;
+}
+.zm-thread-item.is-selected {
+  border-color: rgba(0, 122, 255, 0.28);
+}
+.zm-thread-item.is-outbound {
+  background: rgba(0, 122, 255, 0.035);
+}
+.zm-thread-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 12px;
+  color: var(--sg-ink-2);
+}
+.zm-thread-summary::-webkit-details-marker { display: none; }
+.zm-thread-summary::before {
+  content: "›";
+  color: var(--sg-muted);
+  font-size: 14px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+.zm-thread-item[open] > .zm-thread-summary::before {
+  transform: rotate(90deg);
+}
+.zm-thread-dir {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.07);
+  color: #334155;
+  flex-shrink: 0;
+}
+.zm-thread-item.is-outbound .zm-thread-dir {
+  background: rgba(0, 122, 255, 0.11);
+  color: #0055b3;
+}
+.zm-thread-from {
+  font-weight: 600;
+  color: var(--sg-ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.zm-thread-date {
+  color: var(--sg-muted);
+  flex-shrink: 0;
+}
+.zm-thread-subj {
+  flex-basis: 100%;
+  min-width: 0;
+  color: var(--sg-muted);
+  overflow-wrap: anywhere;
+}
+.zm-thread-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 12px;
+  min-width: 0;
+}
+.zm-thread-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--sg-muted);
+  overflow-wrap: anywhere;
+}
+.zm-thread-meta strong { color: var(--sg-ink-2); }
+.zm-thread-body-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--sg-hairline);
+  background: #ffffff;
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+  flex: 0 0 auto;
+}
+
+/* Feedback discreto de envio/rascunho otimista */
+.zm-pending-ops {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.zm-pending-op {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 122, 255, 0.2);
+  background: rgba(0, 122, 255, 0.06);
+  color: #0055b3;
+  font-size: 12px;
+  font-weight: 600;
+}
+.zm-pending-op.is-draft {
+  border-color: var(--sg-hairline);
+  background: rgba(15, 23, 42, 0.04);
+  color: var(--sg-ink-2);
+}
+.zm-pending-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+  animation: zmPendingPulse 1s ease-in-out infinite;
+}
+@keyframes zmPendingPulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1); }
 }
 
 /* ---- F5: Fila de Conferência de Portarias na Cabine ---- */
@@ -9927,6 +10119,41 @@ textarea,
 .decision-row-detail,.decision-empty { color:#50657e; font-size:13.5px; line-height:1.42; }
 .decision-row-chev { color:#94a3b8; display:inline-flex; align-items:center; justify-content:center; }
 .decision-empty { margin:12px 10px; }
+
+/* Banner de subprocesso arquivado / controle CJU no sheet de detalhes */
+.detail-archive-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  margin: 0 0 14px;
+  border-radius: 14px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+}
+.detail-archive-banner.is-cju-pending {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #9a3412;
+}
+.detail-archive-banner.is-cju-active {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+.detail-archive-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.detail-archive-copy strong { font-size: 13.5px; font-weight: 650; }
+.detail-archive-copy span { font-size: 12.5px; line-height: 1.4; opacity: 0.92; }
+.detail-archive-btn { flex-shrink: 0; white-space: nowrap; }
 @media(max-width:760px){
   .decision-grid{grid-template-columns:1fr;gap:12px}
   .decision nav button{min-height:44px}
