@@ -11869,3 +11869,16 @@ textarea,
 @media (prefers-reduced-motion: reduce) {
   .rc-switch, .rc-switch::after, .rc-source-opt { transition: none !important; }
 }
+
+/* S04 Zimbra: listas fiéis ao e-mail e zona de soltura de anexos */
+.zm-body-text ol, .zm-email-body ol { list-style: decimal outside; padding-left: 1.8em; counter-reset: none; }
+.zm-body-text ul, .zm-email-body ul { list-style: disc outside; padding-left: 1.8em; }
+.zm-body-text li { display: list-item; }
+.zm-composer-card { position: relative; }
+.zm-composer-card.is-dropping { outline: 2px dashed #007aff; outline-offset: -4px; }
+.zm-composer-card.is-dropping::after {
+  content: "Solte aqui para anexar";
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 122, 255, 0.08); color: #007aff; font-size: 14px; font-weight: 600;
+  border-radius: inherit; pointer-events: none;
+}

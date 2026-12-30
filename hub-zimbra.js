@@ -322,6 +322,18 @@
     source.innerHTML = rawHtml;
     const allowed = new Set("p div span a b strong u i em s del font small sub sup br hr h1 h2 h3 h4 h5 h6 blockquote ul ol li table caption thead tbody tfoot tr th td pre code center address".split(" "));
     const ignored = new Set("script style object iframe embed form template textarea title noscript select button".split(" "));
+    // Zimbra costuma quebrar uma lista numerada em varios <ol>: continua a contagem entre irmaos adjacentes.
+    const isGap = (n) => n.nodeType === Node.TEXT_NODE ? !n.data.trim()
+      : n.nodeType === Node.ELEMENT_NODE && (n.localName === "br" || (/^(?:p|div|span)$/.test(n.localName) && !n.textContent.trim() && !n.querySelector("ol,ul,img")));
+    source.content.querySelectorAll("ol").forEach((ol) => {
+      let prev = ol.previousSibling;
+      while (prev && isGap(prev)) prev = prev.previousSibling;
+      if (!prev || prev.localName !== "ol") return;
+      const pStart = Number.parseInt(prev.getAttribute("start") || "1", 10) || 1;
+      const pCount = Array.from(prev.children).filter(c => c.localName === "li").length;
+      const own = Number.parseInt(ol.getAttribute("start") || "", 10);
+      if (!Number.isInteger(own) || own === 1) ol.setAttribute("start", String(pStart + pCount));
+    });
     function copy(node, depth = 0, literal = false) {
       if (node.nodeType === Node.TEXT_NODE) return literal ? esc(node.data) : mailInline(node.data, false);
       if (depth > 90 || (node.nodeType !== Node.ELEMENT_NODE && node !== source.content)) return "";
@@ -336,6 +348,15 @@
       if (tag === "a") {
         const href = (node.getAttribute("href") || "").trim();
         if (/^(?:https?:\/\/|mailto:|tel:)/i.test(href)) attrs += ` href="${esc(href)}" target="_blank" rel="noopener noreferrer"`;
+      }
+      if (tag === "ol") {
+        const n = Number.parseInt(node.getAttribute("start") || "", 10);
+        if (Number.isInteger(n) && n > 1 && n < 10000) attrs += ` start="${n}"`;
+        if (node.hasAttribute("reversed")) attrs += " reversed";
+      }
+      if (tag === "li" && node.parentElement?.localName === "ol") {
+        const n = Number.parseInt(node.getAttribute("value") || "", 10);
+        if (Number.isInteger(n) && n > 0 && n < 10000) attrs += ` value="${n}"`;
       }
       if (tag === "td" || tag === "th") {
         for (const key of ["colspan", "rowspan"]) {
@@ -364,6 +385,7 @@
       pre,code{white-space:pre-wrap;overflow-wrap:anywhere}
       a,summary{color:#007aff;cursor:pointer}summary{font-size:12px}
       blockquote{margin:6px 0;padding-left:12px;border-left:2px solid #007aff;color:#465770}
+      ol{list-style:decimal outside;padding-left:1.8em;margin:0 0 .65em;counter-reset:none}ul{list-style:disc outside;padding-left:1.8em;margin:0 0 .65em}li{display:list-item}
     </style></head><body>${safeBody}</body></html>`;
   }
 
@@ -371,13 +393,15 @@
     const text = String(rawText || "").replace(/\r\n?/g, "\n").trim();
     if (!text) return '<div class="zm-body-empty">Sem conteúdo textual disponível.</div>';
     const out = [];
-    let group = "", lines = [];
+    let group = "", lines = [], olNext = 1, lastOlEnd = 0;
     function flush() {
       if (!group) return;
       const inside = group === "blockquote" ? ' class="zm-email-quote"' : "";
       const items = group === "ul" || group === "ol";
       const body = items ? lines.map(l => `<li>${l}</li>`).join("") : lines.join("<br>");
-      const html = `<${group}${inside} style="margin:0 0 .65em">${body}</${group}>`;
+      const startAttr = group === "ol" && olNext > 1 ? ` start="${olNext}"` : "";
+      const html = `<${group}${inside}${startAttr} style="margin:0 0 .65em">${body}</${group}>`;
+      lastOlEnd = group === "ol" ? olNext + lines.length - 1 : 0;
       out.push(group === "blockquote" ? `<details open><summary>Mensagem citada</summary>${html}</details>` : html);
       group = "";
       lines = [];
@@ -387,6 +411,11 @@
       const mark = line.match(/^\s*(>|&gt;|[-*+]\s+|\d+\.\s+)\s?/);
       const kind = !mark ? "p" : /^[>&]/.test(mark[1]) ? "blockquote" : /^\d/.test(mark[1]) ? "ol" : "ul";
       if (group !== kind) flush();
+      if (kind === "ol" && group !== "ol") {
+        // Lista quebrada por linha em branco ("1." repetido) continua a contagem da lista anterior adjacente.
+        const num = Number.parseInt(mark[1], 10);
+        olNext = Number.isInteger(num) && num > 1 ? num : (lastOlEnd > 0 ? lastOlEnd + 1 : 1);
+      }
       group = kind;
       lines.push(mailInline(line.slice(mark?.[0].length || 0)));
     }
@@ -466,9 +495,85 @@
     return fixed.join("\n");
   }
 
+  const MIL_RANKS = "Ten Cel|Maj Brig|Ten Brig|Marechal|Brig|Cel|TC|Maj|Cap|1T|2T|Asp|Cad|SO|1S|2S|3S|Cb|S1|S2|Sd|Ten";
+  const MIL_RANK_RE = new RegExp(`\\b(${MIL_RANKS})\\b\\.?`, "i");
+  const MIL_RANK_LABEL = { tc: "Ten Cel", "ten cel": "Ten Cel", so: "SO", sd: "Sd", cb: "Cb", asp: "Asp", cad: "Cad" };
+  const MIL_QUALIF = new Set("int av eng med inf art cav qoea qoint qsd qoc qse qcea qsa qesa qoem bce qcb".split(" "));
+  const NAME_PARTICLES = new Set("de da do das dos e di du del".split(" "));
+
+  function milRankLabel(raw) {
+    const k = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (MIL_RANK_LABEL[k]) return MIL_RANK_LABEL[k];
+    return k.replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/^(\d)([ts])$/i, (_, a, b) => a + b.toUpperCase());
+  }
+
+  // Extrai { rank, warName, greetingName } a partir de From, assinatura e diretorio conhecido.
+  function extractMilitaryAddressee(msg, directory) {
+    const fromName = String(msg?.from_name || msg?.sender_name || "").trim();
+    const fromEmail = String(msg?.from_email || "").trim().toLowerCase();
+    const local = fromEmail.split("@")[0].replace(/[^a-z0-9]/g, "");
+    const isFab = /@(?:[a-z0-9-]+\.)*fab\.mil\.br$/.test(fromEmail);
+    const body = String(msg?.body_text || msg?.body_clean || msg?.body_snippet || "");
+    const tail = body.replace(/\r\n?/g, "\n").split("\n").filter(l => !/^\s*>/.test(l)).slice(-40);
+    let rank = "", fullName = "", sigWar = "";
+    const rankAfter = fromName.match(new RegExp(`^(.*?)\\s*[-–,/]\\s*(${MIL_RANKS})\\b(?:\\s+([A-Za-zÀ-ú]{2,6}))?\\s*$`, "i"));
+    if (rankAfter) { rank = rankAfter[2]; fullName = rankAfter[1].trim(); }
+    const candidates = [];
+    for (const raw of tail) {
+      const line = raw.trim();
+      if (!line || line.length > 90) continue;
+      let m = line.match(new RegExp(`^(.{3,70}?)\\s*[-–,/]\\s*(${MIL_RANKS})\\b(?:\\s+([A-Za-zÀ-ú]{2,6}))?\\s*$`, "i"));
+      if (m) { candidates.push({ name: m[1].trim(), rank: m[2] }); continue; }
+      m = line.match(new RegExp(`^(${MIL_RANKS})\\b\\s+(?:([A-Za-z]{2,6})\\s+)?([A-ZÀ-Ú][A-Za-zÀ-ú]{2,})\\s*$`));
+      if (m) {
+        const second = m[2] && !MIL_QUALIF.has(m[2].toLowerCase()) ? m[2] : "";
+        candidates.push({ name: "", rank: m[1], war: m[3] || second });
+      }
+    }
+    const fromTokens = fullName.toLowerCase().split(/\s+/).filter(Boolean);
+    const cand = candidates.reverse().find(c => c.name && fromTokens.length && c.name.toLowerCase().split(/\s+/).some(t => fromTokens.includes(t)))
+      || candidates.find(c => c.name) || candidates[0];
+    if (!rank && cand) rank = cand.rank;
+    if (!fullName && cand?.name) fullName = cand.name;
+    if (cand?.war) sigWar = cand.war;
+    if (!rank) {
+      const m = fromName.match(MIL_RANK_RE);
+      if (m) rank = m[1];
+    }
+    const nameTokens = (fullName || fromName.replace(MIL_RANK_RE, "")).split(/[\s]+/).map(t => t.replace(/[^A-Za-zÀ-ú]/g, "")).filter(t => t.length >= 2 && !NAME_PARTICLES.has(t.toLowerCase()));
+    const dir = directory && typeof directory === "object" ? (directory[fromEmail] || directory[fromEmail.split("@")[0]]) : null;
+    let war = "";
+    if (dir) war = String(dir.war_name || dir.nome_guerra || dir.warName || "").trim();
+    if (!war && sigWar) war = sigWar;
+    if (!war && isFab && local) {
+      // Prefixo do e-mail FAB casando com um sobrenome ("alves..." -> Alves). Evita o primeiro nome.
+      const pool = nameTokens.slice(1).length ? nameTokens.slice(1) : nameTokens;
+      const hits = pool.filter(t => t.length >= 3 && local.startsWith(t.toLowerCase()));
+      if (hits.length) war = hits.sort((a, b) => b.length - a.length)[0];
+      else {
+        const loose = pool.filter(t => t.length >= 4 && local.includes(t.toLowerCase()));
+        if (loose.length) war = loose[0];
+      }
+    }
+    if (!war && rank && nameTokens.length > 1) war = nameTokens[nameTokens.length - 1];
+    if (!rank && !war) return null;
+    const rankLabel = rank ? milRankLabel(rank) : "";
+    const cap = (w) => w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : "";
+    return { rank: rankLabel, warName: cap(war), greetingName: [rankLabel, cap(war)].filter(Boolean).join(" ") };
+  }
+
+  // Reescreve a saudacao do rascunho para Posto/Graduacao + Nome de Guerra.
+  function applyMilitaryGreeting(text, msg, directory) {
+    const body = String(text || "");
+    const who = extractMilitaryAddressee(msg, directory);
+    if (!body || !who || !who.rank || !who.warName) return body;
+    return body.replace(/^(\s*)(Prezad[oa])\b[^\n,!]{0,80}([,!]?)/i, (_, ws, p, punct) => `${ws}${p} ${who.greetingName}${punct || ","}`);
+  }
+
   function sanitizeAiEmailText(raw) {
     let text = String(raw ?? "").trim();
     if (!text) return "";
+    if (/\[native code\]/i.test(text) || /^function\s*\w*\s*\(/.test(text)) return "";
 
     // Alguns modelos devolvem JSON estruturado mesmo pedindo texto puro.
     if (/^\{[\s\S]*\}$/.test(text)) {
@@ -1709,7 +1814,7 @@
       : [];
 
     const quotedText = buildQuotedBlock(msg, isForward);
-    const initialBody = isForward ? "" : String(msg.ai_suggested_reply || "").trim();
+    const initialBody = isForward ? "" : applyMilitaryGreeting(String(msg.ai_suggested_reply || "").trim(), msg);
     const refsParts = [String(msg.thread_id || "").trim(), String(msg.message_id || "").trim()].filter(Boolean);
 
     zm.composer = {
@@ -1913,6 +2018,33 @@
     });
   }
 
+  function dragHasFiles(e) {
+    const types = e?.dataTransfer?.types;
+    return !!types && Array.from(types).includes("Files");
+  }
+  function setComposerDrop(on) {
+    const card = document.getElementById("zm-composer-card");
+    if (card) card.classList.toggle("is-dropping", !!on);
+  }
+  if (typeof document !== "undefined" && !window.__SCONT_ZM_DND__) {
+    window.__SCONT_ZM_DND__ = true;
+    const inCard = (e) => zm.composer && e.target?.closest?.("#zm-composer-card");
+    document.addEventListener("dragenter", (e) => { if (inCard(e) && dragHasFiles(e)) { e.preventDefault(); setComposerDrop(true); } });
+    document.addEventListener("dragover", (e) => {
+      if (inCard(e) && dragHasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; setComposerDrop(true); }
+    });
+    document.addEventListener("dragleave", (e) => {
+      const card = document.getElementById("zm-composer-card");
+      if (card && (!e.relatedTarget || !card.contains(e.relatedTarget))) setComposerDrop(false);
+    });
+    document.addEventListener("drop", (e) => {
+      if (!inCard(e) || !dragHasFiles(e)) return;
+      e.preventDefault();
+      setComposerDrop(false);
+      handleComposerFileSelect(e.dataTransfer.files);
+    });
+  }
+
   function removeComposerAttachment(index) {
     if (!zm.composer) return;
     zm.composer.attachments.splice(Number(index), 1);
@@ -1957,6 +2089,35 @@
     };
   }
 
+  // Normaliza a resposta da Edge Function cockpit-ai (string, objeto, Blob ou Response) sem vazar funcoes nativas.
+  async function extractAiTextPayload(res) {
+    const bad = (v) => typeof v !== "string" || !v.trim() || /\[native code\]/.test(v) || /^\s*function\b/.test(v);
+    if (res?.error) {
+      return { text: "", error: "A IA não respondeu agora. Seu texto foi mantido." };
+    }
+    let d = res?.data;
+    try {
+      if ((typeof Blob !== "undefined" && d instanceof Blob) || (d && typeof d === "object" && typeof d.text === "function")) {
+        d = await d.text();
+      }
+    } catch (_) {
+      return { text: "", error: "Resposta da IA ilegível. Seu texto foi mantido." };
+    }
+    if (typeof d === "string") {
+      const t = d.trim();
+      if (/^[\[{]/.test(t)) { try { d = JSON.parse(t); } catch (_) { d = t; } } else d = t;
+    }
+    if (typeof d === "string") return bad(d) ? { text: "", error: "Resposta da IA inválida. Seu texto foi mantido." } : { text: d, error: "" };
+    if (d && typeof d === "object") {
+      if (d.error && typeof d.error === "string") return { text: "", error: "A IA não conseguiu ajustar o texto. Seu texto foi mantido." };
+      for (const key of ["text", "result", "reply", "body", "body_text"]) {
+        const val = d[key];
+        if (typeof val === "string" && !bad(val)) return { text: val, error: "" };
+      }
+    }
+    return { text: "", error: "Resposta da IA vazia. Seu texto foi mantido." };
+  }
+
   async function refineComposerWithAi() {
     if (!zm.composer || zm.composer.aiBusy) return;
     const composerRef = zm.composer;
@@ -1970,31 +2131,31 @@
     zm.composer.error = "";
     rerender();
     try {
-      let refined = "";
+      let refined = "", aiError = "";
       if (sb()) {
         const res = await sb().functions.invoke("cockpit-ai", {
           body: {
             mode: "refine_email",
             subject: zm.composer.subject || "",
             text: raw,
-            instructions: "Ajuste para português claro, cordial e objetivo no padrão da Subseção de Contratos da BASM, sem usar travessões duplos. Devolva apenas o corpo do e-mail em texto puro, com parágrafos separados por uma linha em branco, saudação e despedida em linhas próprias, sem markdown, sem títulos, sem comentários e sem explicações.",
+            instructions: "Ajuste para português claro, cordial e objetivo no padrão da Subseção de Contratos da BASM, sem usar travessões duplos. Em comunicações militares da FAB, dirija-se SEMPRE por Posto/Graduação + Nome de Guerra (ex.: Prezado Cap Alves, Prezado Cel Arthur), jamais pelo primeiro nome. Preserve listas numeradas com a sequência correta. Devolva apenas o corpo do e-mail em texto puro, com parágrafos separados por uma linha em branco, saudação e despedida em linhas próprias, sem markdown, sem títulos, sem comentários e sem explicações.",
           },
         });
-        const d = res?.data;
-        refined = sanitizeAiEmailText(d?.text || d?.result || d?.reply || d?.body || d?.body_text || "");
-      }
-      if (!refined) {
-        refined = sanitizeAiEmailText(raw);
+        const payload = await extractAiTextPayload(res);
+        if (payload.error) aiError = payload.error;
+        else refined = sanitizeAiEmailText(payload.text);
+        if (!aiError && !refined) aiError = "A IA não devolveu um texto utilizável.";
       }
       if (zm.composer && zm.composer === composerRef) {
-        zm.composer.body = refined || sanitizeAiEmailText(raw);
-        toast("Texto ajustado.");
+        if (aiError || !refined) {
+          toast(aiError || "Ajuste com IA indisponível. Seu texto foi mantido.");
+        } else {
+          zm.composer.body = refined;
+          toast("Texto ajustado.");
+        }
       }
     } catch (_) {
-      if (zm.composer && zm.composer === composerRef) {
-        zm.composer.body = sanitizeAiEmailText(raw);
-        toast("Ajuste básico aplicado localmente.");
-      }
+      if (zm.composer && zm.composer === composerRef) toast("Não foi possível ajustar com IA. Seu texto foi mantido.");
     } finally {
       if (zm.composer && zm.composer === composerRef) {
         zm.composer.aiBusy = false;
@@ -2244,7 +2405,7 @@
     if (!msg) return false;
     if (zm.busyIds[id] === "sending" || zm.busyIds[id] === "draft") return false;
     const txt = String(
-      zm.suggestedEdits[id] !== undefined ? zm.suggestedEdits[id] : (msg.ai_suggested_reply || "")
+      zm.suggestedEdits[id] !== undefined ? zm.suggestedEdits[id] : applyMilitaryGreeting(msg.ai_suggested_reply || "", msg)
     ).trim();
     if (!txt) {
       openComposer(id, "reply");
@@ -3662,7 +3823,7 @@
     const hasThread = threadMessages.length > 1;
     const summaryText = String(msg.ai_summary || "").trim();
     const suggestedReply = String(
-      zm.suggestedEdits[id] !== undefined ? zm.suggestedEdits[id] : (msg.ai_suggested_reply || "")
+      zm.suggestedEdits[id] !== undefined ? zm.suggestedEdits[id] : applyMilitaryGreeting(msg.ai_suggested_reply || "", msg)
     );
     const hasSuggested = Boolean(String(msg.ai_suggested_reply || "").trim() || zm.suggestedEdits[id]);
     const isSensitive = Boolean(msg.is_sensitive);
@@ -4348,6 +4509,9 @@
     formatSnippet: text => mailInline(text, false),
     resizeEmailFrame,
     sanitizeAiEmailText,
+    extractAiTextPayload,
+    extractMilitaryAddressee,
+    applyMilitaryGreeting,
     getThreadMessages,
     syncBatchBarPortal,
     diagnoseSyncError,
