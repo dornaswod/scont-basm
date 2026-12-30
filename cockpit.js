@@ -19,6 +19,7 @@
     mobileQueueSection: null,
     verifyMenuOpen: false,
     cmdOpen: false, cmdQuery: "", cmdIndex: 0,
+    cmdRemote: [], cmdRemoteQuery: "", cmdRemoteSeq: 0, cmdRemoteTimer: null,
     channel: null, hubLiveChannel: null, realtimeStatus: "", pollTimer: null, tickTimer: null, missionTimer: null, keyBound: false, busy: false,
     lastDecoded: {},
     knownJobStates: {},
@@ -1846,10 +1847,10 @@
       cmd.id = "ck-cmd-bg";
       cmd.className = "ck-cmd-bg";
       cmd.addEventListener("click", (e) => { if (e.target === cmd) closeCmd(); });
-      cmd.innerHTML = `<div class="ck-cmd-box" role="dialog"><input id="ck-cmd-input" class="ck-cmd-input" type="text" placeholder="Buscar ação (ex.: verificar SILOMS, todos os fluxos, renovar login)..." autocomplete="off" /><div id="ck-cmd-list" class="ck-cmd-list"></div></div>`;
+      cmd.innerHTML = `<div class="ck-cmd-box" role="dialog"><input id="ck-cmd-input" class="ck-cmd-input" type="text" placeholder="Buscar processo, contrato, empenho, crédito, ofício, e-mail ou ação..." autocomplete="off" /><div id="ck-cmd-list" class="ck-cmd-list"></div></div>`;
       document.body.appendChild(cmd);
       const inp = cmd.querySelector("#ck-cmd-input");
-      inp.oninput = () => { cs.cmdQuery = inp.value; cs.cmdIndex = 0; renderCmdList(); };
+      inp.oninput = () => { cs.cmdQuery = inp.value; cs.cmdIndex = 0; clearRemoteSearch(); renderCmdList(); scheduleRemoteSearch(); };
       inp.onkeydown = (e) => {
         const items = filteredCmds();
         if (e.key === "ArrowDown") { e.preventDefault(); cs.cmdIndex = Math.min(items.length - 1, cs.cmdIndex + 1); renderCmdList(); }
@@ -1881,27 +1882,168 @@
     ];
   }
 
+  const CMD_REMOTE_CATS = {
+    processo: "Processo",
+    contrato: "Contrato",
+    empenho: "Empenho",
+    credito: "Crédito",
+    sigadaer: "SIGADAER",
+    zimbra: "Zimbra",
+    evento: "Evento",
+  };
+  const cmdNormKey = (type, id) => {
+    const norm = String(id || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+    return norm ? `${type}:${norm}` : "";
+  };
+
+  function openRemoteSearchItem(type, entityId, meta) {
+    const m = meta || {};
+    const id = String(entityId || "").trim();
+    if (type === "processo") {
+      const nr = String(m.nr_documento || id).replace(/^#/, "").trim();
+      if (nr && typeof window.openProcessByNrDoc === "function") window.openProcessByNrDoc(nr);
+      return;
+    }
+    if (type === "contrato") {
+      const num = String(m.numero_contrato || id).trim();
+      if (num) window.SCONT_SILOMS_HUB?.openContrato?.(num);
+      return;
+    }
+    if (type === "sigadaer") {
+      if (id) window.SCONT_SIGADAER_HUB?.openDoc?.(id);
+      return;
+    }
+    if (type === "zimbra") {
+      if (id) window.SCONT_ZIMBRA_HUB?.openUnread?.(id);
+      return;
+    }
+    if (type === "evento") {
+      if (id && typeof window.SCONT_EVENTOS?.openEventOrAlert === "function") window.SCONT_EVENTOS.openEventOrAlert(id);
+      return;
+    }
+    if (type === "empenho") {
+      const hub = window.SCONT_SILOMS_HUB;
+      if (!hub) return;
+      const key = String(m.ne || m.identificador || id).trim();
+      if (!key) return;
+      const tipo = String(m.tipo_registro || "empenho");
+      const filter = tipo === "anulacao_reforco" ? "anulacao_reforco"
+        : tipo === "pendente_assinatura" ? "pendente_assinatura"
+          : tipo === "solicitacao" ? "solicitacao"
+            : "empenho";
+      hub.setSubtab?.("empenhos");
+      hub.setEmpYear?.("all");
+      hub.setEmpFilter?.(filter);
+      hub.setQuery?.(key, "hub-empenhos", true);
+      hub.toggleEmp?.(key);
+      if (typeof window.switchTab === "function") window.switchTab("siloms_hub", { preserveSublevel: true });
+      return;
+    }
+    if (type === "credito") {
+      const hub = window.SCONT_SILOMS_HUB;
+      if (!hub) return;
+      const ind = String(m.lotacao_indicador || "").trim();
+      if (!ind) {
+        openRemoteSearchItem("empenho", m.id_chave || id, m);
+        return;
+      }
+      hub.setSubtab?.("lotacao");
+      hub.setLotMode?.("todos");
+      hub.toggleIl?.(ind);
+      if (typeof window.switchTab === "function") window.switchTab("siloms_hub", { preserveSublevel: true });
+    }
+  }
+
+  function remoteSearchItem(row) {
+    const type = String(row?.entity_type || "").trim();
+    const entityId = String(row?.entity_id || "").trim();
+    const meta = row?.meta && typeof row.meta === "object" ? row.meta : {};
+    if (!type || !entityId) return null;
+    const title = String(row?.title || entityId);
+    const subtitle = String(row?.subtitle || "");
+    const key = type === "processo"
+      ? cmdNormKey("processo", meta.nr_documento || entityId)
+      : type === "contrato"
+        ? cmdNormKey("contrato", meta.numero_contrato || entityId)
+        : cmdNormKey(type, entityId);
+    return {
+      cat: CMD_REMOTE_CATS[type] || "Busca",
+      label: [title, subtitle].filter(Boolean).join(" · "),
+      key,
+      remote: true,
+      run: () => openRemoteSearchItem(type, entityId, meta),
+    };
+  }
+
+  function clearRemoteSearch() {
+    cs.cmdRemote = [];
+    cs.cmdRemoteQuery = "";
+    cs.cmdRemoteSeq = Number(cs.cmdRemoteSeq || 0) + 1;
+    if (cs.cmdRemoteTimer) { clearTimeout(cs.cmdRemoteTimer); cs.cmdRemoteTimer = null; }
+  }
+
+  function scheduleRemoteSearch() {
+    if (cs.cmdRemoteTimer) { clearTimeout(cs.cmdRemoteTimer); cs.cmdRemoteTimer = null; }
+    const q = String(cs.cmdQuery || "").trim();
+    const seq = Number(cs.cmdRemoteSeq || 0) + 1;
+    cs.cmdRemoteSeq = seq;
+    if (!cs.cmdOpen || q.length < 2) return;
+    cs.cmdRemoteTimer = setTimeout(async () => {
+      cs.cmdRemoteTimer = null;
+      let client = null;
+      try { client = sb(); } catch (_) { client = null; }
+      if (!client || typeof client.rpc !== "function") return;
+      try {
+        const { data, error } = await client.rpc("hub_unified_search", { q, lim: 20 });
+        if (seq !== cs.cmdRemoteSeq || !cs.cmdOpen || String(cs.cmdQuery || "").trim() !== q) return;
+        if (error) {
+          cs.cmdRemote = [];
+          cs.cmdRemoteQuery = "";
+          renderCmdList();
+          return;
+        }
+        const rows = Array.isArray(data) ? data : [];
+        cs.cmdRemote = rows.map(remoteSearchItem).filter(Boolean);
+        cs.cmdRemoteQuery = q;
+        cs.cmdIndex = 0;
+        renderCmdList();
+      } catch (_) {
+        if (seq === cs.cmdRemoteSeq) {
+          cs.cmdRemote = [];
+          cs.cmdRemoteQuery = "";
+          if (cs.cmdOpen) renderCmdList();
+        }
+      }
+    }, 200);
+  }
+
   function filteredCmds() {
     const normalize = text => String(text).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
     const q = normalize(cs.cmdQuery.trim());
     if (!q) return cmdItems();
     const found = [];
-    function search(rows, cat, label, open) {
+    function search(rows, cat, label, open, keyOf) {
       let count = 0;
       for (const row of rows || []) {
         const text = label(row);
         if (!normalize(text).includes(q)) continue;
-        found.push({cat, label:text, run:() => open(row)});
+        found.push({cat, label:text, key: keyOf ? keyOf(row) : "", run:() => open(row)});
         if (++count >= 8) break;
       }
     }
-    search(host().state?.processes, "Quadro", r => [r.doc,r.nome,r.pag].filter(Boolean).join(" · "), r => window.openProcessByNrDoc(r.doc));
+    search(host().state?.processes, "Quadro", r => [r.doc,r.nome,r.pag].filter(Boolean).join(" · "), r => window.openProcessByNrDoc(r.doc), r => cmdNormKey("processo", r.doc));
     const contracts = window.SCONT_SILOMS_HUB;
-    search(contracts?.getContratos(), "Contrato", r => [r.numero_contrato,r.pag,r.fornecedor,r.objeto].filter(Boolean).join(" · "), r => contracts.openContrato(r.numero_contrato));
+    search(contracts?.getContratos(), "Contrato", r => [r.numero_contrato,r.pag,r.fornecedor,r.objeto].filter(Boolean).join(" · "), r => contracts.openContrato(r.numero_contrato), r => cmdNormKey("contrato", r.numero_contrato));
     const mail = window.SCONT_ZIMBRA_HUB;
-    search(mail?.getUnifiedMessages(), "Zimbra", r => [r.subject,r.from_name,r.from_email].filter(Boolean).join(" · "), r => mail.openUnread(r.id));
+    search(mail?.getUnifiedMessages(), "Zimbra", r => [r.subject,r.from_name,r.from_email].filter(Boolean).join(" · "), r => mail.openUnread(r.id), r => cmdNormKey("zimbra", r.id));
     const docs = window.SCONT_SIGADAER_HUB;
-    search(docs?.getOverviewItems(), "SIGADAER", r => [r.numero,r.assunto].filter(Boolean).join(" · "), r => docs.openDoc(r.doc_id));
+    search(docs?.getOverviewItems(), "SIGADAER", r => [r.numero,r.assunto].filter(Boolean).join(" · "), r => docs.openDoc(r.doc_id), r => cmdNormKey("sigadaer", r.doc_id));
+    const seen = new Set(found.map(it => it.key).filter(Boolean));
+    for (const remote of cs.cmdRemote || []) {
+      if (!remote || !remote.key || seen.has(remote.key)) continue;
+      seen.add(remote.key);
+      found.push(remote);
+    }
     return found.concat(cmdItems().filter(i => normalize(i.label+" "+i.cat).includes(q)));
   }
 
@@ -1918,11 +2060,12 @@
     if (!cs.authorized) return;
     ensureOverlays();
     cs.cmdOpen = true; cs.cmdQuery = ""; cs.cmdIndex = 0;
+    clearRemoteSearch();
     const el = document.getElementById("ck-cmd-bg"), inp = document.getElementById("ck-cmd-input");
     if (el) el.classList.add("open");
     if (inp) { inp.value = ""; renderCmdList(); requestAnimationFrame(() => inp.focus()); }
   }
-  function closeCmd() { cs.cmdOpen = false; const el = document.getElementById("ck-cmd-bg"); if (el) el.classList.remove("open"); }
+  function closeCmd() { cs.cmdOpen = false; clearRemoteSearch(); const el = document.getElementById("ck-cmd-bg"); if (el) el.classList.remove("open"); }
 
   async function triggerOnDemandPdfAudit(spec) {
     const al = spec?.data?.alert;

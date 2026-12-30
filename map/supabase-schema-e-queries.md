@@ -2,19 +2,20 @@
 
 > **Uso obrigatório (economia de tokens ICM):** consulte este mapa antes de rodar `mcp__supabase__list_tables` ou varrer `index.html`/`*.js` em busca de consultas ao Supabase. Atualize-o ao adicionar tabelas, migrations ou novas queries.
 
-## 1. Inventário do schema `public` (41 tabelas + view)
+## 1. Inventário do schema `public` (44 tabelas + view)
 
 - **Núcleo (`13`):** `holidays`, `profiles`, `settings`, `scan_runs`, `processes`, `movements`, `notes`, `dispatch_logs`, `internal_handoffs`, `cockpit_agent_status`, `cockpit_jobs`, `cockpit_logs`, `cockpit_inbox`
 - **SILOMS (`13` + 1 view):** `siloms_perfis_catalogo`, `siloms_pdf_audits`, `siloms_fluxos_catalogo`, `siloms_subprocess_docs`, `siloms_contratos`, `siloms_empenhos`, `siloms_liquidacao`, `siloms_lotacao`, `siloms_hub_snapshots`, `siloms_fornecedores`, `siloms_people`, `siloms_contrato_comissoes`, `siloms_subelementos` · View: `v_empenhos_credito_disponivel`
 - **SIGADAER (`7`):** `sigadaer_docs`, `sigadaer_pendencias`, `sigadaer_processos`, `sigadaer_frases`, `sigadaer_patterns`, `sigadaer_triage`, `sigadaer_destinatarios`
 - **Zimbra (`3`):** `zimbra_sync_state`, `zimbra_messages`, `zimbra_style_patterns` *(RLS: `mailbox = 'pessoal'` restrito ao Gestor)*
 - **RACS e fluxos (`5`):** `contract_event_workflows`, `racs_snapshots`, `racs_excecoes`, `racs_coletas`, `racs_preparacoes`
-- **Tabelas futuras previstas no Bloco B/C (ainda não criadas em `main`):** `hub_entity_links`, `rite_evidence_suggestions` (referenciadas com fallback defensivo em `hub-eventos.js`, `hub-siloms.js` e `hub-zimbra.js`).
+- **Bloco B/C (criadas pela migration 20, aplicada no Supabase):** `hub_entity_links`, `rite_evidence_suggestions`, `compras_gov_contratos` (RLS + Realtime; referenciadas com fallback defensivo em `hub-eventos.js`, `hub-siloms.js` e `hub-zimbra.js`).
 
 ## 2. Migrations em `scont-agent/sql/` (numeração livre)
 
 - Últimas migrations existentes: `16_contract_event_workflows.sql`, `17_sigadaer_destinatarios.sql`, `18_racs.sql`, `19_racs_cockpit_jobs.sql`, `20_entity_links_and_rite_evidence.sql` (em `feat/racs-automacao`).
-- **Próxima numeração livre:** começar em **`21_`** (ex.: `21_unified_search_rpc.sql`; nunca reutilizar `18_`–`20_`).
+- **Aplicadas no Supabase (projeto `bibuovyeyhcfolodkusb`):** `18_racs.sql` (`racs`), `19_racs_cockpit_jobs.sql` (`racs_cockpit_jobs`), `20_entity_links_and_rite_evidence.sql` (`entity_links_and_rite_evidence`) e `21_unified_search_rpc.sql` (`unified_search_rpc`). A RPC `public.hub_unified_search(q text, lim integer default 20)` é `SECURITY INVOKER` com `search_path = public`, `EXECUTE` só para `authenticated`, e alimenta a command palette do `cockpit.js`.
+- **Próxima numeração livre:** **`22_`** (nunca reutilizar `18_`–`21_`).
 
 ## 3. Pontos exatos de leitura/escrita no front-end (`scont-basm`)
 
