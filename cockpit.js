@@ -2237,10 +2237,14 @@
         : tipo === "pendente_assinatura" ? "pendente_assinatura"
           : tipo === "solicitacao" ? "solicitacao"
             : "empenho";
-      hub.setSubtab?.("empenhos");
+      if (hub.setFinLens) {
+        hub.setFinLens(filter === "pendente_assinatura" ? "assinaturas" : "empenhos");
+      } else {
+        hub.setSubtab?.("empenhos");
+      }
       hub.setEmpYear?.("all");
-      hub.setEmpFilter?.(filter);
-      hub.setQuery?.(key, "hub-empenhos", true);
+      if (filter !== "pendente_assinatura") hub.setEmpFilter?.(filter);
+      hub.setQuery?.(key, filter === "pendente_assinatura" ? "hub-assinaturas" : "hub-empenhos", true);
       hub.toggleEmp?.(key);
       if (typeof window.switchTab === "function") window.switchTab("siloms_hub", { preserveSublevel: true });
       return;
@@ -2253,7 +2257,8 @@
         openRemoteSearchItem("empenho", m.id_chave || id, m);
         return;
       }
-      hub.setSubtab?.("lotacao");
+      if (hub.setFinLens) hub.setFinLens("creditos");
+      else hub.setSubtab?.("lotacao");
       hub.setLotMode?.("todos");
       hub.toggleIl?.(ind);
       if (typeof window.switchTab === "function") window.switchTab("siloms_hub", { preserveSublevel: true });

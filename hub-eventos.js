@@ -1229,9 +1229,11 @@
   function renderEventosTab() {
     if (!ev.loaded && !ev.loading) loadAll(false);
     const q = norm(ev.q);
-    const unstartedRadar = getUnstartedRadarAlerts();
+    const allRadar = getRadarAlertsRaw();
+    const unstartedRadar = allRadar.filter((al) => !findEventForAlertKey(al.key));
     const activeEvents = ev.events.filter((x) => x.status === "ativo");
     const closedEvents = ev.events.filter((x) => x.status !== "ativo");
+    const dilOpenCount = (window.SCONT_SILOMS_HUB?.getPendingDiligenciasSummary?.()?.openLogCount) || 0;
 
     const filterEvent = (x) => {
       if (!q) return true;
@@ -1239,39 +1241,53 @@
     };
 
     const listEvents = (ev.filter === "ativos" ? activeEvents : (ev.filter === "concluidos" ? closedEvents : ev.events)).filter(filterEvent);
-    const filteredRadar = unstartedRadar.filter((al) => !q || norm(`${al.numero_contrato} ${al.empresa} ${al.tipo_alerta} ${al.resumo} ${al.fiscal}`).includes(q));
+    const filteredRadar = allRadar.filter((al) => !q || norm(`${al.numero_contrato} ${al.empresa} ${al.tipo_alerta} ${al.resumo} ${al.fiscal}`).includes(q));
+    const isDilLens = ev.filter === "diligencias";
+    const isRadarLens = ev.filter === "radar";
 
     let selected = ev.events.find((x) => x.id === ev.selectedId) || listEvents[0] || activeEvents[0] || ev.events[0] || null;
     if (selected && !ev.selectedId && !isMobileViewport()) {
       ev.selectedId = selected.id;
     }
 
-    const mobileShowDetail = isMobileViewport() && ev.mobileDetailOpen && Boolean(selected);
+    const mobileShowDetail = !isDilLens && !isRadarLens && isMobileViewport() && ev.mobileDetailOpen && Boolean(selected);
+    const dilHistoryHTML = isDilLens && window.SCONT_SILOMS_HUB?.renderDiligenciasHistoryHTML
+      ? window.SCONT_SILOMS_HUB.renderDiligenciasHistoryHTML(ev.q)
+      : "";
 
     return `
-      <div class="ev-hub-root ${mobileShowDetail ? "is-mobile-detail" : ""}">
+      <div class="ev-hub-root ${mobileShowDetail ? "is-mobile-detail" : ""} ${isDilLens || isRadarLens ? "is-full-width" : ""}">
         ${!mobileShowDetail ? `
           <div class="ev-list-col">
             <div class="ev-top-actions">
               <div class="sh-chips">
                 <button type="button" class="filter-chip ${ev.filter === "ativos" ? "active" : ""}" onclick="window.SCONT_EVENTOS.setFilter('ativos')">Ativos (${activeEvents.length})</button>
-                <button type="button" class="filter-chip ${ev.filter === "radar" ? "active" : ""}" onclick="window.SCONT_EVENTOS.setFilter('radar')">Alertas no radar (${unstartedRadar.length})</button>
+                <button type="button" class="filter-chip ${ev.filter === "radar" ? "active" : ""}" onclick="window.SCONT_EVENTOS.setFilter('radar')">Radar acionável (${allRadar.length})</button>
+                <button type="button" class="filter-chip ${ev.filter === "diligencias" ? "active" : ""}" onclick="window.SCONT_EVENTOS.setFilter('diligencias')">Diligências (${dilOpenCount})</button>
                 <button type="button" class="filter-chip ${ev.filter === "concluidos" ? "active" : ""}" onclick="window.SCONT_EVENTOS.setFilter('concluidos')">Encerrados (${closedEvents.length})</button>
                 <button type="button" class="filter-chip ${ev.filter === "todos" ? "active" : ""}" onclick="window.SCONT_EVENTOS.setFilter('todos')">Todos (${ev.events.length})</button>
               </div>
-              <button type="button" class="ck-btn primary" onclick="window.SCONT_EVENTOS.toggleCreate(true)">+ Novo Evento</button>
+              <button type="button" class="ck-btn primary" onclick="window.SCONT_EVENTOS.toggleCreate(true)">+ Novo Rito</button>
             </div>
 
             <div class="ev-search-row">
-              <input type="search" class="ck-input" placeholder="Buscar por contrato, rito (reajuste, prorrogação, reequilíbrio), responsável ou SIGAD…" value="${esc(ev.q)}" oninput="window.SCONT_EVENTOS.setQuery(this.value)" />
+              <input type="search" class="ck-input" placeholder="Buscar por contrato, rito, diligência, fiscal, responsável ou SIGAD…" value="${esc(ev.q)}" oninput="window.SCONT_EVENTOS.setQuery(this.value)" />
             </div>
 
             ${ev.creating ? renderCreateModalInlineHTML() : ""}
 
-            ${ev.filter !== "radar" ? `
+            ${ev.filter === "ativos" && unstartedRadar.length ? `
+              <button type="button" class="sh-radar-hint-bar" onclick="window.SCONT_EVENTOS.setFilter('radar')">
+                <span><strong>${unstartedRadar.length}</strong> alerta${unstartedRadar.length === 1 ? "" : "s"} no radar sem rito iniciado (prorrogação / reajuste)</span>
+                <span class="sh-radar-hint-cta">Abrir radar ›</span>
+              </button>` : ""}
+
+            ${isDilLens ? dilHistoryHTML : ""}
+
+            ${!isRadarLens && !isDilLens ? `
               <div class="ev-list-stack">
                 ${!listEvents.length ? `
-                  <div class="glass-card sh-empty">Nenhum evento contratual em acompanhamento neste filtro. Inicie a partir de um alerta do radar ou clique em <strong>+ Novo Evento</strong>.</div>
+                  <div class="glass-card sh-empty">Nenhum rito contratual neste filtro. Abra o <strong>Radar acionável</strong> ou clique em <strong>+ Novo Rito</strong>.</div>
                 ` : listEvents.map((row) => {
                   const prog = computeEventProgress(row);
                   const rito = RITO_META[row.tipo_rito] || RITO_META.reajuste_repactuacao;
@@ -1295,27 +1311,36 @@
                 }).join("")}
               </div>` : ""}
 
-            ${(ev.filter === "radar" || ev.filter === "ativos" || ev.filter === "todos") && filteredRadar.length ? `
-              <div class="ev-radar-sec">
-                <div class="ev-radar-sec-title">Alertas prontos para iniciar acompanhamento (${filteredRadar.length})</div>
-                <div class="ev-list-stack">
-                  ${filteredRadar.map((al) => `
+            ${isRadarLens ? `
+              <div class="ev-list-stack">
+                ${!filteredRadar.length ? `
+                  <div class="glass-card sh-empty">Nenhum contrato com alerta de prorrogação ou reajuste no radar.</div>
+                ` : filteredRadar.map((al) => {
+                  const linkedEv = findEventForAlertKey(al.key);
+                  const dilAtiva = al.diligenciaAtiva || window.SCONT_SILOMS_HUB?.getDiligenciaAtivaForContrato?.(al.numero_contrato, al.tipo_alerta);
+                  return `
                     <article class="glass-card ev-radar-card">
                       <div class="ev-card-top">
                         <strong>${esc(al.numero_contrato)}</strong>
                         <span class="sh-pill ${al.urgencia === "err" ? "err" : "warn"}">${esc(al.tipo_alerta)}</span>
+                        ${linkedEv ? `<span class="sh-pill info">Rito vinculado</span>` : `<span class="sh-pill">Sem rito</span>`}
+                        ${dilAtiva ? `<span class="sh-pill ok">Diligência enviada</span>` : ""}
                       </div>
                       <div class="ev-card-next">${esc(al.resumo)}</div>
-                      <div class="ev-radar-foot">
-                        <span class="sh-ctt-meta">${esc(al.empresa || "")}</span>
-                        <button type="button" class="ck-btn primary" style="height:30px;font-size:12px;" onclick="window.SCONT_EVENTOS.startFromAlert('${esc(al.key)}')">Iniciar rito ›</button>
+                      <div class="sh-ctt-meta">${esc(al.empresa || "")}${al.fiscal ? ` · Fiscal: ${esc(al.fiscal)}` : ""}${al.prazo ? ` · ${esc(al.prazo)}` : ""}</div>
+                      <div class="ev-radar-foot" style="gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+                        <button type="button" class="ck-btn quiet" style="height:28px;font-size:11.5px;" onclick="window.SCONT_SILOMS_HUB?.openContratoFromContext?.('${esc(al.numero_contrato)}','Ritos & Diligências')">Contrato</button>
+                        <button type="button" class="ck-btn" style="height:28px;font-size:11.5px;" onclick="window.SCONT_SILOMS_HUB?.openComposeDil?.('${esc(al.key)}')">Notificar Fiscal</button>
+                        ${linkedEv
+                          ? `<button type="button" class="ck-btn primary" style="height:28px;font-size:11.5px;" onclick="window.SCONT_EVENTOS.openEventOrAlert('${esc(linkedEv.id)}')">Abrir rito ›</button>`
+                          : `<button type="button" class="ck-btn primary" style="height:28px;font-size:11.5px;" onclick="window.SCONT_EVENTOS.startFromAlert('${esc(al.key)}')">Iniciar rito ›</button>`}
                       </div>
-                    </article>`).join("")}
-                </div>
+                    </article>`;
+                }).join("")}
               </div>` : ""}
           </div>` : ""}
 
-        ${(!isMobileViewport() || mobileShowDetail) ? `
+        ${(!isDilLens && !isRadarLens && (!isMobileViewport() || mobileShowDetail)) ? `
           <div class="ev-detail-col">
             ${renderEventDetailPaneHTML(selected)}
           </div>` : ""}
@@ -1374,9 +1399,9 @@
       }
     }
     if (window.SCONT_SILOMS_HUB?.openMobileSection) {
-      window.SCONT_SILOMS_HUB.openMobileSection("eventos");
+      window.SCONT_SILOMS_HUB.openMobileSection("ritos", { preserveRitoFilter: true });
     } else if (window.SCONT_SILOMS_HUB?.setSubtab) {
-      window.SCONT_SILOMS_HUB.setSubtab("eventos");
+      window.SCONT_SILOMS_HUB.setSubtab("ritos");
     }
     if (host().switchTab) host().switchTab("siloms_hub", { preserveSublevel: true });
     rerenderHost();

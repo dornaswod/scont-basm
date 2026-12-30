@@ -10720,3 +10720,330 @@ textarea,
   .radar-pre-sub { white-space: normal; line-height: 1.3; }
   .radar-pre-list { grid-template-columns: 1fr; }
 }
+
+/* ==========================================================================
+ * S3 — ENXUGAMENTO CONTRATOS (3 MODULOS) + DOSSIE 360 COLAPSAVEL + FINANCEIRO
+ * ========================================================================== */
+
+.sh-ctx-back-bar {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.sh-ctx-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #164f92;
+  background: rgba(30, 100, 183, 0.08);
+  border-radius: 999px;
+}
+.sh-ctx-back-btn:hover { background: rgba(30, 100, 183, 0.14); }
+
+.sh-hero-emp-btn {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.sh-pill.cg-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: rgba(15, 118, 110, 0.1);
+  color: #0f5f59;
+  border: 1px solid rgba(15, 118, 110, 0.18);
+}
+
+.sh-autonomia-warn {
+  color: #b45309;
+  font-weight: 700;
+}
+
+.sh-via-tag {
+  font-size: 9.5px;
+  font-weight: 600;
+  opacity: 0.78;
+  margin-left: 2px;
+}
+
+/* Dossiê 360° — seções colapsáveis animadas (ScontMotion.flipAccordion + .mo-chev) */
+.sh-dossie-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 0;
+  border-top: none;
+}
+.sh-dossie-acc {
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(15, 42, 82, 0.09);
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.sh-dossie-acc.is-expanded {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(15, 42, 82, 0.14);
+  box-shadow: 0 2px 10px rgba(10, 35, 70, 0.045);
+}
+.sh-dossie-head {
+  width: 100%;
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 11px 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: background-color 0.14s ease;
+}
+.sh-dossie-head:hover { background: rgba(15, 42, 82, 0.025); }
+.sh-dossie-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.sh-dossie-ico {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(30, 100, 183, 0.09);
+  color: #164f92;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.sh-dossie-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-title);
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-dossie-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.sh-dossie-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.sh-dossie-head .mo-chev {
+  color: #64748b;
+  flex-shrink: 0;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sh-dossie-acc.is-expanded .sh-dossie-head .mo-chev {
+  transform: rotate(180deg);
+}
+.sh-dossie-body {
+  padding: 2px 13px 13px;
+  border-top: 1px solid rgba(15, 42, 82, 0.06);
+}
+.sh-detail-subbox {
+  padding: 10px 11px;
+  border-radius: 11px;
+  background: rgba(246, 248, 252, 0.72);
+  border: 1px solid rgba(15, 42, 82, 0.06);
+  margin-top: 9px;
+}
+.sh-dossie-cta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 0 6px;
+}
+.sh-dossie-cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sh-mini-row.err-tint {
+  background: rgba(184, 50, 39, 0.055);
+  border-color: rgba(184, 50, 39, 0.16);
+}
+.sh-mini-row.credit-tint {
+  background: rgba(27, 122, 80, 0.05);
+  border-color: rgba(27, 122, 80, 0.16);
+}
+.sh-cg-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(15, 118, 110, 0.06);
+  border: 1px solid rgba(15, 118, 110, 0.15);
+}
+
+/* Subaba 2 — Financeiro (4 lentes segmentadas estilo Apple) */
+.sh-fin-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 2px;
+}
+.sh-fin-lenses {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(15, 42, 82, 0.065);
+  border: 1px solid rgba(15, 42, 82, 0.06);
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+.sh-fin-lens {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 6px 11px;
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 12.2px;
+  font-weight: 600;
+  color: #3f5269;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.sh-fin-lens:hover { color: var(--text-title); }
+.sh-fin-lens.active {
+  background: #FFFFFF;
+  color: var(--text-title);
+  box-shadow: 0 1px 4px rgba(10, 35, 70, 0.10);
+}
+.sh-fin-lens-cnt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(15, 42, 82, 0.09);
+  color: #33465c;
+}
+.sh-fin-lens.active .sh-fin-lens-cnt {
+  background: rgba(30, 100, 183, 0.12);
+  color: #164f92;
+}
+.sh-fin-lens-cnt.is-alert {
+  background: rgba(184, 50, 39, 0.13);
+  color: #991b1b;
+}
+.sh-fin-lens-cnt.is-credit {
+  background: rgba(27, 122, 80, 0.14);
+  color: #165e3e;
+}
+
+.sh-sig-row.is-p1 {
+  border-left: 3px solid rgba(184, 50, 39, 0.55);
+}
+.sh-emp-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sh-emp-quick-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.sh-il-matches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+.sh-liq-gargalo-btn.is-alert {
+  background: #b83227 !important;
+  border-color: #b83227 !important;
+  color: #FFFFFF !important;
+}
+.sh-liq-gargalo-btn.is-alert-outline {
+  border-color: rgba(184, 50, 39, 0.42);
+  color: #991b1b;
+  background: rgba(184, 50, 39, 0.06);
+}
+
+/* Subaba 3 — Ritos & Diligências (sem cards duplicados) */
+.ev-hub-root.is-full-width {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sh-radar-hint-bar {
+  width: 100%;
+  appearance: none;
+  border: 1px solid rgba(180, 83, 9, 0.22);
+  background: rgba(255, 149, 0, 0.08);
+  color: #7c3806;
+  border-radius: 11px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+.sh-radar-hint-bar:hover {
+  background: rgba(255, 149, 0, 0.14);
+  border-color: rgba(180, 83, 9, 0.34);
+}
+.sh-radar-hint-cta {
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .sh-fin-bar { align-items: stretch; }
+  .sh-fin-lenses { width: 100%; }
+  .sh-dossie-title { white-space: normal; line-height: 1.25; }
+  .sh-hero-emp-btn { margin-left: 0; width: 100%; justify-content: center; }
+  .sh-dossie-cta-row { flex-direction: column; align-items: stretch; }
+  .sh-dossie-cta-secondary { justify-content: flex-end; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sh-dossie-head .mo-chev, .sh-fin-lens, .sh-dossie-acc { transition: none !important; }
+}
