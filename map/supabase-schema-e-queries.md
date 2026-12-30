@@ -2,10 +2,10 @@
 
 > **Uso obrigatório (economia de tokens ICM):** consulte este mapa antes de rodar `mcp__supabase__list_tables` ou varrer `index.html`/`*.js` em busca de consultas ao Supabase. Atualize-o ao adicionar tabelas, migrations ou novas queries.
 
-## 1. Inventário do schema `public` (44 tabelas + view)
+## 1. Inventário do schema `public` (44 tabelas + 4 views)
 
 - **Núcleo (`13`):** `holidays`, `profiles`, `settings`, `scan_runs`, `processes`, `movements`, `notes`, `dispatch_logs`, `internal_handoffs`, `cockpit_agent_status`, `cockpit_jobs`, `cockpit_logs`, `cockpit_inbox`
-- **SILOMS (`13` + 1 view):** `siloms_perfis_catalogo`, `siloms_pdf_audits`, `siloms_fluxos_catalogo`, `siloms_subprocess_docs`, `siloms_contratos`, `siloms_empenhos`, `siloms_liquidacao`, `siloms_lotacao`, `siloms_hub_snapshots`, `siloms_fornecedores`, `siloms_people`, `siloms_contrato_comissoes`, `siloms_subelementos` · View: `v_empenhos_credito_disponivel`
+- **SILOMS (`13` + 4 views):** `siloms_perfis_catalogo`, `siloms_pdf_audits`, `siloms_fluxos_catalogo`, `siloms_subprocess_docs`, `siloms_contratos`, `siloms_empenhos`, `siloms_liquidacao`, `siloms_lotacao`, `siloms_hub_snapshots`, `siloms_fornecedores`, `siloms_people`, `siloms_contrato_comissoes`, `siloms_subelementos` · Views (`SECURITY INVOKER`): `v_empenhos_credito_disponivel`, `v_contrato_financeiro_360`, `v_empenho_pipeline_pendente`, `v_processos_competencia_scont`
 - **SIGADAER (`7`):** `sigadaer_docs`, `sigadaer_pendencias`, `sigadaer_processos`, `sigadaer_frases`, `sigadaer_patterns`, `sigadaer_triage`, `sigadaer_destinatarios`
 - **Zimbra (`3`):** `zimbra_sync_state`, `zimbra_messages`, `zimbra_style_patterns` *(RLS: `mailbox = 'pessoal'` restrito ao Gestor)*
 - **RACS e fluxos (`5`):** `contract_event_workflows`, `racs_snapshots`, `racs_excecoes`, `racs_coletas`, `racs_preparacoes`
@@ -14,8 +14,8 @@
 ## 2. Migrations em `scont-agent/sql/` (numeração livre)
 
 - Últimas migrations existentes: `16_contract_event_workflows.sql`, `17_sigadaer_destinatarios.sql`, `18_racs.sql`, `19_racs_cockpit_jobs.sql`, `20_entity_links_and_rite_evidence.sql` (em `feat/racs-automacao`).
-- **Aplicadas no Supabase (projeto `bibuovyeyhcfolodkusb`):** `18_racs.sql` (`racs`), `19_racs_cockpit_jobs.sql` (`racs_cockpit_jobs`), `20_entity_links_and_rite_evidence.sql` (`entity_links_and_rite_evidence`) e `21_unified_search_rpc.sql` (`unified_search_rpc`). A RPC `public.hub_unified_search(q text, lim integer default 20)` é `SECURITY INVOKER` com `search_path = public`, `EXECUTE` só para `authenticated`, e alimenta a command palette do `cockpit.js`.
-- **Próxima numeração livre:** **`22_`** (nunca reutilizar `18_`–`21_`).
+- **Aplicadas no Supabase (projeto `bibuovyeyhcfolodkusb`):** `18_racs.sql` (`racs`), `19_racs_cockpit_jobs.sql` (`racs_cockpit_jobs`), `20_entity_links_and_rite_evidence.sql` (`entity_links_and_rite_evidence`), `21_unified_search_rpc.sql` (`unified_search_rpc`), `22_`–`23_` (`zimbra_direction_and_rite_audit`) e **`24_hub_intelligence_views_and_hardening.sql`** (`hub_intelligence_views_and_hardening`: hardening de Security/Performance Advisors + `normalize_contrato_canon` + views `v_contrato_financeiro_360`, `v_empenho_pipeline_pendente` e `v_processos_competencia_scont`).
+- **Próxima numeração livre:** **`25_`** (nunca reutilizar `18_`–`24_`).
 
 ## 3. Pontos exatos de leitura/escrita no front-end (`scont-basm`)
 
