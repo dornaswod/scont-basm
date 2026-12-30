@@ -69,6 +69,8 @@
     showLotConfig: false,
     showFlowConfig: false,
     contratos: [],
+    contratoRawCache: {},
+    contratoRawPending: {},
     comissoesByContrato: {},
     empenhos: [],
     fornecedoresByCode: new Map(),
@@ -340,7 +342,7 @@
     hs.loading = true;
     try {
       const [cRes, comRes, eRes1, eRes2, eRes3, eRes4, lRes, ilRes, sRes] = await Promise.all([
-        sb().from("siloms_contratos").select("*").order("prazo_vigencia_dias", { ascending: true, nullsFirst: false }).limit(500),
+        sb().from("siloms_contratos").select("numero_contrato,cod_contrato,pag,fornecedor,objeto,ug_exec,ug_resp,ug_fisc,status,tipo,acao,valor_total,valor_a_empenhar,valor_empenhado,valor_liquidado,saldo_a_faturar,data_inicio,data_final,prazo_execucao_dias,prazo_vigencia_dias,rsc_pendencias,rsc_total_pendentes,meta_gestao,updated_at").order("prazo_vigencia_dias", { ascending: true, nullsFirst: false }).limit(500),
         sb().from("siloms_contrato_comissoes").select("*").limit(2000),
         sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).range(0, 999),
         sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).range(1000, 1999),
@@ -636,11 +638,70 @@
 
   function isLegacyPlanilhaContrato(c) {
     if (!c) return true;
-    const rawOrig = norm(c?.raw?.origem);
+    const rawObj = c?.raw && typeof c.raw === "object" ? c.raw : null;
+    const rawOrig = norm(rawObj?.origem);
     const statusNorm = norm(c?.status);
     if (rawOrig === "siloms" || rawOrig === "hub_manual") return false;
-    if (rawOrig === "planilha_scont" || statusNorm.includes("planilha")) return true;
+    if (rawOrig === "planilha_scont") return true;
+    if (statusNorm.includes("planilha")) return true;
+    // A projeção estreita da listagem não traz raw; sem origem explícita, mantém o contrato.
     return false;
+  }
+
+  async function ensureContratoRaw(c) {
+    const num = String(c?.numero_contrato || "").trim();
+    if (!num || !sb()) return null;
+    if (c?.raw && typeof c.raw === "object") {
+      hs.contratoRawCache[num] = c.raw;
+      return c.raw;
+    }
+    if (Object.prototype.hasOwnProperty.call(hs.contratoRawCache, num)) {
+      const cached = hs.contratoRawCache[num] || {};
+      if (c) c.raw = cached;
+      return cached;
+    }
+    if (hs.contratoRawPending[num]) return hs.contratoRawPending[num];
+    hs.contratoRawPending[num] = (async () => {
+      try {
+        const { data, error } = await sb()
+          .from("siloms_contratos")
+          .select("numero_contrato,raw")
+          .eq("numero_contrato", num)
+          .maybeSingle();
+        if (error) throw error;
+        const raw = (data && data.raw && typeof data.raw === "object") ? data.raw : {};
+        hs.contratoRawCache[num] = raw;
+        const targets = [c, ...(hs.contratos || [])]
+          .filter(Boolean)
+          .filter((x) => String(x.numero_contrato || "").trim() === num);
+        targets.forEach((x) => { x.raw = raw; });
+        return raw;
+      } catch (err) {
+        console.warn("hub-siloms ensureContratoRaw:", err);
+        return {};
+      } finally {
+        delete hs.contratoRawPending[num];
+      }
+    })();
+    return hs.contratoRawPending[num];
+  }
+
+  function requestContratoRaw(c) {
+    const num = String(c?.numero_contrato || "").trim();
+    if (!num || !sb()) return;
+    if (c.raw && typeof c.raw === "object") {
+      hs.contratoRawCache[num] = c.raw;
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(hs.contratoRawCache, num)) {
+      c.raw = hs.contratoRawCache[num] || {};
+      return;
+    }
+    if (hs.contratoRawPending[num]) return;
+    ensureContratoRaw(c).then((raw) => {
+      if (!raw) return;
+      if (isCurrentTab()) rerender();
+    });
   }
 
   function getContratoTipo(c) {
@@ -1309,6 +1370,7 @@
           <div class="zm-empty-sub">Selecione um contrato na lista ao lado ou ajuste os filtros.</div>
         </div>`;
     }
+    requestContratoRaw(c);
     const lk = getLinksForContrato(c);
     const meta = c.meta_gestao || {};
     const dias = c.prazo_vigencia_dias;
@@ -3686,6 +3748,8 @@
       hs.expandedCtt = num;
       hs.mobileDetailOpen = true;
       hs.editingMetaCtt = "";
+      const selected = (hs.contratos || []).find((x) => String(x.numero_contrato) === String(num));
+      if (selected) requestContratoRaw(selected);
       rerender();
     },
     closeMobileDetail() {
@@ -4013,6 +4077,8 @@
       hs.expandedCtt = num;
       hs.mobileDetailOpen = true;
       hs.mobileLevel = "section";
+      const selected = (hs.contratos || []).find((x) => String(x.numero_contrato) === String(num));
+      if (selected) requestContratoRaw(selected);
       if (host().switchTab) host().switchTab("siloms_hub", { preserveSublevel: true });
     },
     openDiligencias() {

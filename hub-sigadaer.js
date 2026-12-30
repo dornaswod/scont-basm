@@ -193,6 +193,8 @@
       error: "",
     },
     detailCache: {}, // doc_id -> { loading, error, encaminhamentos, anexos, expedicoes, loadedAt }
+    docRawCache: {},
+    docRawPending: {},
     exportState: {}, // doc_id -> { loading, url, filename, error }
     docUi: {}, // doc_id -> per-doc AI mode, composer, frases picker, exec state, localQueue
     pendingJobs: {}, // jobId -> { type, docId, scope, aiMode, ... }
@@ -792,6 +794,72 @@
     return next;
   }
 
+  async function ensureDocRaw(docOrId) {
+    const did = String(typeof docOrId === "object" && docOrId ? docOrId.doc_id : (docOrId || "")).trim();
+    if (!did || !sb()) return null;
+    const doc = typeof docOrId === "object" && docOrId
+      ? docOrId
+      : (sg.docs.find((d) => String(d.doc_id) === did)
+        || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === did));
+    if (doc?.raw && typeof doc.raw === "object") {
+      sg.docRawCache[did] = doc.raw;
+      return doc.raw;
+    }
+    if (Object.prototype.hasOwnProperty.call(sg.docRawCache, did)) {
+      const cached = sg.docRawCache[did] || {};
+      if (doc) doc.raw = cached;
+      return cached;
+    }
+    if (sg.docRawPending[did]) return sg.docRawPending[did];
+    sg.docRawPending[did] = (async () => {
+      try {
+        const { data, error } = await sb()
+          .from("sigadaer_docs")
+          .select("doc_id,raw")
+          .eq("doc_id", did)
+          .maybeSingle();
+        if (error) throw error;
+        const raw = (data && data.raw && typeof data.raw === "object") ? data.raw : {};
+        sg.docRawCache[did] = raw;
+        const targets = [doc, ...(sg.docs || []), ...((sg.remoteSearch && sg.remoteSearch.items) || [])]
+          .filter(Boolean)
+          .filter((x) => String(x.doc_id) === did);
+        targets.forEach((x) => { x.raw = raw; });
+        return raw;
+      } catch (err) {
+        console.warn("[hub-sigadaer] ensureDocRaw:", err);
+        return {};
+      } finally {
+        delete sg.docRawPending[did];
+      }
+    })();
+    return sg.docRawPending[did];
+  }
+
+  function prefetchDocRaw(docOrId) {
+    const did = String(typeof docOrId === "object" && docOrId ? docOrId.doc_id : (docOrId || "")).trim();
+    if (!did) return;
+    const doc = typeof docOrId === "object" && docOrId
+      ? docOrId
+      : (sg.docs.find((d) => String(d.doc_id) === did)
+        || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === did));
+    if (doc?.raw && typeof doc.raw === "object") {
+      sg.docRawCache[did] = doc.raw;
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(sg.docRawCache, did)) {
+      if (doc) doc.raw = sg.docRawCache[did] || {};
+      return;
+    }
+    if (sg.docRawPending[did]) return;
+    ensureDocRaw(doc || did).then((raw) => {
+      if (!raw) return;
+      const target = sg.docs.find((d) => String(d.doc_id) === did) || doc;
+      if (target) hydrateDocCacheFromDb(target);
+      if (String(sg.selectedKey || "") === `doc:${did}` && isCurrentTab()) rerender();
+    });
+  }
+
   async function trySignCachedStoragePdf(did, doc) {
     if (!sb() || !did) return "";
     const explicitPath = (doc?.raw && typeof doc.raw === "object" && doc.raw.pdf_storage_path)
@@ -891,7 +959,7 @@
     sg.loading = true;
     try {
       const [docsRes, triageRes, patRes, frasesRes, pendRes, procRes, agentRes, recRes] = await Promise.all([
-        sb().from("sigadaer_docs").select("*").order("updated_at", { ascending: false }).limit(2000),
+        sb().from("sigadaer_docs").select("doc_id,caixa,caixas,numero,numero_sigad,nup,nup_norm,contrato_id,tipo,om_origem,assunto,autor,data_documento,ultima_acao,prazo,prazo_date,estado,ultimo_enc,marcadores,nao_lido,deep_link,encaminhamentos,finalidade_tramite,acoes_disponiveis,updated_at").order("updated_at", { ascending: false }).limit(2000),
         sb().from("sigadaer_triage").select("*").order("score_prioridade", { ascending: false }).limit(2000),
         sb().from("sigadaer_patterns").select("*").eq("ativo", true).order("categoria", { ascending: true }).order("confianca", { ascending: false }).limit(200),
         sb().from("sigadaer_frases").select("*").eq("ativo", true).order("uso_count", { ascending: false }).limit(300),
@@ -935,6 +1003,7 @@
           sg.selectedKey = firstKey;
           if (firstKey.startsWith("doc:")) {
             hydrateDocCacheFromDb(first);
+            prefetchDocRaw(first);
           }
         }
       }
@@ -3831,6 +3900,7 @@
       if (!sg.docs.some((d) => String(d.doc_id) === did)) {
         loadAll(true);
       } else {
+        prefetchDocRaw(did);
         window.SCONT_SIGADAER_HUB.loadOficioPdf(did, true);
       }
     },
@@ -3863,7 +3933,7 @@
           nao_lido: Boolean(d.nao_lido),
           prioridade: triage?.prioridade || "",
           resumo: triage?.resumo_curto || d.ultima_acao || "",
-          prazo_iso: prazoIso || "",
+          contrato_id: d.contrato_id, prazo_iso: prazoIso || "",
           dias_prazo: days,
         };
       });
@@ -3967,6 +4037,7 @@
         const doc = sg.docs.find((d) => String(d.doc_id) === did)
           || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === did);
         const cache = doc ? hydrateDocCacheFromDb(doc) : (sg.detailCache[did] || {});
+        if (doc) prefetchDocRaw(doc);
         rerender();
         if (cache?.pdfUrl) {
           scheduleRenderPdfCanvas(did);
@@ -4088,6 +4159,7 @@
       const doc = sg.docs.find((d) => String(d.doc_id) === did)
         || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === did);
       if (!doc) return;
+      await ensureDocRaw(doc);
       const prevCache = hydrateDocCacheFromDb(doc) || sg.detailCache[did] || {};
 
       // 1. Em carregamento automático (silent=true), tenta carregar direto do Storage (instantâneo, sem acionar agente)

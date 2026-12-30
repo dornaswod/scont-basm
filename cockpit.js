@@ -1897,7 +1897,7 @@
     }
     search(host().state?.processes, "Quadro", r => [r.doc,r.nome,r.pag].filter(Boolean).join(" · "), r => window.openProcessByNrDoc(r.doc));
     const contracts = window.SCONT_SILOMS_HUB;
-    search(contracts?.getContratos(), "Contrato", r => [r.numero_contrato,r.pag,r.razao_social,r.objeto].filter(Boolean).join(" · "), r => contracts.openContrato(r.numero_contrato));
+    search(contracts?.getContratos(), "Contrato", r => [r.numero_contrato,r.pag,r.fornecedor,r.objeto].filter(Boolean).join(" · "), r => contracts.openContrato(r.numero_contrato));
     const mail = window.SCONT_ZIMBRA_HUB;
     search(mail?.getUnifiedMessages(), "Zimbra", r => [r.subject,r.from_name,r.from_email].filter(Boolean).join(" · "), r => mail.openUnread(r.id));
     const docs = window.SCONT_SIGADAER_HUB;
@@ -9232,7 +9232,7 @@
     empModalState.loadingData = true;
     try {
       const [cRes, eRes1, eRes2, lRes] = await Promise.all([
-        sb().from("siloms_contratos").select("*").order("numero_contrato", { ascending: true }).limit(500),
+        sb().from("siloms_contratos").select("numero_contrato,cod_contrato,pag,fornecedor,objeto,ug_exec,ug_resp,ug_fisc,status,tipo,acao,valor_total,valor_a_empenhar,valor_empenhado,valor_liquidado,saldo_a_faturar,data_inicio,data_final,prazo_execucao_dias,prazo_vigencia_dias,rsc_pendencias,rsc_total_pendentes,meta_gestao,updated_at").order("numero_contrato", { ascending: true }).limit(500),
         sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).range(0, 999),
         sb().from("siloms_empenhos").select("*").order("updated_at", { ascending: false }).range(1000, 1999),
         sb().from("siloms_lotacao").select("*").order("saldo", { ascending: false }).limit(500),

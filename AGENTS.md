@@ -14,6 +14,7 @@ Front-end estático (PWA vanilla HTML/CSS/JS) publicado no **GitHub Pages**, int
 | Tarefa | Arquivo |
 |---|---|
 | Estrutura de views, 5 abas, `+ Novo`, prioridade e layout mobile | [map/frontend-views.md](map/frontend-views.md) |
+| Schema Supabase (41 tabelas), migrations livres e linhas exatas das queries `.from()` | [map/supabase-schema-e-queries.md](map/supabase-schema-e-queries.md) |
 | Evolução do Hub e auditoria | [map/contexto-evolucao-hub.md](map/contexto-evolucao-hub.md) |
 | Índice do mapa de front-end | [map/CONTEXT.md](map/CONTEXT.md) |
 | Visão geral da arquitetura híbrida (GitHub Pages + Supabase + iMac BASM) | [skills/arquitetura-hibrida.md](skills/arquitetura-hibrida.md) |

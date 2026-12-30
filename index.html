@@ -10,17 +10,17 @@
   <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: dark)" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=69" />
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=69" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=69" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=70" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=70" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=70" />
   <title>Subseção de Contratos</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
-  <script src="icons.js?v=69"></script>
+  <script src="icons.js?v=70"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=69"></script>
+  <script defer src="motion.js?v=70"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -392,6 +392,7 @@
       .brand-sub { font-size: 11px; margin-top: 1px; }
       .brand-sub-extra { display: none; }
       .header-actions { gap: 6px; }
+      .header-search-btn { display: inline-flex; }
       .icon-pill-btn { width: 32px; height: 32px; }
       .profile-pill-name,
       .profile-pill-chevron { display: none; }
@@ -412,6 +413,8 @@
       gap: 8px;
       flex-shrink: 0;
     }
+
+    .header-search-btn { display: none; }
 
     .icon-pill-btn {
       width: 34px;
@@ -3426,7 +3429,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="motion.css?v=69" />
+  <link rel="stylesheet" href="motion.css?v=70" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -3482,6 +3485,9 @@
             <span aria-hidden="true">+</span>
             <span>Novo</span>
             <svg class="mo-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <button type="button" id="header-search-btn" class="icon-pill-btn header-search-btn" onclick="window.SCONT_COCKPIT && window.SCONT_COCKPIT.openCmd()" aria-label="Buscar no Hub" title="Buscar no Hub">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
           </button>
           <div id="hub-notif-wrap" class="hub-notif-wrap" style="display:none;">
             <button type="button" id="hub-notif-btn" class="icon-pill-btn hub-notif-btn" onclick="window.SCONT_NOTIF && window.SCONT_NOTIF.toggle()" aria-label="Central de atividades e notificações" title="Notificações e execuções em andamento">
@@ -3716,7 +3722,8 @@
       movements: [],
       dispatchLogs: [],
       handoffsByProc: {},
-      aiAssignCache: {}
+      aiAssignCache: {},
+      processHistoryCache: {}
     };
 
     const ui = {
@@ -4137,7 +4144,7 @@
           sb.from('settings').select('*').eq('id', 1).maybeSingle(),
           sb.from('holidays').select('data'),
           sb.from('profiles').select('*').eq('ativo', true).order('posto_grad'),
-          sb.from('processes').select('*').neq('coluna_kanban', 'arquivado').order('dias_uteis_parado', { ascending: false }),
+          sb.from('processes').select('id,nr_documento,pag,nome_objeto,fluxo,categoria,peso,sla_interno_dias,coluna_kanban,ug_atual,setor_atual,data_ultima_movimentacao,dias_uteis_parado,ultimo_despacho_autor,ultimo_despacho_data,ultimo_despacho_texto,arquivado_siloms,siloms_hash,responsavel_id,atribuido_em,marcado_despachado_em,sigad_oficio,cju_status,cju_enviado_em,cju_previsao_retorno,cju_confirmacao_pendente,snooze_ate,snooze_motivo,apple_reminder_id,apple_reminder_synced_at,created_at,updated_at,etapa_interna,ultimo_feito,proximo_passo,ultima_tramitacao_interna_em,ultimo_despacho_handoff_hash,cju_notificado_em,data_criacao,dias_uteis_total,siloms_detail_url,sigad,observacoes,prioridade_gestor,prioridade_motivo,prioridade_definida_em,categoria_manual,na_minha_caixa').neq('coluna_kanban', 'arquivado').order('dias_uteis_parado', { ascending: false }),
           sb.from('movements').select('*').order('detectado_em', { ascending: false }).limit(80),
           sb.from('dispatch_logs').select('militar_id, dias_uteis').limit(400)
         ]);
@@ -4264,7 +4271,7 @@
         id: m.id,
         doc: m.nr_documento,
         tipoEvento: m.tipo_evento,
-        hora: fmtDateTimeBR(m.detectado_em),
+        detectedAt: m.detectado_em, hora: fmtDateTimeBR(m.detectado_em),
         evento: meta.label,
         categoria: meta.cat,
         cor: meta.cor,
@@ -5622,6 +5629,7 @@
     async function runAiAssigneeReasoning(doc) {
       const p = state.processes.find(x => x.doc === doc);
       if (!p) return;
+      await ensureProcessHistory(p);
       const hostEl = document.getElementById(`ai-assign-reason-slot-${doc}`);
       const btnEl = document.getElementById(`ai-assign-btn-${doc}`);
       const localSug = suggestAssigneeForProcess(p);
@@ -5966,7 +5974,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=69';
+          s.src = 'pag-pdf.js?v=70';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -6039,7 +6047,7 @@
       }
       _renderedTab = ui.tab;
       if (ui.tab === 'overview') {
-        container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${renderOverview()}</div></div>`;
+        container.innerHTML = `<div class="scroll-view"><div class="view-inner ${animCls}">${isGestor() && ui.management ? '<button class="decision-return" onclick="ui.management=false;renderAll()">‹ Central de Decisão</button>' : ''}${renderOverview()}</div></div>`;
         restoreCurrentTabScroll();
         if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(container.querySelector('.view-inner'), { scope: 'overview' });
       } else if (ui.tab === 'siloms_hub' && window.SCONT_SILOMS_HUB) {
@@ -6183,7 +6191,7 @@
       if (kind === 'siloms_proc') {
         openDetailSheet(payload);
       } else if (kind === 'cabine') {
-        switchTab('cockpit');
+        switchTab('cockpit'); window.SCONT_NOTIF?.openJob(payload);
       } else if (kind === 'sigadaer_doc') {
         if (window.SCONT_SIGADAER_HUB?.openItemFromContract) {
           window.SCONT_SIGADAER_HUB.openItemFromContract(`doc:${payload}`);
@@ -6192,8 +6200,7 @@
         }
       } else if (kind === 'zimbra_msg') {
         if (window.SCONT_ZIMBRA_HUB?.selectMessage) {
-          window.SCONT_ZIMBRA_HUB.selectMessage(payload);
-          switchTab('zimbra_hub', { preserveSublevel: true });
+          window.SCONT_ZIMBRA_HUB.openUnread(payload);
         } else {
           switchTab('zimbra_hub');
         }
@@ -6528,7 +6535,70 @@
         </article>`;
     }
 
+    function renderDecisionCenter() {
+      const groups = ['Exige minha decisão','Prazos críticos','Aguardando terceiros','Novidades','A confirmar'];
+      const buckets = groups.map(() => new Map());
+      function add(group, key, title, detail, kind, payload, rank = 0) {
+        buckets[group].set(key, {key,title,detail,kind,payload,rank});
+      }
+      const today = new Date().toLocaleDateString('sv-SE');
+      const docs = new Map();
+      for (const p of state.processes) {
+        if (p.coluna === 'arquivado') continue;
+        docs.set(String(p.doc), p);
+        const status = getProcessStatus(p);
+        const owner = getMember(p.assigneeId)?.shortName || 'Sem responsável';
+        const detail = [owner,p.proximoPasso || p.etapaInterna,p.diasParado+' dias úteis sem andamento'].filter(Boolean).join(' · ');
+        const put = (i, reason, rank) => add(i,'p'+p.doc,p.nome,reason+' · '+detail,'siloms_proc',p.doc,rank);
+        const cju = p.cjuStatus === 'enviado_cju';
+        if (p.coluna !== 'scont' || cju) put(2,cju ? 'CJU' : p.setorAtual || p.ugAtual,p.diasParado);
+        else if (p.etapaInterna === 'Revisão Gestor' || (p.assigneeId && p.assigneeId === getActiveProfile()?.id))
+          put(0,'SILOMS · '+p.doc,p.diasParado);
+        const days = cju && p.cjuExpectedDate ? (Date.parse(p.cjuExpectedDate.slice(0,10))-Date.parse(today))/86400000 : Infinity;
+        if (days <= 7) put(1,'Previsão CJU · '+fmtShortDateBR(p.cjuExpectedDate),100-days);
+        else if (['overdue','attention'].includes(status.key) || p.prioridade === 'urgente')
+          put(1,'Controle interno · '+status.label,p.diasParado);
+      }
+      for (const d of window.SCONT_SIGADAER_HUB?.getOverviewItems?.() || []) {
+        const detail = ['SIGADAER',d.numero,d.contrato_id,d.prazo_iso ? 'Prazo '+fmtShortDateBR(d.prazo_iso) : 'Sem prazo registrado'].filter(Boolean).join(' · ');
+        const put = i => add(i,'d'+d.doc_id,d.assunto || d.numero,detail,'sigadaer_doc',d.doc_id,100-(d.dias_prazo ?? 90));
+        if (d.dias_prazo != null && d.dias_prazo <= 7) put(1);
+        if (d.nao_lido) put(3);
+      }
+      for (const c of window.SCONT_SILOMS_HUB?.getContratos?.() || []) {
+        const n = c.prazo_vigencia_dias;
+        if (n != null && n <= 30) add(1,'c'+c.numero_contrato,'Contrato '+c.numero_contrato,
+          [c.fornecedor,'Vigência SILOMS',n<0?'Vencido há '+(-n)+' dias':n===0?'Vence hoje':'Vence em '+n+' dias'].filter(Boolean).join(' · '),'contrato',c.numero_contrato,100-n);
+      }
+      for (const j of window.SCONT_COCKPIT?.getOverviewPendingJobs?.() || [])
+        add(0,'j'+j.id,j.title || 'Conferir lote','Cabine · Aguardando aprovação','cabine',j.id,200);
+      for (const m of window.SCONT_ZIMBRA_HUB?.getUnifiedMessages?.() || [])
+        if (!window.SCONT_ZIMBRA_HUB.isMessageRead(m) && m.direction !== 'outbound')
+          add(3,'m'+m.id,m.subject || 'Sem assunto','Zimbra · '+(m.from_name || m.from_email || 'Não lido'),'zimbra_msg',m.id);
+      const seenAt = Number(localStorage.getItem('scont_seen_mov_'+getActiveProfile()?.id) || 0);
+      for (const m of state.movements || []) {
+        const p = docs.get(String(m.doc));
+        if (p && Date.parse(m.detectedAt)>seenAt && !buckets[3].has('p'+m.doc))
+          add(3,'p'+m.doc,p.nome,m.evento+' · '+m.hora,'siloms_proc',m.doc);
+      }
+      for (const s of window.SCONT_EVENTOS?.getPendingSuggestions?.() || [])
+        add(4,'s'+s.id,s.label,'Revisar evidência do rito','contrato_evento',s.event_id);
+      const count = new Set(buckets.flatMap(g => [...g.keys()])).size;
+      const active = ui.decisionGroup ?? 0;
+      const rows = [...buckets[active].values()].sort((a,b)=>b.rank-a.rank);
+      return `<section class="decision">
+        <header><div><small>SUBSEÇÃO DE CONTRATOS · ${count} ITENS</small><h1>Central de Decisão</h1></div>
+          <button onclick="ui.management=true;renderAll()">Indicadores</button></header>
+        <button class="decision-search" onclick="window.SCONT_COCKPIT?.openCmd()">Buscar contrato, IMR, ofício ou e-mail…</button>
+        <div class="decision-grid"><nav aria-label="Supervisão integral">${groups.map((g,i)=>`<button aria-pressed="${active===i}" onclick="ui.decisionGroup=${i};renderAll()">${g}<b>${buckets[i].size}</b></button>`).join('')}</nav>
+        <section><h2>${groups[active]}</h2>
+        ${active===3 ? `<button onclick="localStorage.setItem('scont_seen_mov_'+getActiveProfile()?.id,Date.now());renderAll()">Marcar movimentações como vistas</button>` : ''}
+        ${rows.map(r=>`<button class="decision-row" data-kind="${esc(r.kind)}" data-key="${esc(r.payload)}" onclick="openOverviewActionItem(this.dataset.kind,this.dataset.key)"><strong>${esc(r.title)}</strong><span>${esc(r.detail)}</span></button>`).join('') || '<p>Nenhum item nos dados carregados.</p>'}
+        </section></div></section>`;
+    }
+
     function renderOverview() {
+      if (isGestor() && !ui.management) return renderDecisionCenter();
       const scoped = getScopedProcesses();
       const scopedMovs = getScopedMovements();
       const totalEmp = state.processes.filter(isEmpenho).length;
@@ -7567,6 +7637,27 @@
     /* ==========================================================================
        GAVETA DE DETALHES + HISTÓRICO COMPLETO SILOMS + TRAMITAÇÃO INTERNA
        ========================================================================== */
+    async function ensureProcessHistory(p) {
+      if (!p || !sb) return;
+      const cacheKey = p.id || p.doc;
+      if (state.processHistoryCache[cacheKey]) {
+        p.historicoSiloms = state.processHistoryCache[cacheKey];
+        return;
+      }
+      try {
+        const { data, error } = await sb.from('processes').select('historico_siloms').eq('id', p.id).maybeSingle();
+        if (!error && data) {
+          const hist = Array.isArray(data.historico_siloms) ? data.historico_siloms : [];
+          state.processHistoryCache[cacheKey] = hist;
+          p.historicoSiloms = hist;
+        } else {
+          state.processHistoryCache[cacheKey] = [];
+        }
+      } catch (_) {
+        state.processHistoryCache[cacheKey] = [];
+      }
+    }
+
     async function openDetailSheet(doc) {
       const p = state.processes.find(x => x.doc === doc);
       if (!p) return;
@@ -7581,6 +7672,8 @@
       ui.chargeClosing = p.coluna === 'externo' ? 'Respeitosamente' : 'Atenciosamente';
       renderDetailSheet();
       document.getElementById('detail-backdrop').classList.add('open');
+      await ensureProcessHistory(p);
+      if (ui.detailDoc === doc) renderDetailSheet();
       await loadHandoffsForProcess(doc);
       if (ui.detailDoc === doc) renderDetailSheet();
     }
@@ -8875,13 +8968,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=69';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=70';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=69';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=70';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -8889,7 +8982,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=69';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=70';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -8897,7 +8990,7 @@
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
-            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=69';
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=70';
             s4.onload = resolve; s4.onerror = reject;
             document.body.appendChild(s4);
           });
@@ -8905,7 +8998,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=69';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=70';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });
@@ -8913,7 +9006,7 @@
         if (!window.SCONT_EVENTOS) {
           await new Promise((resolve, reject) => {
             const se = document.createElement('script');
-            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=69';
+            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=70';
             se.onload = resolve; se.onerror = reject;
             document.body.appendChild(se);
           });

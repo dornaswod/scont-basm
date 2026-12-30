@@ -336,6 +336,8 @@
     if (ev.channel || !sb()) return;
     ev.channel = sb()
       .channel("contract-event-workflows-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "rite_evidence_suggestions" }, () => loadAll(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "hub_entity_links" }, () => loadAll(true))
       .on("postgres_changes", { event: "*", schema: "public", table: "contract_event_workflows" }, () => loadAll(true));
     window.scontWatch(ev,"channel",subscribe,{},() => loadAll(true));
   }
@@ -460,15 +462,24 @@
         .from("contract_event_workflows")
         .update(dbPatch)
         .eq("id", id)
+        .eq("updated_at", prev.updated_at)
         .select("*")
         .single();
       if (error) throw error;
-      ev.events[idx] = { ...data, etapas: reconcileRitoSteps(data.tipo_rito, data.etapas, { possui_mjr: data.possui_mjr }) };
+      const current = ev.events.findIndex((x) => x.id === id);
+      if (current < 0) { await loadAll(true); return data; }
+      ev.events[current] = { ...data, etapas: reconcileRitoSteps(data.tipo_rito, data.etapas, { possui_mjr: data.possui_mjr }) };
       if (okMsg) toast(okMsg);
       rerenderHost();
-      return ev.events[idx];
+      return ev.events[current];
     } catch (err) {
-      ev.events[idx] = prev;
+      const current = ev.events.findIndex((x) => x.id === id);
+      if (current >= 0) ev.events[current] = prev;
+      if (err?.code === "PGRST116") {
+        await loadAll(true);
+        toast("Outra pessoa alterou este rito. Confira a versão atual.");
+        return null;
+      }
       rerenderHost();
       toast("Erro ao salvar alteração: " + (err.message || err));
       return null;
@@ -518,6 +529,9 @@
       return {
         ...st,
         concluida: nextDone,
+        auto_verified: false,
+        evidence_mode: nextDone ? "manual" : "manual_override",
+        evidence_source: "", evidence_id: "", evidence_date: "", evidence_label: "",
         concluida_em: nextDone ? nowBrShort() : "",
         responsavel_nome: nextDone ? (st.responsavel_nome || activeUserName()) : st.responsavel_nome,
       };
@@ -708,7 +722,7 @@
         (ctKey && (linkCt === ctKey || (sType === "contrato" && normContratoKey(sId) === ctKey) || (tType === "contrato" && normContratoKey(tId) === ctKey))) ||
         (silomsId && ((sType === "siloms" && sId === silomsId) || (tType === "siloms" && tId === silomsId))) ||
         (sigadId && ((sType === "sigadaer" && sId === sigadId) || (tType === "sigadaer" && tId === sigadId))) ||
-        (pagDig.length >= 9 && linkPag && linkPag === pagDig);
+        (!linkCt && pagDig.length === 17 && linkPag === pagDig && contratos.filter(c => digitsOnly(c.pag) === pagDig).length === 1);
 
       if (!matchesEvent) return;
 
@@ -789,18 +803,12 @@
     const map = new Map();
     if (!row) return map;
     const allowPersonal = isGestorUser();
-    const ctKey = normContratoKey(row.numero_contrato);
-
     (ev.suggestions || []).forEach((sug) => {
       if (!sug) return;
       const st = norm(sug.status || "pending");
       if (st === "rejected" || st === "dismissed") return;
       if (!allowPersonal && isRecordPersonalOnly(sug)) return;
-      const matches =
-        (sug.workflow_id && String(sug.workflow_id) === String(row.id)) ||
-        (sug.event_id && String(sug.event_id) === String(row.id)) ||
-        (ctKey && normContratoKey(sug.numero_contrato || sug.contrato_numero || "") === ctKey);
-      if (!matches) return;
+      if (String(sug.workflow_id || sug.event_id) !== String(row.id)) return;
       const stepId = String(sug.step_id || sug.etapa_id || "").trim();
       if (!stepId) return;
 
@@ -830,90 +838,60 @@
     return parts.join(" · ");
   }
 
-  async function confirmSuggestion(eventId, stepId, suggestionId) {
-    const row = ev.events.find((x) => x.id === eventId);
-    if (!row) return;
-    const sug = (ev.suggestions || []).find((s) => String(s.id) === String(suggestionId)) || null;
-    const confirmKey = `${eventId}::${stepId}::${suggestionId}`;
-    if (ev.confirmingIds[confirmKey]) return;
-    ev.confirmingIds[confirmKey] = true;
+  function getPendingSuggestions() {
+    return ev.events.filter(w => w.status === "ativo").flatMap(w => {
+      const byStep = getSuggestionsMapForEvent(w);
+      return w.etapas.filter(st => !st.concluida && byStep.get(st.id)?.pending).map(st => ({
+        id: byStep.get(st.id).pending.id,
+        event_id: w.id,
+        label: w.numero_contrato + " · " + st.titulo,
+      }));
+    });
+  }
+
+  async function decideSuggestion(sug, confirm) {
+    if (!sug || !sb() || sug.status !== "pending") return;
+    const key = [sug.workflow_id,sug.step_id,sug.id].join("::");
+    if (ev.confirmingIds[key]) return;
+    ev.confirmingIds[key] = true;
     rerenderHost();
-
     try {
-      const src = sug?.source_type || sug?.evidence_source || "sistema";
-      const eid = sug?.source_id || sug?.evidence_id || "";
-      const lbl = sug?.label || sug?.summary || sug?.evidence_label || "";
-      const dt = fmtShortEvidenceDate(sug?.evidence_date || sug?.created_at) || nowBrShort();
-      const provText = formatProvenanceLine(sug) || "Evidência confirmada em 1 clique";
-
-      const steps = (row.etapas || []).map((st) => {
-        if (st.id !== stepId) return st;
-        return {
-          ...st,
-          concluida: true,
-          concluida_em: nowBrShort(),
-          responsavel_nome: st.responsavel_nome || activeUserName(),
-          auto_verified: false,
-          evidence_mode: "confirmed_suggestion",
-          evidence_source: String(src),
-          evidence_id: String(eid),
-          evidence_date: String(dt),
-          evidence_label: String(lbl || provText),
-          observacoes: st.observacoes ? `${st.observacoes} · ${provText}` : provText,
-        };
-      });
-      const allDone = steps.length > 0 && steps.every((s) => s.concluida);
-      const nextStatus = row.decisao_od === "indeferido" ? "indeferido" : (allDone ? "concluido" : "ativo");
-      await patchWorkflowRow(eventId, { etapas: steps, status: nextStatus }, "Etapa confirmada e evidência registrada.");
-
-      if (sug) {
-        sug.status = "confirmed";
-        if (sb() && ev.suggestionsAvailable && sug.id) {
-          try {
-            await sb()
-              .from("rite_evidence_suggestions")
-              .update({ status: "confirmed", confirmed_by: activeUserName(), confirmed_at: new Date().toISOString() })
-              .eq("id", sug.id);
-          } catch (_) {}
-        }
-      }
+      // O trigger aplica a etapa na mesma transação, com bloqueio do rito.
+      const result = await sb().from("rite_evidence_suggestions")
+        .update({status: confirm ? "confirmed" : "rejected"})
+        .eq("id",sug.id).eq("status","pending").select("id").single();
+      if (result.error || !result.data) throw new Error();
+      toast(confirm ? "Evidência confirmada." : "Sugestão dispensada.");
+    } catch {
+      toast("Não foi possível salvar. Confira a versão atual do rito.");
     } finally {
-      delete ev.confirmingIds[confirmKey];
+      delete ev.confirmingIds[key];
+      await loadAll(true);
       rerenderHost();
     }
   }
 
-  async function dismissSuggestion(suggestionId) {
-    const sug = (ev.suggestions || []).find((s) => String(s.id) === String(suggestionId));
-    if (!sug) return;
-    sug.status = "rejected";
-    rerenderHost();
-    if (sb() && ev.suggestionsAvailable && sug.id) {
-      try {
-        await sb()
-          .from("rite_evidence_suggestions")
-          .update({ status: "rejected" })
-          .eq("id", sug.id);
-      } catch (_) {}
-    }
-    toast("Sugestão dispensada.");
+  function confirmSuggestion(eventId, stepId, suggestionId) {
+    return decideSuggestion(ev.suggestions.find(s => s.id === suggestionId &&
+      s.workflow_id === eventId && s.step_id === stepId), true);
+  }
+
+  function dismissSuggestion(suggestionId) {
+    return decideSuggestion(ev.suggestions.find(s => s.id === suggestionId), false);
   }
 
   async function confirmEntityLink(linkId) {
-    const link = (ev.links360 || []).find((l) => String(l.id) === String(linkId));
-    if (!link) return;
-    link.link_mode = "manual";
-    link.status = "confirmed";
-    rerenderHost();
-    if (sb() && ev.linksAvailable && link.id) {
-      try {
-        await sb()
-          .from("hub_entity_links")
-          .update({ link_mode: "manual", status: "confirmed" })
-          .eq("id", link.id);
-      } catch (_) {}
+    if (!sb()) return;
+    try {
+      const result = await sb().from("hub_entity_links").update({link_mode:"manual", status:"confirmed"})
+        .eq("id",linkId).eq("status","pending").select("id").single();
+      if (result.error || !result.data) throw new Error();
+      toast("Vínculo confirmado.");
+    } catch {
+      toast("Vínculo indisponível ou alterado. Confira a versão atual.");
+    } finally {
+      await loadAll(true);
     }
-    toast("Vínculo confirmado.");
   }
 
   function openLinkedEntity(type, entityId, url) {
@@ -1172,7 +1150,7 @@
                 st.auto_verified ||
                 st.evidence_mode === "auto" ||
                 st.modo === "auto" ||
-                (autoMatch && st.concluida)
+                (autoMatch && !st.evidence_mode && st.concluida)
               );
               const autoProv = isAuto ? (formatProvenanceLine(st.evidence_source || st.evidence_id ? st : autoMatch) || "") : "";
               const sugProv = pendingSug ? formatProvenanceLine(pendingSug) : "";
@@ -1426,6 +1404,7 @@
     reload() { return loadAll(true); },
     getEvents() { return ev.events || []; },
     getNotificationSummary,
+    getPendingSuggestions,
     renderTab: renderEventosTab,
     openEventOrAlert,
     setFilter(f) { ev.filter = f; rerenderHost(); },
