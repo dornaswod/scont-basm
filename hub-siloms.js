@@ -1172,6 +1172,248 @@
     return dtTxt ? `ocorre em ${dtTxt} (daqui a ${d} dias)` : `ocorre daqui a ${d} dias`;
   }
 
+  function formatOverdueSpan(dias) {
+    const abs = Math.max(1, Math.abs(Math.round(Number(dias) || 0)));
+    if (abs <= 60) return `${abs} ${abs === 1 ? "dia" : "dias"}`;
+    const meses = Math.floor(abs / 30);
+    const resto = abs - meses * 30;
+    if (resto === 0) return `${meses} ${meses === 1 ? "mês" : "meses"}`;
+    return `${meses} ${meses === 1 ? "mês" : "meses"} e ${resto} ${resto === 1 ? "dia" : "dias"}`;
+  }
+
+  // Vigência sempre calculada pela data_final (o SILOMS devolve Prazo Final = 0 após o vencimento).
+  function getContractVigenciaInfo(c, referenceDate) {
+    if (!c) {
+      return { dias: null, dataFinal: "", vencido: false, venceHoje: false, emEncerramento: false, tone: "", label: "", labelCurto: "", overdueText: "" };
+    }
+    let dias = c.data_final ? computeDaysFromDate(c.data_final, referenceDate) : null;
+    if (dias == null && c.prazo_vigencia_dias != null && c.prazo_vigencia_dias !== "" && Number.isFinite(Number(c.prazo_vigencia_dias))) {
+      dias = Number(c.prazo_vigencia_dias);
+    }
+    const n = dias == null ? null : Math.round(dias);
+    const vencido = n != null && n < 0;
+    const venceHoje = n === 0;
+    const overdueText = vencido ? `Vencido há ${formatOverdueSpan(n)}` : "";
+    const label = n == null
+      ? ""
+      : (vencido ? overdueText : (venceHoje ? "Vence hoje" : (n === 1 ? "Vence amanhã" : `Vence em ${n} dias`)));
+    return {
+      dias: n,
+      dataFinal: c.data_final || "",
+      vencido,
+      venceHoje,
+      emEncerramento: n != null && n <= 30,
+      tone: n == null ? "" : (n <= 0 ? "err" : (n <= 90 ? "warn" : "ok")),
+      label,
+      labelCurto: n == null ? "" : (vencido ? "Vencido" : (venceHoje ? "Vence hoje" : `${n}d`)),
+      overdueText,
+    };
+  }
+
+  // Motor determinístico das 5 etapas do encerramento contratual.
+  // Cruza siloms_contratos, contrato_eventos, subprocessos do PAG, documentos SIGADAER e e-mails Zimbra.
+  function evaluateContractClosureStage(c, ctx = {}) {
+    if (!c) return null;
+    const vig = getContractVigenciaInfo(c, ctx.referenceDate || null);
+    const entries = [];
+    const pushText = (source, raw) => {
+      const text = norm(raw);
+      if (text) entries.push({ source, text });
+    };
+    const numUp = String(c.numero_contrato || "").trim().toUpperCase();
+    const numCanon = normCompact(numUp).toUpperCase();
+    const pagDigits = normPagDigits(c.pag);
+    const fin360 = ctx.fin360 || (typeof getContrato360 === "function" ? getContrato360(c) : null);
+    const lk = ctx.links || (typeof getLinksForContrato === "function" ? getLinksForContrato(c) : null) || { allProcs: [], empsAtivos: [], empsTram: [], nfs: [] };
+
+    const procSeen = new Set();
+    const procs = [];
+    [...(Array.isArray(lk.allProcs) ? lk.allProcs : []), ...(Array.isArray(ctx.processes) ? ctx.processes : [])].forEach((p) => {
+      if (!p) return;
+      const key = String(p.doc || p.id || p.nome || "");
+      if (key && procSeen.has(key)) return;
+      if (key) procSeen.add(key);
+      procs.push(p);
+    });
+    procs.forEach((p) => {
+      const hist = Array.isArray(p.historicoSiloms) ? p.historicoSiloms : [];
+      pushText("siloms", [
+        p.nome, p.assunto, p.fluxo, p.etapaInterna, p.setorAtual, p.ugAtual,
+        p.despachoTexto, p.ultimoFeito, p.proximoPasso,
+        ...(Array.isArray(p.observacoes) ? p.observacoes : []),
+      ].join(" "));
+      hist.forEach((h) => pushText("siloms", [h?.setor_ug, h?.texto, h?.resumo, h?.despacho].join(" ")));
+    });
+
+    let events = Array.isArray(ctx.events) ? ctx.events : (window.SCONT_EVENTOS?.getEvents?.() || []);
+    if (!Array.isArray(ctx.events)) {
+      events = events.filter((ev) => {
+        const evNum = String(ev?.numero_contrato || "").trim().toUpperCase();
+        return Boolean(evNum && (evNum === numUp || normCompact(evNum).toUpperCase() === numCanon));
+      });
+    }
+    events.forEach((ev) => {
+      pushText("evento", [ev.tipo_rito, ev.subtipo, ev.titulo, ev.observacoes, ev.status, ev.responsavel_nome].join(" "));
+      (Array.isArray(ev.steps) ? ev.steps : []).forEach((st) => pushText("evento", [st?.titulo, st?.observacoes, st?.responsavel_nome].join(" ")));
+    });
+
+    let sigDocs = [];
+    let sigProcs = [];
+    if (Array.isArray(ctx.sigadaerDocs)) {
+      sigDocs = ctx.sigadaerDocs;
+    } else {
+      const linked = window.SCONT_SIGADAER_HUB?.getLinkedForContrato?.(c.numero_contrato, c.pag);
+      if (linked) {
+        sigDocs = Array.isArray(linked.docs) ? linked.docs : [];
+        sigProcs = Array.isArray(linked.processos) ? linked.processos : [];
+      }
+      (window.SCONT_SIGADAER_HUB?.getOverviewItems?.() || []).forEach((d) => {
+        if (d.contrato_id && String(d.contrato_id).trim().toUpperCase() === numUp) sigDocs.push(d);
+      });
+    }
+    [...sigDocs, ...sigProcs].forEach((d) => {
+      pushText("sigadaer", [d.assunto, d.tipo, d.numero, d.om_origem, d.resumo, d.ultima_acao, d.observacoes, d.descricao].join(" "));
+    });
+    const sigCount = sigDocs.length + sigProcs.length;
+
+    let zMsgs = [];
+    if (Array.isArray(ctx.zimbraMessages)) {
+      zMsgs = ctx.zimbraMessages;
+    } else {
+      const allMsgs = window.SCONT_ZIMBRA_HUB?.getUnifiedMessages?.({ origin: "all" }) || [];
+      zMsgs = allMsgs.filter((m) => {
+        const refs = m?.detected_refs || {};
+        const ctts = Array.isArray(refs.contratos) ? refs.contratos : [];
+        const pags = Array.isArray(refs.pags) ? refs.pags : [];
+        if (ctts.some((x) => String(x || "").trim().toUpperCase() === numUp || normCompact(x).toUpperCase() === numCanon)) return true;
+        if (pagDigits.length >= 10 && pags.some((x) => normPagDigits(x) === pagDigits)) return true;
+        const body = norm(`${m?.subject || ""} ${m?.body_snippet || ""} ${m?.ai_summary || ""}`);
+        if (numUp && body.includes(norm(numUp))) return true;
+        return Boolean(pagDigits.length >= 10 && normPagDigits(body).includes(pagDigits));
+      });
+    }
+    let zimOutbound = 0;
+    zMsgs.forEach((m) => {
+      if (/outbound|sent|enviad/i.test(String(m?.direction || m?.folder || m?.mailbox || ""))) zimOutbound += 1;
+      pushText("zimbra", [m?.subject, m?.body_snippet, m?.ai_summary].join(" "));
+    });
+
+    const allText = entries.map((e) => e.text).join(" | ");
+    const sourceOf = (re) => {
+      const hit = entries.find((e) => re.test(e.text));
+      return hit ? hit.source : "";
+    };
+
+    // Etapa 2: Termo de Encerramento do Fiscal (provocação por Ofício/E-mail + devolução do termo)
+    const termoRe = /termo de encerramento/i;
+    const termoPosRe = /termo de encerramento.{0,100}(assinad|recebid|encaminh|anex|devolv|apresent|conclu|entreg|enviad|protocol)|(assinad|recebid|encaminh|anex|devolv|apresent|conclu|entreg|protocol|remet).{0,100}termo de encerramento/i;
+    const termoNegRe = /(cobrar|solicitar|solicitacao|providenciar|aguardando|pendente|oficio|e-?mail).{0,60}termo de encerramento|termo de encerramento.{0,60}(cobrar|solicitar|pendente|aguardando)/i;
+    const termoPresent = termoRe.test(allText);
+    const fiscalTermDone = termoPresent && (termoPosRe.test(allText) || !termoNegRe.test(allText));
+    const provoked = sigCount > 0 || zimOutbound > 0 || entries.some((e) =>
+      /(oficio|e-?mail|diligencia|notificacao).{0,100}(fiscal|comissao)|(fiscal|comissao).{0,100}(oficio|e-?mail|diligencia|notificacao|cobran)/i.test(e.text)
+    );
+
+    // Etapa 3: Relatório Final da Subseção de Contratos no SILOMS
+    const relatorioRe = /relatorio final/i;
+    const relPosRe = /relatorio final.{0,80}(elaborad|inserid|incluid|assinad|conclu|protocolad|anexad)|(elaborad|inserid|incluid|assinad|conclu|protocolad|anexad).{0,80}relatorio final/i;
+    const relNegRe = /(elaborar|confeccionar|providenciar|pendente|falta).{0,50}relatorio final|relatorio final.{0,50}(pendente|a elaborar|nao elaborado)/i;
+    const relatorioFinalDone = relatorioRe.test(allText) && (relPosRe.test(allText) || !relNegRe.test(allText));
+
+    // Etapa 4: Assinatura do Comandante / Ordenador (Cel)
+    const assinaturaRe = /(assinatura|assinado|assinar|assinou).{0,80}(cel|coronel|comandante|ordenador)|(cel|coronel|comandante|ordenador).{0,80}(assinatura|assinado|assinar|assinou)/i;
+    const assinaturaNegRe = /(pendente|aguardando|falta).{0,40}assinatura.{0,40}(cel|coronel|comandante|ordenador)|assinatura.{0,40}(cel|coronel|comandante|ordenador).{0,40}(pendente|aguardando)/i;
+    const assinaturaCelDone = assinaturaRe.test(allText) && !assinaturaNegRe.test(allText);
+
+    // Etapa 5: Atualização de sistemas e publicação (Compras.gov, SILOMS e PNCP/DOU)
+    const comprasSignal = Boolean(fin360?.compras_gov_match) || /compras\.?gov|contratos\.?gov/i.test(allText);
+    const silomsUpdateSignal = /(atualiz|registr|alter|inclu).{0,60}siloms|siloms.{0,60}(atualiz|registr|alter|inclu)/i.test(allText);
+    const publicSignal = /(publica|publicad|publicacao).{0,80}(pncp|dou)|(pncp|dou).{0,80}(publica|publicad|publicacao)/i.test(allText);
+    const sistemasDone = comprasSignal && silomsUpdateSignal && publicSignal;
+
+    const vigPendencia = vig.vencido
+      ? ""
+      : (vig.dias != null ? `aguardar encerramento da vigência (${vig.label.toLowerCase()})` : "informar a data final de vigência");
+    const termoPendencia = fiscalTermDone
+      ? ""
+      : (provoked ? "cobrar Termo de Encerramento do fiscal" : "providenciar Ofício ao fiscal e cobrar o Termo de Encerramento");
+
+    const stages = [
+      {
+        num: 1,
+        key: "vigencia_encerrada",
+        titulo: "Vigência encerrada",
+        completado: vig.vencido,
+        evidencia: vig.vencido ? `Vigência encerrada em ${c.data_final || "data final"}` : "",
+        pendencia: vigPendencia,
+      },
+      {
+        num: 2,
+        key: "termo_fiscal",
+        titulo: "Termo de Encerramento do Fiscal",
+        completado: fiscalTermDone,
+        evidencia: fiscalTermDone ? `Termo de Encerramento identificado (${sourceOf(termoRe) || "acervo"})` : (provoked ? "Fiscal já provocado por Ofício/e-mail" : ""),
+        pendencia: termoPendencia,
+      },
+      {
+        num: 3,
+        key: "relatorio_final_siloms",
+        titulo: "Relatório Final da Subseção de Contratos no SILOMS",
+        completado: relatorioFinalDone,
+        evidencia: relatorioFinalDone ? `Relatório Final identificado (${sourceOf(relatorioRe) || "acervo"})` : "",
+        pendencia: relatorioFinalDone ? "" : "elaborar Relatório Final no SILOMS",
+      },
+      {
+        num: 4,
+        key: "assinatura_cel",
+        titulo: "Assinatura do Comandante / Ordenador (Cel)",
+        completado: assinaturaCelDone,
+        evidencia: assinaturaCelDone ? `Assinatura do Cel/Ordenador identificada (${sourceOf(assinaturaRe) || "acervo"})` : "",
+        pendencia: assinaturaCelDone ? "" : "assinatura do Cel (Ordenador de Despesas)",
+      },
+      {
+        num: 5,
+        key: "sistemas_publicacao",
+        titulo: "Atualização de sistemas e publicação (Compras.gov, SILOMS e PNCP/DOU)",
+        completado: sistemasDone,
+        evidencia: sistemasDone
+          ? "Compras.gov, SILOMS e PNCP/DOU atualizados"
+          : [comprasSignal ? "Compras.gov ok" : "Compras.gov pendente", silomsUpdateSignal ? "SILOMS ok" : "SILOMS pendente", publicSignal ? "PNCP/DOU ok" : "PNCP/DOU pendente"].join(" · "),
+        pendencia: sistemasDone ? "" : "atualizar sistemas e publicar no PNCP/DOU",
+      },
+    ];
+
+    let pending = stages.find((s) => !s.completado && !(s.num === 1 && !vig.vencido));
+    if (!pending) pending = stages.find((s) => !s.completado);
+    const allCompleted = stages.every((s) => s.completado);
+    return {
+      contrato: c.numero_contrato || "",
+      vigencia: vig,
+      dias: vig.dias,
+      vencido: vig.vencido,
+      emEncerramento: vig.emEncerramento,
+      elegivel: vig.dias != null && vig.dias <= 30,
+      stages,
+      completedCount: stages.filter((s) => s.completado).length,
+      allCompleted,
+      currentStage: pending ? pending.num : 5,
+      pendingStage: pending ? pending.num : null,
+      pendingKey: pending ? pending.key : "",
+      pendingLabel: allCompleted ? "Encerramento concluído nas 5 etapas" : `Pendente: ${pending.pendencia}`,
+      provoked,
+      fiscalTermDone,
+      relatorioFinalDone,
+      assinaturaCelDone,
+      sistemasDone,
+      fontes: {
+        subprocessos: procs.length,
+        eventos: events.length,
+        sigadaer: sigCount,
+        zimbra: zMsgs.length,
+      },
+    };
+  }
+
   function formatFiscalTitleCase(rawName) {
     const cleaned = String(rawName || "")
       .replace(/^\s*(?:subst\.?|substituto|titular)\s*[:\-]?\s*/i, "")
@@ -1284,6 +1526,9 @@
       if (diasVig == null && c.prazo_vigencia_dias != null) {
         diasVig = Number(c.prazo_vigencia_dias);
       }
+      const closureStage = (diasVig != null && diasVig <= 30)
+        ? evaluateContractClosureStage(c, { referenceDate, fin360: getContrato360(c) })
+        : null;
 
       if (diasVig != null && diasVig <= diasProrr && diasVig >= -180) {
         const vencido = diasVig <= 0;
@@ -1306,11 +1551,13 @@
           urgencia: diasVig <= 30 ? "err" : "warn",
           dias: diasVig,
           data_evento: c.data_final || "",
-          resumo: `A vigência ${verbalizeDateDiff(diasVig, c.data_final, "vigencia")}.`,
+          closureStage,
+          pendencia_etapa: closureStage && !closureStage.allCompleted ? closureStage.pendingLabel : "",
+          resumo: `A vigência ${verbalizeDateDiff(diasVig, c.data_final, "vigencia")}.${closureStage && !closureStage.allCompleted ? ` ${closureStage.pendingLabel}.` : ""}`,
           prazo_dias_uteis: prazoDiasUteis,
           prazo: `Em até ${prazoDiasUteis} dias úteis (${prazoFuturo})`,
           providencia: vencido
-            ? "Conferir pendências finais e encaminhar o termo de encerramento ou justificativa"
+            ? (closureStage && !closureStage.allCompleted ? closureStage.pendingLabel : "Conferir pendências finais e encaminhar o termo de encerramento ou justificativa")
             : "Informar interesse na prorrogação ou nova contratação e instruir o processo no SILOMS",
           diligenciaAtiva: jaReg || null,
         });
@@ -1570,7 +1817,7 @@
     const q = norm(opts.q !== undefined ? opts.q : hs.q);
     const cttFilter = opts.cttFilter !== undefined ? opts.cttFilter : hs.cttFilter;
     const cttTipo = opts.cttTipo !== undefined ? opts.cttTipo : hs.cttTipo;
-    return (contratosList || []).filter((c) => {
+    const filtered = (contratosList || []).filter((c) => {
       if (isLegacyPlanilhaContrato(c)) return false;
       const tipoCtt = getContratoTipo(c);
       if (cttTipo && cttTipo !== "all") {
@@ -1580,7 +1827,10 @@
           return false;
         }
       }
-      if (cttFilter === "v90" && !(c.prazo_vigencia_dias != null && c.prazo_vigencia_dias <= 90)) return false;
+      if (cttFilter === "v90") {
+        const vig = getContractVigenciaInfo(c);
+        if (!(vig.dias != null && vig.dias <= 90)) return false;
+      }
       if (cttFilter === "rsc" && !(Number(c.rsc_total_pendentes || 0) > 0)) return false;
       if (cttFilter === "falta_assinar") {
         const f360 = getContrato360(c);
@@ -1603,6 +1853,15 @@
         if (!hay.includes(q)) return false;
       }
       return true;
+    });
+    return filtered.sort((a, b) => {
+      const da = getContractVigenciaInfo(a).dias;
+      const db = getContractVigenciaInfo(b).dias;
+      if (da == null && db == null) return String(a.numero_contrato || "").localeCompare(String(b.numero_contrato || ""));
+      if (da == null) return 1;
+      if (db == null) return -1;
+      if (da !== db) return da - db;
+      return String(a.numero_contrato || "").localeCompare(String(b.numero_contrato || ""));
     });
   }
 
@@ -1690,6 +1949,32 @@
     };
   }
 
+  function renderContratoClosureHTML(c, closure, vigInfo) {
+    const vig = vigInfo || getContractVigenciaInfo(c);
+    const stage = closure || evaluateContractClosureStage(c, { fin360: getContrato360(c) });
+    if (!stage) return "";
+    const tone = vig.vencido ? "err" : "warn";
+    return `
+      <div class="sh-detail-subbox sh-closure-box">
+        <div class="sh-box-head">
+          <span>Encerramento contratual · 5 etapas</span>
+          <span class="sh-pill ${tone} tabular">${esc(vig.label || "Vigência")}</span>
+        </div>
+        <div class="sh-closure-pending ${stage.allCompleted ? "is-done" : ""}">${esc(stage.pendingLabel)}</div>
+        <div class="sh-mini-list">
+          ${stage.stages.map((s) => `
+            <div class="sh-mini-row ${s.completado ? "" : "warn"}">
+              <div>
+                <strong>${s.num}. ${esc(s.titulo)}</strong>
+                ${s.evidencia ? `<div style="font-size:11px;color:var(--text-meta);">${esc(s.evidencia)}</div>` : ""}
+              </div>
+              <span class="sh-pill ${s.completado ? "ok" : "warn"}">${s.completado ? "Concluída" : "Pendente"}</span>
+            </div>`).join("")}
+        </div>
+      </div>
+    `;
+  }
+
   function renderSelectedContratoPaneHTML(list) {
     const c = getSelectedContrato(list);
     if (!c) {
@@ -1703,8 +1988,9 @@
     const lk = getLinksForContrato(c);
     const fin360 = getContrato360(c);
     const meta = c.meta_gestao || {};
-    const dias = c.prazo_vigencia_dias;
-    const vigTone = dias == null ? "" : (dias <= 0 ? "err" : (dias <= 90 ? "warn" : "ok"));
+    const vig = getContractVigenciaInfo(c);
+    const dias = vig.dias;
+    const vigTone = vig.tone;
     const execPct = Number(c.valor_total) > 0 ? Math.min(100, Math.round((Number(c.valor_liquidado) / Number(c.valor_total)) * 100)) : 0;
     const tipoCtt = getContratoTipo(c);
     const fiscal = getFiscalTitularDisplay(c);
@@ -1733,7 +2019,7 @@
               <h2 class="sh-detail-title">${esc(c.numero_contrato)}</h2>
               ${tipoCtt ? `<span class="sh-pill sh-pill-tipo">${esc(tipoCtt)}</span>` : ""}
               ${meta.lei ? `<span class="sh-pill">Lei ${esc(meta.lei)}</span>` : ""}
-              ${dias != null ? `<span class="sh-pill ${vigTone} tabular">${dias <= 0 ? `Vencido (${dias}d)` : `${plural(dias, "dia", "dias")} para vencer`}</span>` : ""}
+              ${dias != null ? `<span class="sh-pill ${vigTone} tabular">${esc(vig.label)}</span>` : ""}
               ${anivReaj && anivReaj.dias <= 60 && anivReaj.dias >= -15 ? `<span class="sh-pill warn tabular">Reajuste ${anivReaj.dias <= 0 ? "agora" : `em ${plural(anivReaj.dias, "dia", "dias")}`}</span>` : ""}
               ${faltaAssCount > 0 ? `<span class="sh-pill err tabular">${plural(faltaAssCount, "solicitação p/ assinar", "solicitações p/ assinar")}</span>` : ""}
               ${liq15Count > 0 ? `<span class="sh-pill err tabular">${plural(liq15Count, "liq. ≥ 15d", "liq. ≥ 15d")}</span>` : ""}
@@ -1770,8 +2056,10 @@
 
     return list.map((c) => {
       const isActive = c.numero_contrato === activeNum;
-      const dias = c.prazo_vigencia_dias;
-      const vigTone = dias == null ? "" : (dias <= 0 ? "err" : (dias <= 90 ? "warn" : "ok"));
+      const vig = getContractVigenciaInfo(c);
+      const dias = vig.dias;
+      const vigTone = vig.tone;
+      const closure = vig.emEncerramento ? evaluateContractClosureStage(c, { fin360: getContrato360(c) }) : null;
       const execPct = Number(c.valor_total) > 0 ? Math.min(100, Math.round((Number(c.valor_liquidado) / Number(c.valor_total)) * 100)) : 0;
       const tipoCtt = getContratoTipo(c);
       const fiscal = getFiscalTitularDisplay(c);
@@ -1787,10 +2075,11 @@
         <article class="sh-mail-row ${isActive ? "is-active" : ""}" data-ctt="${esc(c.numero_contrato)}" onclick="window.SCONT_SILOMS_HUB.toggleCtt('${esc(c.numero_contrato)}')">
           <div class="sh-mail-row-top">
             <strong class="sh-mail-num">${esc(c.numero_contrato)}</strong>
-            ${dias != null ? `<span class="sh-pill ${vigTone} tabular">${dias <= 0 ? `Vencido` : `${dias}d`}</span>` : ""}
+            ${dias != null ? `<span class="sh-pill ${vigTone} tabular">${esc(vig.label)}</span>` : ""}
           </div>
           <div class="sh-mail-company">${esc(empresa)}</div>
           <div class="sh-mail-obj">${esc(c.objeto || "Sem descrição")}</div>
+          ${closure && !closure.allCompleted ? `<div class="sh-mail-closure-pending">${esc(closure.pendingLabel)}</div>` : ""}
           <div class="sh-mail-meta">
             <span class="sh-mail-fiscal">${esc(fiscal || "Fiscal pendente")}</span>
             ${Number(c.valor_total) > 0 ? `<span class="sh-mail-val tabular">${execPct}%${autoInfo ? ` · <span class="${autoInfo.warn ? "sh-autonomia-warn" : ""}">aut. ${esc(autoInfo.text)}</span>` : ""}</span>` : ""}
@@ -1809,8 +2098,14 @@
 
   function renderContratosTab() {
     const total = hs.contratos.length;
-    const v90 = hs.contratos.filter((c) => c.prazo_vigencia_dias != null && c.prazo_vigencia_dias > 0 && c.prazo_vigencia_dias <= 90).length;
-    const vencidos = hs.contratos.filter((c) => c.prazo_vigencia_dias != null && c.prazo_vigencia_dias <= 0).length;
+    const v90 = hs.contratos.filter((c) => {
+      const d = getContractVigenciaInfo(c).dias;
+      return d != null && d > 0 && d <= 90;
+    }).length;
+    const vencidos = hs.contratos.filter((c) => {
+      const d = getContractVigenciaInfo(c).dias;
+      return d != null && d <= 0;
+    }).length;
     const comFaltaAss = hs.contratos.filter((c) => Number(getContrato360(c)?.qtd_solicitacoes_falta_assinar || 0) > 0).length;
     const comLiq15 = hs.contratos.filter((c) => Number(getContrato360(c)?.qtd_liquidacoes_paradas_15d || 0) > 0).length;
     const comRsc = hs.contratos.filter((c) => Number(c.rsc_total_pendentes || 0) > 0).length;
@@ -2202,6 +2497,8 @@
     const compatCredits = findCompatibleCreditsForContrato(c, fin360, lk);
     const nfsAtivas = lk.nfs.filter((n) => getLiqStageNum(n) < 8);
     const liq15Count = Number(fin360?.qtd_liquidacoes_paradas_15d || nfsAtivas.filter((n) => Number(n.dias_na_fase || 0) >= 15).length);
+    const vigInfo = getContractVigenciaInfo(c);
+    const closureInfo = vigInfo.emEncerramento ? evaluateContractClosureStage(c, { fin360, links: lk }) : null;
 
     // Combina solicitações pendentes com falta_assinar da view SQL + empenhos locais
     const pipeForCtt = getEmpenhoPipelineRows().filter((r) => {
@@ -2222,6 +2519,7 @@
 
     // Seção 1: Resumo Executivo, Vigência & Autonomia
     const resumoBody = `
+      ${closureInfo ? renderContratoClosureHTML(c, closureInfo, vigInfo) : ""}
       <div class="sh-detail-grid">
         <div class="sh-detail-subbox">
           <div class="sh-box-head">
@@ -3836,7 +4134,7 @@
   function renderMobileRemindersHomeHTML(emittedNeCount, ritoTotalCount, emAndamLiq, positiveIlsCount, assPendCount, liq15Count) {
     const peopleCount = buildPeopleIndex().length;
     const v90Count = hs.contratos.filter((c) => {
-      const d = c.data_final ? computeDaysFromDate(c.data_final) : (c.prazo_vigencia_dias != null ? Number(c.prazo_vigencia_dias) : null);
+      const d = getContractVigenciaInfo(c).dias;
       return d != null && d <= 90 && d >= -180;
     }).length;
     const rscCount = hs.contratos.filter((c) => Number(c.rsc_total_pendentes || 0) > 0).length;
@@ -4020,7 +4318,7 @@
         <div style="font-size:12.5px;font-weight:600;color:var(--text-title);margin-bottom:5px;">${esc(getEmpresaDisplay(c))}${meta.portaria ? ` · Port. ${esc(meta.portaria)}` : ""}</div>
         <div class="sh-bridge-stats">
           <span><strong>Fiscal:</strong> ${esc(fiscal || "Não cadastrado")}</span>
-          ${c.data_final ? `<span><strong>Vigência:</strong> ${esc(c.data_final)}${c.prazo_vigencia_dias != null ? ` (${c.prazo_vigencia_dias}d)` : ""}</span>` : ""}
+          ${c.data_final ? `<span><strong>Vigência:</strong> ${esc(c.data_final)}${getContractVigenciaInfo(c).label ? ` (${esc(getContractVigenciaInfo(c).label)})` : ""}</span>` : ""}
           ${meta.data_reajuste ? `<span><strong>Reajuste:</strong> ${esc(meta.data_reajuste)}</span>` : ""}
           ${Number(c.valor_total) > 0 ? `<span><strong>Saldo a Faturar:</strong> ${esc(fmtBRL(c.saldo_a_faturar))}</span>` : ""}
           ${nfsAtivas.length ? `<span><strong>NFs ativas:</strong> ${nfsAtivas.length}</span>` : ""}
@@ -4048,6 +4346,8 @@
     },
     renderContractBridgeForProcess,
     renderOverviewAssinaturasGestor,
+    getContractVigenciaInfo,
+    evaluateContractClosureStage,
     getPendingDiligenciasSummary() {
       const radar = computeRadarDiligencias();
       return {
@@ -4354,6 +4654,9 @@
       getContratoTipo,
       getEmpresaDisplay,
       filterContratosList,
+      getContractVigenciaInfo,
+      evaluateContractClosureStage,
+      renderContratoClosureHTML,
       setStateForTest(patch) {
         if (patch && typeof patch === "object") {
           Object.assign(hs, patch);

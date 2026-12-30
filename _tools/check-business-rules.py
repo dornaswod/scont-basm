@@ -113,6 +113,45 @@ ch.setStateForTest({ contratos: filteredAll, cttTipo: 'all', q: '' });
 const cttHtml = ch.renderContratosTab();
 assert(cttHtml.includes('sh-ctt-tipo-dd') && cttHtml.includes('mo-chev') && cttHtml.includes('Tipo de contrato:'), 'Aba Contratos renderiza dropdown Tipo de contrato com flipping chevron (.mo-chev)');
 
+// ---------- S03: Vigência real por data_final + 5 etapas de encerramento ----------
+const refS03 = new Date(2026, 11, 30);
+const cttVenc81 = { numero_contrato: '030/BASM/2023', pag: '67273.000001/2026-01', data_final: '10/10/2026', prazo_vigencia_dias: 0, status: 'Vigente' };
+const vinfo81 = ch.getContractVigenciaInfo(cttVenc81, refS03);
+assert(vinfo81.vencido === true && vinfo81.dias < 0 && vinfo81.venceHoje === false, 'Contrato vencido calcula dias negativos por data_final ignorando prazo_vigencia_dias=0');
+assert(vinfo81.label === 'Vencido há 2 meses e 21 dias', `Vencido há mais de 60 dias usa meses e dias (${vinfo81.label})`);
+assert(!/Vence hoje/.test(vinfo81.label), 'Contrato vencido nunca exibe "Vence hoje"');
+const vinfo29 = ch.getContractVigenciaInfo({ numero_contrato: '031/BASM/2024', data_final: '01/12/2026', prazo_vigencia_dias: 0 }, refS03);
+assert(vinfo29.label === 'Vencido há 29 dias', `Vencido há até 60 dias usa dias corridos (${vinfo29.label})`);
+const cttHoje = ch.getContractVigenciaInfo({ numero_contrato: '032/BASM/2024', data_final: '30/12/2026', prazo_vigencia_dias: 0 }, refS03);
+assert(cttHoje.venceHoje === true && cttHoje.label === 'Vence hoje', 'Vence hoje apenas quando data_final é realmente hoje');
+
+const ctxBaseS03 = { referenceDate: refS03, fin360: {}, links: { allProcs: [] }, processes: [], events: [], sigadaerDocs: [], zimbraMessages: [] };
+const clo0 = hubCtx.window.SCONT_SILOMS_HUB.evaluateContractClosureStage(cttVenc81, ctxBaseS03);
+assert(Boolean(clo0) && clo0.stages.length === 5 && clo0.stages[0].completado === true, 'Motor de encerramento expõe 5 etapas e conclui etapa 1 para contrato vencido');
+assert(clo0.pendingLabel === 'Pendente: providenciar Ofício ao fiscal e cobrar o Termo de Encerramento', `Etapa 2 sem provocação (${clo0.pendingLabel})`);
+const clo1 = hubCtx.window.SCONT_SILOMS_HUB.evaluateContractClosureStage(cttVenc81, { ...ctxBaseS03, sigadaerDocs: [{ assunto: 'Ofício 12 ao fiscal solicitando encerramento contratual' }] });
+assert(clo1.provoked === true && clo1.pendingLabel === 'Pendente: cobrar Termo de Encerramento do fiscal', `Etapa 2 após Ofício/e-mail ao fiscal (${clo1.pendingLabel})`);
+const clo2 = hubCtx.window.SCONT_SILOMS_HUB.evaluateContractClosureStage(cttVenc81, {
+  ...ctxBaseS03,
+  processes: [{ doc: '1', nome: 'Encerramento contratual', despachoTexto: 'Termo de Encerramento assinado pelo fiscal recebido' }],
+});
+assert(clo2.stages[1].completado === true && clo2.pendingLabel === 'Pendente: elaborar Relatório Final no SILOMS', `Etapa 3 após Termo do fiscal (${clo2.pendingLabel})`);
+const clo3 = hubCtx.window.SCONT_SILOMS_HUB.evaluateContractClosureStage(cttVenc81, {
+  ...ctxBaseS03,
+  processes: [{ doc: '1', nome: 'Encerramento contratual', despachoTexto: 'Termo de Encerramento assinado pelo fiscal recebido; Relatório Final elaborado e inserido no SILOMS' }],
+});
+assert(clo3.stages[2].completado === true && clo3.pendingLabel === 'Pendente: assinatura do Cel (Ordenador de Despesas)', `Etapa 4 após Relatório Final (${clo3.pendingLabel})`);
+const clo4 = hubCtx.window.SCONT_SILOMS_HUB.evaluateContractClosureStage(cttVenc81, {
+  ...ctxBaseS03,
+  processes: [{ doc: '1', nome: 'Encerramento contratual', despachoTexto: 'Termo de Encerramento assinado pelo fiscal; Relatório Final elaborado e inserido no SILOMS; processo assinado pelo Cel/Ordenador de Despesas' }],
+});
+assert(clo4.stages[3].completado === true && clo4.pendingLabel === 'Pendente: atualizar sistemas e publicar no PNCP/DOU', `Etapa 5 após assinatura do Cel (${clo4.pendingLabel})`);
+const clo5 = hubCtx.window.SCONT_SILOMS_HUB.evaluateContractClosureStage(cttVenc81, {
+  ...ctxBaseS03,
+  processes: [{ doc: '1', nome: 'Encerramento contratual', despachoTexto: 'Termo de Encerramento assinado pelo fiscal; Relatório Final elaborado e inserido no SILOMS; assinatura do Cel; atualizado no Compras.gov e no SILOMS; publicação no PNCP/DOU' }],
+});
+assert(clo5.allCompleted === true && clo5.completedCount === 5 && clo5.pendingLabel === 'Encerramento concluído nas 5 etapas', 'Encerramento concluído quando as 5 etapas possuem evidência');
+
 // ---------- 3: Test cockpit.js (Novo Subprocesso Responsavel ePAG 3770023927 + troca dinamica) ----------
 const ckCode = fs.readFileSync(path.join(root, 'cockpit.js'), 'utf8');
 const ckCtx = {
@@ -157,6 +196,25 @@ assert(nsApi.getState().responsavel_epag_nome === '1T Int Dornas', 'Novo Subproc
 const switched = nsApi.setResponsavelEpag('1234567890', 'Sgt Pompeo', { id: 'u-pompeo' });
 assert(switched.responsavel_epag === '1234567890' && switched.responsavel_epag_nome === 'Sgt Pompeo', 'Novo Subprocesso permite troca dinamica do Responsavel (Unidade do ePAG)');
 assert(ckCode.includes('ns-resp-epag-dd') && ckCode.includes('mo-chev') && ckCode.includes('responsavel_epag: responsavelEpag'), 'Modal Novo Subprocesso usa flipping chevron e envia responsavel_epag no payload');
+
+// ---------- S03: Alerta inteligente de subelemento (obras/reforma/engenharia) ----------
+const empHelpers = ckCtx.window.SCONT_NEW_EMPENHO._helpers;
+const cttObraPaiol = {
+  numero_contrato: '040/BASM/2025',
+  objeto: 'OBRA PARA REFORMA DO PAIOL 01 DA BASE AÉREA DE SANTA MARIA',
+  meta_gestao: { tipo_contrato: 'Obra' },
+  fornecedor: 'Construtora Exemplo',
+};
+const compObra = empHelpers.empEvaluateSubelementoCompatibility('91 - OBRAS EM ANDAMENTO', cttObraPaiol);
+assert(compObra.status === 'ok' && /Compatível com o objeto/.test(compObra.label), 'Subelemento 91 OBRAS EM ANDAMENTO fica compatível com contrato de obra/reforma do paiol');
+const cttLimpeza = { numero_contrato: '041/BASM/2025', objeto: 'SERVIÇOS DE LIMPEZA E CONSERVAÇÃO PREDIAL', meta_gestao: { tipo_contrato: 'Despesa – Continuado' }, fornecedor: 'Limpa Ltda' };
+const compDivergente = empHelpers.empEvaluateSubelementoCompatibility('91 - OBRAS EM ANDAMENTO', cttLimpeza);
+assert(compDivergente.status === 'warn', 'Subelemento de obras continua em alerta para contrato de limpeza sem evidência de obra');
+empHelpers.empPatchState({ descricao: 'Reforma do paiol da BASM', natureza: '339039', subelemento: '91' });
+const cttEscritorio = { numero_contrato: '042/BASM/2025', objeto: 'FORNECIMENTO DE MATERIAL DE ESCRITÓRIO', meta_gestao: { tipo_contrato: 'Despesa – Continuado' }, fornecedor: 'Papelaria Ltda' };
+const compReq = empHelpers.empEvaluateSubelementoCompatibility('91 - OBRAS EM ANDAMENTO', cttEscritorio);
+assert(compReq.status === 'ok', 'Compatibilidade considera descrição da requisição e natureza de despesa, não apenas o objeto do contrato');
+empHelpers.empPatchState({ descricao: '', natureza: '', subelemento: '' });
 
 // ---------- 4 & 5: Test index.html inline script (Pompeo vs Aguiar + Reasoning Scroll + Dornas exclusion) ----------
 const idxHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -229,7 +287,7 @@ if (scriptMatch) {
   }
 
   const casesOp = [
-    { doc: '10', nome: 'Conferência de Empenho 2026NE001510', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: 'Conferir NE e enviar e-mail ao fiscal.', historicoSiloms: [] },
+    { doc: '10', nome: 'Conferência de Empenho 2026NE001510', fluxo: 'CCO - Conferência de Empenho', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: 'Conferir NE e enviar e-mail ao fiscal.', historicoSiloms: [] },
     { doc: '11', nome: 'Portaria de designação de comissão de fiscalização', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: 'Atualizar portaria no painel.', historicoSiloms: [] },
     { doc: '12', nome: 'Autuação de comprovante no ePAG', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: 'Seguir rotina diária.', historicoSiloms: [] },
   ];
@@ -254,8 +312,101 @@ if (scriptMatch) {
     team
   );
   assert(inScopeBySector.inScope === true && inScopeBySector.bucket === 'na_caixa' && inScopeBySector.memberId === 'u-aguiar', 'Subprocesso no setor SCONT permanece em na_caixa (escopo operacional)');
-  assert(intel.isSubprocessInScontScope({ nome: 'Conferência de Empenho 2026NE001510' }) === true, 'Helper reconhece empenho como escopo da Subseção de Contratos');
+  assert(intel.isSubprocessInScontScope({ nome: 'Conferência de Empenho 2026NE001510 - CONTRATO 030/BASM/2023' }) === true, 'Empenho com vínculo contratual explícito permanece no escopo da Subseção de Contratos');
   assert(intel.isSubprocessInScontScope({ nome: 'TERMO DE TRANSMISSÃO E ASSUNÇÃO DE CARGO - CMDGLOG' }) === false, 'Helper exclui assunção de cargo do escopo da Subseção de Contratos');
+
+  // S03: Filtro de empenhos de ARP/SLC-2 sem vínculo contratual (#898882)
+  const arp898882 = {
+    doc: '898882',
+    pag: '67273.009161/2025-96',
+    nome: '07DEZ/26-PR 46/2025-AQUISIÇÃO DE MATERIAIS DE CONSUMO DE PINTURA E HIDRÁULICA-EMPENHO',
+    fluxo: 'SLC 2 - Conferência de Nota de Empenho',
+    setorAtual: 'SLC-2',
+    ugAtual: 'BASM',
+    coluna: 'basm',
+    historicoSiloms: [
+      { setor_ug: 'SLC-2', texto: 'Conferência de Nota de Empenho' },
+      { setor_ug: 'GESTOR DE LICITAÇÕES', texto: 'Acompanhamento do certame' },
+      { setor_ug: 'ACI-2 - CONF. EMPENHOS', texto: 'Conferência da NE' },
+      { setor_ug: 'ACI-2 - CHEFE', texto: 'Chefia ACI-2' },
+      { setor_ug: 'ACI-2 - Autuação no EPAG', texto: 'Autuação no EPAG' },
+    ],
+    etapas: ['ASSESSORIA DE RISCOS CONTRATUAIS', 'GESTOR DE LICITAÇÕES', 'SLC-2', 'ACI-2 - CONF. EMPENHOS', 'ACI-2 - CHEFE', 'SLC-2 (Autuação NE SIAFI)', 'ACI-2 - Autuação no EPAG'],
+  };
+  const arp898882Scope = intel.classifyScontScope(arp898882);
+  assert(arp898882Scope.bucket === 'fora_escopo' && arp898882Scope.inScope === false, 'Caso #898882 (SLC 2 Conferência de NE de ARP sem CCO/contrato) é excluído do Hub');
+
+  const arpPeSemContrato = {
+    doc: '898883',
+    pag: '67273.009170/2025-10',
+    nome: 'PE 12/2026 - ATA DE REGISTRO DE PREÇOS - EMPENHO',
+    fluxo: 'SLC 2 - Conferência de Nota de Empenho',
+    setorAtual: 'SLC-2',
+    ugAtual: 'BASM',
+    coluna: 'basm',
+    historicoSiloms: [{ setor_ug: 'SLC-2', texto: 'Conferência de NE de ARP' }],
+  };
+  const arpPeScope = intel.classifyScontScope(arpPeSemContrato);
+  assert(arpPeScope.bucket === 'fora_escopo' && arpPeScope.inScope === false, 'Empenho de PE/ARP no SLC 2 sem CCO/contrato fica fora do Hub');
+
+  const neContratoNumero = {
+    doc: '900101',
+    pag: '67273.000001/2026-01',
+    nome: 'EMPENHO NE 2026NE000111 - CONTRATO 030/BASM/2023 - MANUTENÇÃO PREDIAL',
+    fluxo: 'SLC 2 - Conferência de Nota de Empenho',
+    setorAtual: 'SLC-2',
+    ugAtual: 'BASM',
+    coluna: 'basm',
+    historicoSiloms: [{ setor_ug: 'SLC-2', texto: 'Conferência de NE' }],
+  };
+  const neContratoNumeroScope = intel.classifyScontScope(neContratoNumero);
+  assert(neContratoNumeroScope.bucket === 'acompanhamento' && neContratoNumeroScope.inScope === true, 'Empenho com número de contrato no título continua entrando no Hub');
+
+  const neSectorHist = {
+    doc: '900102',
+    pag: '67273.000002/2026-02',
+    nome: 'EMPENHO DE SERVIÇO CONTINUADO',
+    fluxo: 'SLC 2 - Conferência de Nota de Empenho',
+    setorAtual: 'SLC-2',
+    ugAtual: 'BASM',
+    coluna: 'basm',
+    historicoSiloms: [{ setor_ug: 'Subseção de Contratos', texto: 'Conferência de empenho contratual' }],
+  };
+  const neSectorHistScope = intel.classifyScontScope(neSectorHist);
+  assert(neSectorHistScope.bucket === 'acompanhamento' && neSectorHistScope.inScope === true, 'Empenho com Subseção de Contratos no histórico continua entrando no Hub');
+
+  const neEtapaCco = {
+    doc: '900103',
+    pag: '67273.000003/2026-03',
+    nome: 'EMPENHO DE CONTRATO DE SERVIÇOS',
+    fluxo: 'SLC 2 - Conferência de Nota de Empenho',
+    setorAtual: 'SLC-2',
+    ugAtual: 'BASM',
+    coluna: 'basm',
+    etapas: ['SLC-2', 'CCO - Contratos', 'ACI-2 - CONF. EMPENHOS'],
+    historicoSiloms: [],
+  };
+  const neEtapaCcoScope = intel.classifyScontScope(neEtapaCco);
+  assert(neEtapaCcoScope.bucket === 'acompanhamento' && neEtapaCcoScope.inScope === true, 'Empenho com etapa prevista no CCO continua entrando no Hub');
+
+  idxCtx.SCONT_SILOMS_HUB = {
+    getContratos() {
+      return [{ numero_contrato: '033/BASM/2024', pag: '67273.000004/2026-04', status: 'Vigente' }];
+    },
+  };
+  const nePagContrato = {
+    doc: '900104',
+    pag: '67273.000004/2026-04',
+    nome: 'CONFERÊNCIA DE EMPENHO 2026NE000222',
+    fluxo: 'SLC 2 - Conferência de Nota de Empenho',
+    setorAtual: 'SLC-2',
+    ugAtual: 'BASM',
+    coluna: 'basm',
+    historicoSiloms: [],
+  };
+  const nePagScope = intel.classifyScontScope(nePagContrato);
+  assert(nePagScope.bucket === 'acompanhamento' && nePagScope.inScope === true, 'Empenho com PAG coincidente com contrato cadastrado continua entrando no Hub');
+  delete idxCtx.SCONT_SILOMS_HUB;
 
   // Regra 4c: 4 buckets de competência (na_caixa, acompanhamento, radar_pre_contrato, fora_escopo)
   const cc42 = {

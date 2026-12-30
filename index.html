@@ -10,18 +10,18 @@
   <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: dark)" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=79" />
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=79" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=79" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=80" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=80" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=80" />
   <title>Subseção de Contratos</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
-  <script src="icons.js?v=79"></script>
+  <script src="icons.js?v=80"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=79"></script>
-  <script defer id="hub-racs-js" src="hub-racs.js?v=79"></script>
+  <script defer src="motion.js?v=80"></script>
+  <script defer id="hub-racs-js" src="hub-racs.js?v=80"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -3796,7 +3796,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="motion.css?v=79" />
+  <link rel="stylesheet" href="motion.css?v=80" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -5803,6 +5803,12 @@
     const SCONT_PRE_CONTRACT_HINT_RE = /\b(pre[\s-]*cju|cc\s*\d+\/\d{4}|pe\s*\d+\/\d{4}|pr\s*\d+(?:\/\d{4})?|dl\s*\d+\/\d{4}|dl\s+servico|inex(?:igibilidade)?\s*\d*|impugnacao do certame)\b/i;
     const SCONT_PRE_CONTRACT_SECTOR_RE = /\b(pregoeiro[s]?|slc[\s-]*1|setor solicitante)\b/i;
     const SCONT_EXEC_FLOW_RE = /(\bcco\b|alteracao contratual|conferencia de empenho|nota de empenho|fiscaliz|garantia contratual|prestacao de contas|encerramento|credenciamento|instrucao processual|ficha de autorizacao)/i;
+    // Empenho / Conferência de Nota de Empenho só entra no Hub com vínculo objetivo com a Subseção de Contratos
+    // (setor/etapa/histórico com CCO/SCONT/CONTRATOS ou vínculo contratual explícito). Filtra ARP/SLC-2 sem contrato.
+    const SCONT_NE_FLOW_RE = /(nota de empenho|conferencia de(?: nota de)? empenho)/i;
+    const SCONT_NE_CONTRACT_SECTOR_RE = /\b(cco|s{1,2}cont|gsb-ei-slc|contratos)\b/i;
+    const SCONT_CONTRACT_NUMBER_RE = /\b\d{1,4}\s*\/\s*[a-z][a-z0-9-]*\s*\/\s*\d{4}\b/i;
+    const SCONT_EXPLICIT_CONTRACT_TERM_RE = /\b(contrato|termo aditivo|termo de aditamento)\b/i;
     const SCONT_SCOPE_RULES = [
       { label: 'Contrato / contratação', re: /\b(contrato|contratual|contratacao|ata de registro de precos|credenciamento)\b/i },
       { label: 'Alteração contratual', re: /\b(aditivo|aditamento|apostilamento|apostila|reajuste|repactuacao|reequilibrio|prorrogacao|acrescimo|supressao)\b/i },
@@ -5832,6 +5838,32 @@
       const contratos = window.SCONT_SILOMS_HUB?.getContratos?.();
       if (!Array.isArray(contratos) || !contratos.length) return false;
       return contratos.some(c => _pagDigitsNorm(c?.pag) === digits && (!c?.status || /vigente|ativo/i.test(String(c.status))));
+    }
+
+    function hasRegisteredContractForPag(pag) {
+      const digits = _pagDigitsNorm(pag);
+      if (!digits) return false;
+      const contratos = window.SCONT_SILOMS_HUB?.getContratos?.();
+      if (!Array.isArray(contratos) || !contratos.length) return false;
+      return contratos.some(c => _pagDigitsNorm(c?.pag) === digits);
+    }
+
+    function _collectFlowStagesText(p) {
+      const rawSteps = [
+        p?.etapas, p?.etapasFluxo, p?.etapas_fluxo, p?.fluxoEtapas, p?.fluxo_etapas,
+        p?.etapasSiloms, p?.etapas_siloms, p?.fluxo?.etapas, p?.etapaAtual, p?.etapa_interna
+      ];
+      const parts = [];
+      const pushVal = (v) => {
+        if (!v) return;
+        if (typeof v === 'string') { parts.push(v); return; }
+        if (Array.isArray(v)) { v.forEach(pushVal); return; }
+        if (typeof v === 'object') {
+          parts.push([v.setor_ug, v.setor, v.ug, v.nome, v.titulo, v.texto, v.descricao, v.descricao_etapa, v.resumo].filter(Boolean).join(' '));
+        }
+      };
+      rawSteps.forEach(pushVal);
+      return normAssignText(parts.join(' '));
     }
 
     function _hasPassedThroughScont(p) {
@@ -5872,6 +5904,7 @@
       ].join(' '));
       const allText = `${titleNorm} ${histNorm}`.trim();
       const flowAndSector = `${fluxoNorm} ${setorNorm}`.trim();
+      const flowStagesNorm = _collectFlowStagesText(p);
 
       // Camada 1: Na caixa ativa da Subseção de Contratos
       if (isScontSector(setorRaw, ugRaw) || (!setorNorm && (colRaw === 'scont' || colRaw === 'na_scont'))) {
@@ -5894,6 +5927,24 @@
       const temContrato = p?.temContratoVigentePag === true
         || (p?.doc && state.competenciaByDoc?.[p.doc]?.tem_contrato_vigente_pag === true)
         || hasActiveContractForPag(p?.pag);
+      const isNotaEmpenhoFlow = SCONT_NE_FLOW_RE.test(fluxoNorm) || SCONT_NE_FLOW_RE.test(nomeNorm);
+      if (isNotaEmpenhoFlow) {
+        const neBelongsToScont = passouScont
+          || SCONT_NE_CONTRACT_SECTOR_RE.test(normAssignText(`${fluxoNorm} ${setorNorm} ${ugRaw}`))
+          || SCONT_NE_CONTRACT_SECTOR_RE.test(flowStagesNorm)
+          || SCONT_NE_CONTRACT_SECTOR_RE.test(histNorm);
+        const neContractLink = temContrato
+          || hasRegisteredContractForPag(p?.pag)
+          || SCONT_CONTRACT_NUMBER_RE.test(`${nomeNorm} ${histNorm} ${flowStagesNorm}`)
+          || SCONT_EXPLICIT_CONTRACT_TERM_RE.test(`${nomeNorm} ${p?.assunto || ''} ${p?.detalhamento || ''}`);
+        if (!neBelongsToScont && !neContractLink) {
+          return _buildScopeResult(
+            'fora_escopo',
+            'Fora do escopo da Subseção de Contratos (empenho de ARP/SLC-2 sem vínculo contratual)',
+            'Empenho de ARP sem vínculo contratual'
+          );
+        }
+      }
       const isPreContractFlow = SCONT_PRE_CONTRACT_FLOW_RE.test(fluxoNorm);
       const isPreContractHint = SCONT_PRE_CONTRACT_HINT_RE.test(nomeNorm)
         && (SCONT_PRE_CONTRACT_SECTOR_RE.test(setorNorm) || /^fluxo\s*#?4\b/i.test(fluxoNorm));
@@ -6694,7 +6745,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=79';
+          s.src = 'pag-pdf.js?v=80';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -7348,11 +7399,14 @@
         if (d.nao_lido) put(3);
       }
       for (const c of window.SCONT_SILOMS_HUB?.getContratos?.() || []) {
-        const n = c.prazo_vigencia_dias;
+        const vigInfo = window.SCONT_SILOMS_HUB?.getContractVigenciaInfo?.(c);
+        const n = vigInfo ? vigInfo.dias : c.prazo_vigencia_dias;
         if (n != null && n <= 30) {
-          const prazoTxt = n < 0 ? 'Vencido há ' + (-n) + ' dias' : n === 0 ? 'Vence hoje' : 'Vence em ' + n + ' dias';
+          const prazoTxt = vigInfo?.label || (n < 0 ? 'Vencido há ' + (-n) + ' dias' : n === 0 ? 'Vence hoje' : 'Vence em ' + n + ' dias');
+          const closure = window.SCONT_SILOMS_HUB?.evaluateContractClosureStage?.(c);
+          const pendencia = closure && !closure.allCompleted ? closure.pendingLabel : '';
           add(1, 'c'+c.numero_contrato, 'Contrato ' + c.numero_contrato,
-            [c.fornecedor, 'Vigência contratual', prazoTxt].filter(Boolean).join(' · '), 'contrato', c.numero_contrato, 100-n, prazoTxt);
+            [c.fornecedor, 'Vigência contratual', prazoTxt, pendencia].filter(Boolean).join(' · '), 'contrato', c.numero_contrato, 100-n, prazoTxt);
         }
       }
       for (const j of window.SCONT_COCKPIT?.getOverviewPendingJobs?.() || [])
@@ -10247,13 +10301,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=79';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=80';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=79';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=80';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -10261,7 +10315,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=79';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=80';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -10276,7 +10330,7 @@
               return;
             }
             const sr = document.createElement('script');
-            sr.id = 'hub-racs-js'; sr.src = 'hub-racs.js?v=79';
+            sr.id = 'hub-racs-js'; sr.src = 'hub-racs.js?v=80';
             sr.onload = resolve; sr.onerror = reject;
             document.body.appendChild(sr);
           });
@@ -10284,7 +10338,7 @@
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
-            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=79';
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=80';
             s4.onload = resolve; s4.onerror = reject;
             document.body.appendChild(s4);
           });
@@ -10292,7 +10346,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=79';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=80';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });
@@ -10300,7 +10354,7 @@
         if (!window.SCONT_EVENTOS) {
           await new Promise((resolve, reject) => {
             const se = document.createElement('script');
-            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=79';
+            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=80';
             se.onload = resolve; se.onerror = reject;
             document.body.appendChild(se);
           });

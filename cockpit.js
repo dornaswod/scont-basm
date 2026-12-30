@@ -2190,9 +2190,25 @@
   }
   function cmdContractStatusInfo(c) {
     if (!c) return null;
-    const n = c.prazo_vigencia_dias;
+    const viaHub = window.SCONT_SILOMS_HUB?.getContractVigenciaInfo?.(c);
+    let n = viaHub && viaHub.dias != null ? viaHub.dias : null;
+    if (n == null && c.data_final) {
+      const s = String(c.data_final).trim();
+      const br = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+      const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      const dt = br ? new Date(Number(br[3]), Number(br[2]) - 1, Number(br[1])) : (iso ? new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])) : null);
+      if (dt && Number.isFinite(dt.getTime())) {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        dt.setHours(0, 0, 0, 0);
+        n = Math.round((dt.getTime() - today.getTime()) / 86400000);
+      }
+    }
+    if (n == null && c.prazo_vigencia_dias != null && Number.isFinite(Number(c.prazo_vigencia_dias))) {
+      n = Number(c.prazo_vigencia_dias);
+    }
     if (n != null) {
-      if (n < 0) return { label: `Vencido há ${-n}d`, tone: "danger" };
+      if (n < 0) return { label: viaHub?.label || `Vencido há ${-n}d`, tone: "danger" };
       if (n === 0) return { label: "Vence hoje", tone: "danger" };
       if (n <= 30) return { label: `Vence em ${n}d`, tone: "warn" };
       if (n <= 90) return { label: `Vence em ${n}d`, tone: "info" };
@@ -10110,37 +10126,65 @@
 
   function empEvaluateSubelementoCompatibility(desc, contrato) {
     if (!desc || !contrato) return { status: "neutral", label: "Conferir descrição do subelemento" };
-    const objNorm = normSearchText(`${contrato.objeto || ""} ${contrato.meta_gestao?.tipo_contrato || ""} ${empGetContratoEmpresa(contrato)}`);
+    const reqDesc = String(empModalState?.descricao || "").trim();
+    const ndRaw = String(empModalState?.natureza || contrato?.natureza || "").trim();
+    const ndText = ndRaw ? `${ndRaw} natureza de despesa` : "";
+    const objNorm = normSearchText(`${contrato.objeto || ""} ${contrato.meta_gestao?.tipo_contrato || ""} ${contrato.acao || ""} ${empGetContratoEmpresa(contrato)} ${reqDesc} ${ndText}`);
     const descNorm = normSearchText(desc);
-    const stop = new Set(["servicos", "servico", "outros", "terceiros", "pessoa", "juridica", "geral", "material", "para", "de", "da", "do", "das", "dos", "com", "em", "na", "no", "por"]);
-    const descTokens = descNorm.split(/[^a-z0-9]+/).filter((t) => t.length >= 4 && !stop.has(t));
+    const stop = new Set([
+      "servicos", "servico", "outros", "outras", "terceiros", "terceiro", "pessoa", "juridica", "juridico", "geral",
+      "material", "materiais", "para", "de", "da", "do", "das", "dos", "com", "em", "na", "no", "por", "e", "ou", "a", "o", "as", "os",
+      "aquisicao", "contratacao", "fornecimento", "prestacao", "execucao", "demais", "diversos", "diversas", "unidade", "unidades", "item", "itens"
+    ]);
+    const words = descNorm.split(/[^a-z0-9]+/).filter(Boolean);
+    const descTokens = words.filter((t) => t.length >= 4 && !stop.has(t));
     if (!descTokens.length || descNorm.includes("outros servicos")) {
-      return { status: "ok", label: "Subelemento genérico compatível com serviços de terceiros" };
+      return { status: "ok", label: "Subelemento genérico compatível com serviços de terceiros", matchedBy: "generico" };
     }
-    const matched = descTokens.some((tok) => objNorm.includes(tok) || objNorm.includes(tok.slice(0, 5)));
+    const singular = (t) => (t.length > 4 && t.endsWith("s") && !t.endsWith("ss") ? t.slice(0, -1) : t);
+    const radicalOf = (tok) => {
+      const t = singular(tok);
+      if (t.length >= 8) return t.slice(0, 6);
+      if (t.length >= 6) return t.slice(0, 5);
+      return t;
+    };
+    const objTokens = objNorm.split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
+    const objRadicals = new Set(objTokens.map(radicalOf));
+    const matched = descTokens.some((tok) => {
+      const rt = radicalOf(tok);
+      if (objNorm.includes(tok)) return true;
+      if (rt.length >= 4 && objNorm.includes(rt)) return true;
+      return objRadicals.has(rt);
+    });
     if (matched) {
-      return { status: "ok", label: "Compatível com o objeto do contrato" };
+      return { status: "ok", label: "Compatível com o objeto", matchedBy: "radical" };
     }
-    // Verifica equivalências frequentes (transporte/bagagem/frete, saúde/médico/hospitalar, energia/água, limpeza/vigilância)
+    // Equivalências semânticas ampliadas (inclui obras/reforma/engenharia/construção/infraestrutura/edificação/paiol/adequação)
     const groups = [
-      ["transport", "bagag", "frete", "veicul", "mudanc", "automov"],
+      ["transport", "bagag", "frete", "veicul", "mudanc", "automov", "caminhao", "locomocao"],
       ["medic", "hospit", "saude", "clinic", "laborat", "odont", "exame", "credenci"],
-      ["limpez", "conserv", "asseio", "higien"],
-      ["vigilanc", "seguranc", "monitor", "portar"],
-      ["energ", "eletric", "agua", "esgot", "saneament"],
-      ["manutenc", "repar", "equipament", "imovel", "predial", "elevador", "ar condicionado"],
-      ["telecom", "internet", "link", "telefoni", "dados", "rede", "software", "tic"],
-      ["aliment", "refeic", "genero", "cozinha", "copa"],
-      ["combust", "lubrif", "abastec"],
+      ["limpez", "conserv", "asseio", "higien", "faxina", "sanitiz", "dedetiz"],
+      ["vigilanc", "seguranc", "monitor", "portar", "alarme", "cftv"],
+      ["energ", "eletric", "agua", "esgot", "saneament", "gas", "combust", "lubrif", "abastec"],
+      ["manutenc", "repar", "equipament", "imovel", "predial", "elevador", "ar condicionado", "conserto", "instalac"],
+      ["telecom", "internet", "link", "telefoni", "dados", "rede", "software", "tic", "licenca", "sistema", "informatic", "computador", "nuvem", "suporte tecnico"],
+      ["aliment", "refeic", "genero", "cozinha", "copa", "rancho"],
+      ["obra", "reforma", "engenhari", "construc", "infraestrutur", "edific", "paiol", "adequac", "ampliac", "pintur", "hidraul", "alvenari", "estrutur", "telhad", "paviment", "terraplen", "projeto", "consultiv", "consultori", "laudo", "pericia"],
+      ["locac", "aluguel", "imoveis", "veiculos"],
+      ["terceiriz", "mao de obra", "mao obra", "servicos continuados", "apoio administrativo", "zelador", "porteiro"],
+      ["consumo", "expediente", "papelari", "escritorio", "suprimento"],
+      ["uniform", "vestuari", "fardament", "epi", "equipamento de protecao"],
+      ["mobiliari", "moveis", "cadeira", "mesa", "armario"],
+      ["impress", "grafic", "publicac", "livro", "didatic"],
     ];
     for (const grp of groups) {
       const inDesc = grp.some((k) => descNorm.includes(k));
       const inObj = grp.some((k) => objNorm.includes(k));
       if (inDesc && inObj) {
-        return { status: "ok", label: "Compatível com o objeto do contrato" };
+        return { status: "ok", label: "Compatível com o objeto", matchedBy: "grupo_semantico" };
       }
     }
-    return { status: "warn", label: "Conferir compatibilidade com o objeto do contrato" };
+    return { status: "warn", label: "Conferir compatibilidade com o objeto do contrato", matchedBy: "sem_evidencia" };
   }
 
   let _subLookupDebounce = null;

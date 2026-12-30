@@ -1,4 +1,4 @@
-const CACHE_NAME = "scont-basm-shell-v79";
+const CACHE_NAME = "scont-basm-shell-v80";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

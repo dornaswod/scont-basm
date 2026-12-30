@@ -6074,6 +6074,26 @@ body.sg-modal-lock .scroll-view {
   overflow: hidden;
   line-height: 1.35;
 }
+.sh-mail-closure-pending,
+.sh-closure-pending {
+  margin-top: 5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #92400e;
+  background: rgba(180, 83, 9, 0.08);
+  border: 1px solid rgba(180, 83, 9, 0.2);
+}
+.sh-closure-pending.is-done {
+  color: #166534;
+  background: rgba(31, 138, 76, 0.08);
+  border-color: rgba(31, 138, 76, 0.22);
+}
+.sh-closure-box {
+  border-color: rgba(180, 83, 9, 0.18);
+}
 .sh-mail-meta {
   display: flex;
   align-items: center;
