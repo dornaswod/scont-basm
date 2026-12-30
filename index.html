@@ -10,17 +10,17 @@
   <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: dark)" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=70" />
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=70" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=70" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=71" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=71" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=71" />
   <title>Subseção de Contratos</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
-  <script src="icons.js?v=70"></script>
+  <script src="icons.js?v=71"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=70"></script>
+  <script defer src="motion.js?v=71"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -853,12 +853,12 @@
       font-weight: 500;
     }
 
-    /* Kanban */
+    /* Kanban (Aba SILOMS) */
     .kanban-shell {
       flex: 1;
       min-height: 0;
       width: 100%;
-      max-width: var(--hub-max-width, 1180px);
+      max-width: min(var(--hub-max-width, 1560px), 100%);
       margin: 0 auto;
       display: flex;
       flex-direction: column;
@@ -877,11 +877,19 @@
       padding: 10px 16px 8px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
     }
 
     @media (min-width: 768px) {
-      .kanban-top-bar { padding: 12px 28px 10px; }
+      .kanban-top-bar { padding: 14px var(--hub-pad-x, 28px) 12px; }
+    }
+    @media (min-width: 1024px) {
+      .kanban-top-bar .chips-scroller {
+        flex-wrap: wrap;
+        overflow-x: visible;
+        row-gap: 6px;
+        column-gap: 6px;
+      }
     }
 
     .segmented-control {
@@ -995,63 +1003,121 @@
       overflow-x: hidden;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
-      padding: 4px 16px calc(96px + env(safe-area-inset-bottom, 0px));
+      padding: 6px 16px calc(96px + env(safe-area-inset-bottom, 0px));
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 11px;
     }
 
     @media (min-width: 1024px) {
       .kanban-track {
         display: grid;
         grid-template-columns: repeat(var(--kanban-cols, 2), minmax(0, 1fr));
-        gap: 16px;
+        gap: 18px;
         overflow-x: hidden;
         scroll-snap-type: none;
-        padding: 4px var(--hub-pad-x, 28px) 0;
+        padding: 4px var(--hub-pad-x, 28px) 18px;
+        align-items: stretch;
       }
       .kanban-track[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .kanban-track[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .kanban-col { flex: auto; width: auto; padding: 4px 2px calc(104px + env(safe-area-inset-bottom, 0px)); }
+      .kanban-col {
+        flex: auto;
+        width: auto;
+        min-width: 0;
+        padding: 0 12px 24px;
+        background: rgba(244, 247, 252, 0.72);
+        border: 1px solid rgba(11, 42, 82, 0.085);
+        border-radius: 16px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+        gap: 11px;
+      }
     }
 
     .desktop-col-title { display: none; }
     @media (min-width: 1024px) {
       .desktop-col-title {
+        position: sticky;
+        top: 0;
+        z-index: 6;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 2px 4px 4px;
+        gap: 8px;
+        margin: 0 -12px 2px;
+        padding: 12px 14px 10px;
+        background: rgba(244, 247, 252, 0.92);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-bottom: 1px solid rgba(11, 42, 82, 0.07);
         font-size: 13px;
         font-weight: 600;
-        color: var(--text-meta);
+        color: var(--text-title);
+        letter-spacing: -0.01em;
         flex-shrink: 0;
+      }
+      .desktop-col-heading {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .col-accent-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        background: var(--accent);
+      }
+      .kanban-col[data-col-key="basm"] .col-accent-dot { background: #4F46E5; }
+      .kanban-col[data-col-key="externo"] .col-accent-dot { background: var(--amber); }
+      .col-count-pill {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 24px;
+        height: 22px;
+        padding: 0 8px;
+        border-radius: var(--radius-pill);
+        background: rgba(11, 42, 82, 0.08);
+        color: var(--text-title);
+        font-size: 12px;
+        font-weight: 600;
       }
     }
 
     .k-card {
-      padding: 13px 15px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.88);
+      border: 1px solid rgba(11, 42, 82, 0.09);
+      box-shadow: 0 2px 8px rgba(10, 35, 70, 0.045), inset 0 1px 0 rgba(255, 255, 255, 0.96);
       cursor: pointer;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
       flex-shrink: 0;
+      transition: background 160ms ease, border-color 160ms ease, box-shadow 180ms ease;
     }
 
-    .k-card:hover { background: rgba(255, 255, 255, 0.88); }
+    .k-card:hover {
+      background: #FFFFFF;
+      border-color: rgba(var(--accent-rgb), 0.22);
+      box-shadow: 0 8px 20px rgba(10, 35, 70, 0.085), inset 0 1px 0 rgba(255, 255, 255, 1);
+    }
     .k-card.is-snoozed { opacity: 0.72; }
 
     .k-card.is-urgent {
-      background: rgba(255, 245, 244, 0.88);
+      background: rgba(255, 245, 244, 0.92);
       border: 1px solid rgba(184, 50, 39, 0.28);
       border-left: 4px solid var(--red);
-      box-shadow: 0 8px 22px rgba(184, 50, 39, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+      box-shadow: 0 6px 18px rgba(184, 50, 39, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.94);
     }
-    .k-card.is-urgent:hover { background: rgba(255, 241, 239, 0.96); }
+    .k-card.is-urgent:hover { background: rgba(255, 241, 239, 0.98); border-color: rgba(184, 50, 39, 0.42); }
 
     .k-card.is-high {
-      background: rgba(255, 251, 243, 0.84);
-      border: 1px solid rgba(166, 99, 8, 0.22);
+      background: rgba(255, 251, 243, 0.90);
+      border: 1px solid rgba(166, 99, 8, 0.24);
       border-left: 3.5px solid var(--amber);
     }
 
@@ -1490,21 +1556,85 @@
       color: #FFFFFF;
     }
 
-    .k-row-1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
-    .k-type { color: var(--text-meta); font-weight: 500; }
-    .k-status { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .k-row-1 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px 8px;
+      font-size: 12px;
+    }
+    .k-type {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(11, 42, 82, 0.055);
+      color: var(--text-body);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+    .k-status {
+      font-size: 11.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: rgba(11, 42, 82, 0.045);
+    }
+    .k-title {
+      font-size: 14.5px;
+      font-weight: 600;
+      line-height: 1.38;
+      color: var(--text-title);
+      letter-spacing: -0.01em;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+    .k-subtitle {
+      font-size: 12.5px;
+      font-weight: 400;
+      line-height: 1.42;
+      color: var(--text-body);
+      margin-top: -3px;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+    .k-meta-line {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 8px;
+      font-size: 12px;
+      color: var(--text-meta);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.4;
+    }
+    .k-doc-code {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-body);
+      background: rgba(11, 42, 82, 0.055);
+      padding: 1px 6px;
+      border-radius: 5px;
+    }
     .k-meta-tags { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11.5px; color: var(--text-meta); }
 
     .subtle-tag {
       display: inline-flex;
       align-items: center;
-      padding: 2px 8px;
+      padding: 2.5px 8px;
       border-radius: var(--radius-pill);
       background: var(--accent-soft);
       color: var(--accent-text);
       font-size: 11px;
       font-weight: 500;
       font-variant-numeric: tabular-nums;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
 
     .subtle-tag.cju { background: var(--red-soft); color: var(--red); }
@@ -1512,26 +1642,36 @@
     .subtle-tag.stage { background: var(--amber-soft); color: var(--amber); }
 
     .k-note-preview {
-      font-size: 12px;
+      font-size: 12.5px;
+      line-height: 1.45;
       color: var(--text-body);
-      background: rgba(11, 42, 82, 0.04);
-      border-radius: var(--radius-sm);
-      padding: 5px 8px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      background: rgba(11, 42, 82, 0.042);
+      border-left: 2.5px solid rgba(var(--accent-rgb), 0.28);
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      padding: 7px 10px;
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      overflow-wrap: anywhere;
     }
 
     .k-footer {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding-top: 8px;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      padding-top: 9px;
       margin-top: 2px;
       border-top: 1px solid var(--hairline);
       font-size: 12px;
       color: var(--text-meta);
+    }
+    .k-loc-badge {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-meta);
+      overflow-wrap: anywhere;
     }
 
     .assignee-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--text-body); }
@@ -2609,14 +2749,49 @@
       to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
     }
 
-    /* Sidebar fixa/translúcida estilo macOS para desktop (>= 1024px); dock mantida apenas < 1024px */
-    .sidebar-brand-head { display: none; }
+    /* Sidebar retrátil/translúcida estilo macOS para desktop (>= 1024px); dock mantida apenas < 1024px */
+    .sidebar-brand-head,
+    .sidebar-footer,
+    .sidebar-section-label { display: none; }
     .dock-label .lbl-full { display: none; }
     .dock-label .lbl-short { display: inline; }
+    .sidebar-float-tooltip {
+      position: fixed;
+      z-index: 160;
+      padding: 6px 11px;
+      border-radius: 9px;
+      background: rgba(15, 23, 42, 0.90);
+      backdrop-filter: blur(14px) saturate(160%);
+      -webkit-backdrop-filter: blur(14px) saturate(160%);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      pointer-events: none;
+      box-shadow: 0 10px 26px rgba(10, 22, 42, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      opacity: 0;
+      transform: translate3d(-6px, -50%, 0) scale(0.96);
+      transition: opacity 150ms var(--motion-glide), transform 180ms var(--motion-glide);
+    }
+    .sidebar-float-tooltip.is-visible {
+      opacity: 1;
+      transform: translate3d(0, -50%, 0) scale(1);
+    }
+    @media (max-width: 1023px) {
+      .sidebar-float-tooltip { display: none !important; }
+    }
     @media (min-width: 1024px) {
       :root {
-        --hub-max-width: 1520px;
+        --hub-max-width: 1560px;
         --hub-pad-x: 28px;
+        --sidebar-w-expanded: 236px;
+        --sidebar-w-collapsed: 70px;
+        --sidebar-w: var(--sidebar-w-expanded);
+        --sidebar-speed: 280ms;
+      }
+      html[data-sidebar-collapsed="true"] {
+        --sidebar-w: var(--sidebar-w-collapsed);
       }
       html[data-display-width="focused"] {
         --hub-max-width: 1240px;
@@ -2624,22 +2799,12 @@
       html[data-display-width="wide"] {
         --hub-max-width: 100%;
       }
-      html[data-display-density="compact"] {
-        --hub-pad-x: 20px;
-      }
-      html[data-display-density="compact"] .view-inner {
-        padding-top: 12px;
-      }
-      html[data-display-density="compact"] .ios-row,
-      html[data-display-density="compact"] .member-row {
-        padding-top: 8px;
-        padding-bottom: 8px;
-      }
       .app-shell {
-        padding-left: 236px;
+        padding-left: var(--sidebar-w);
+        transition: padding-left var(--sidebar-speed) var(--motion-glide);
       }
       .top-header-inner {
-        max-width: var(--hub-max-width, 1520px);
+        max-width: var(--hub-max-width, 1560px);
         padding: 11px var(--hub-pad-x, 28px) 10px;
       }
       .top-header .header-crest { display: none; }
@@ -2660,22 +2825,25 @@
         left: 0;
         bottom: 0;
         right: auto;
-        width: 236px;
-        max-width: 236px;
+        width: var(--sidebar-w) !important;
+        max-width: var(--sidebar-w) !important;
         height: 100dvh;
         transform: none !important;
         border-radius: 0 !important;
-        padding: 16px 12px 20px !important;
-        background: rgba(244, 247, 252, 0.80);
-        backdrop-filter: blur(22px) saturate(175%);
-        -webkit-backdrop-filter: blur(22px) saturate(175%);
+        padding: 14px 10px 14px !important;
+        background: rgba(244, 247, 252, 0.84);
+        backdrop-filter: blur(22px) saturate(180%);
+        -webkit-backdrop-filter: blur(22px) saturate(180%);
         border: none;
         border-right: 0.5px solid var(--hairline-strong);
         box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.72);
         display: flex;
         flex-direction: column;
-        gap: 14px;
+        gap: 10px;
         z-index: 45;
+        overflow: visible;
+        will-change: width;
+        transition: width var(--sidebar-speed) var(--motion-glide), padding var(--sidebar-speed) var(--motion-glide);
       }
       #scont-tabbar.tabbar-morph::before {
         display: none !important;
@@ -2686,14 +2854,23 @@
         gap: 10px;
         padding: 4px 8px 12px;
         border-bottom: 0.5px solid var(--hairline);
+        overflow: hidden;
+        flex-shrink: 0;
+        transition: padding var(--sidebar-speed) var(--motion-glide), gap var(--sidebar-speed) var(--motion-glide);
       }
       .sidebar-crest {
         width: 34px;
         height: 34px;
         object-fit: contain;
         flex-shrink: 0;
+        transition: transform var(--sidebar-speed) var(--motion-glide);
       }
-      .sidebar-brand-copy { min-width: 0; }
+      .sidebar-brand-copy {
+        min-width: 0;
+        flex: 1;
+        overflow: hidden;
+        transition: opacity 180ms var(--motion-glide), transform 200ms var(--motion-glide), max-width var(--sidebar-speed) var(--motion-glide);
+      }
       .sidebar-brand-title {
         font-size: 13px;
         font-weight: 600;
@@ -2707,6 +2884,7 @@
         font-size: 11px;
         color: var(--text-meta);
         margin-top: 1px;
+        white-space: nowrap;
       }
       #scont-tabbar .tab-bar-inner {
         display: flex !important;
@@ -2716,29 +2894,74 @@
         width: 100%;
         max-width: none !important;
         margin: 0;
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        scrollbar-width: none;
+        padding-bottom: 8px;
+      }
+      #scont-tabbar .tab-bar-inner::-webkit-scrollbar { display: none; }
+      .sidebar-section-label {
+        display: flex;
+        align-items: center;
+        height: 22px;
+        margin: 10px 0 2px;
+        padding: 0 11px;
+        position: relative;
+        flex-shrink: 0;
+        transition: margin var(--sidebar-speed) var(--motion-glide), padding var(--sidebar-speed) var(--motion-glide);
+      }
+      .sidebar-section-label.is-first {
+        margin-top: 2px;
+      }
+      .sidebar-section-label::after {
+        content: "";
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        top: 50%;
+        height: 1px;
+        background: var(--hairline-strong);
+        opacity: 0;
+        transform: scaleX(0.4);
+        transition: opacity 200ms var(--motion-glide), transform 220ms var(--motion-glide);
+      }
+      .sidebar-section-text {
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--text-subtle);
+        white-space: nowrap;
+        transition: opacity 160ms var(--motion-glide), transform 180ms var(--motion-glide);
       }
       #scont-tabbar .tab-btn {
+        position: relative;
         flex-direction: row !important;
         justify-content: flex-start !important;
         align-items: center !important;
         gap: 10px !important;
-        padding: 9px 12px !important;
+        padding: 9px 11px !important;
         min-height: 38px !important;
         border-radius: 10px !important;
         font-size: 13px !important;
         font-weight: 500;
         color: var(--text-body);
         text-align: left;
+        overflow: visible;
+        white-space: nowrap;
+        transition: background 160ms ease, color 160ms ease, padding var(--sidebar-speed) var(--motion-glide), gap var(--sidebar-speed) var(--motion-glide);
       }
       #scont-tabbar .tab-btn:hover {
-        background: rgba(var(--accent-rgb), 0.06);
+        background: rgba(var(--accent-rgb), 0.065);
         color: var(--text-title);
       }
       #scont-tabbar .tab-btn.active {
         background: rgba(var(--accent-rgb), 0.11);
         color: var(--accent);
         font-weight: 600;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
       }
       #scont-tabbar .tab-btn svg {
         width: 18px !important;
@@ -2749,9 +2972,136 @@
       #scont-tabbar .tab-btn .dock-label {
         opacity: 1 !important;
         max-height: none !important;
-        transform: none !important;
+        transform: translate3d(0, 0, 0);
         font-size: 13px;
         line-height: 1.25;
+        white-space: nowrap;
+        overflow: hidden;
+        transition: opacity 160ms var(--motion-glide), transform 180ms var(--motion-glide), max-width var(--sidebar-speed) var(--motion-glide);
+      }
+      .sidebar-footer {
+        display: flex;
+        flex-direction: column;
+        padding-top: 10px;
+        border-top: 0.5px solid var(--hairline);
+        flex-shrink: 0;
+      }
+      .sidebar-toggle-btn {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 10px;
+        width: 100%;
+        min-height: 36px;
+        padding: 8px 11px;
+        border: 1px solid transparent;
+        border-radius: 10px;
+        background: rgba(var(--accent-rgb), 0.045);
+        color: var(--text-body);
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        transition: background 160ms ease, border-color 160ms ease, color 160ms ease, padding var(--sidebar-speed) var(--motion-glide), gap var(--sidebar-speed) var(--motion-glide);
+      }
+      .sidebar-toggle-btn:hover {
+        background: rgba(var(--accent-rgb), 0.10);
+        border-color: rgba(var(--accent-rgb), 0.14);
+        color: var(--text-title);
+      }
+      .sidebar-toggle-btn:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .sidebar-toggle-ico {
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: transform 260ms var(--motion-glide);
+      }
+      .sidebar-toggle-label {
+        overflow: hidden;
+        transition: opacity 160ms var(--motion-glide), transform 180ms var(--motion-glide);
+      }
+
+      /* Estado recolhido (rail 70px) */
+      html[data-sidebar-collapsed="true"] #scont-tabbar.tab-bar {
+        padding: 14px 8px 14px !important;
+      }
+      html[data-sidebar-collapsed="true"] .sidebar-brand-head {
+        padding: 4px 10px 12px;
+        gap: 0;
+      }
+      html[data-sidebar-collapsed="true"] .sidebar-brand-copy {
+        opacity: 0;
+        max-width: 0;
+        transform: translate3d(-6px, 0, 0);
+        pointer-events: none;
+      }
+      html[data-sidebar-collapsed="true"] .sidebar-section-label {
+        height: 12px;
+        margin: 6px 0 4px;
+        padding: 0;
+      }
+      html[data-sidebar-collapsed="true"] .sidebar-section-label.is-first {
+        height: 0;
+        margin: 0;
+      }
+      html[data-sidebar-collapsed="true"] .sidebar-section-label:not(.is-first)::after {
+        opacity: 1;
+        transform: scaleX(1);
+      }
+      html[data-sidebar-collapsed="true"] .sidebar-section-text {
+        opacity: 0;
+        transform: translate3d(-6px, 0, 0);
+        pointer-events: none;
+      }
+      html[data-sidebar-collapsed="true"] #scont-tabbar .tab-btn {
+        justify-content: center !important;
+        padding: 9px 0 !important;
+        gap: 0 !important;
+      }
+      html[data-sidebar-collapsed="true"] #scont-tabbar .tab-btn .dock-label {
+        opacity: 0 !important;
+        max-width: 0;
+        transform: translate3d(-6px, 0, 0);
+        pointer-events: none;
+      }
+      html[data-sidebar-collapsed="true"] .sidebar-toggle-btn {
+        justify-content: center;
+        padding: 8px 0;
+        gap: 0;
+      }
+      html[data-sidebar-collapsed="true"] .sidebar-toggle-ico {
+        transform: rotate(180deg);
+      }
+      html[data-sidebar-collapsed="true"] .sidebar-toggle-label {
+        opacity: 0;
+        max-width: 0;
+        transform: translate3d(-6px, 0, 0);
+        pointer-events: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .app-shell,
+        #scont-tabbar.tab-bar,
+        .sidebar-brand-head,
+        .sidebar-brand-copy,
+        .sidebar-section-label,
+        .sidebar-section-label::after,
+        .sidebar-section-text,
+        #scont-tabbar .tab-btn,
+        #scont-tabbar .tab-btn .dock-label,
+        .sidebar-toggle-btn,
+        .sidebar-toggle-ico,
+        .sidebar-toggle-label,
+        .sidebar-float-tooltip {
+          transition: none !important;
+        }
       }
     }
     @media (min-width: 1680px) {
@@ -3429,7 +3779,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="motion.css?v=70" />
+  <link rel="stylesheet" href="motion.css?v=71" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -3486,7 +3836,7 @@
             <span>Novo</span>
             <svg class="mo-chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
-          <button type="button" id="header-search-btn" class="icon-pill-btn header-search-btn" onclick="window.SCONT_COCKPIT && window.SCONT_COCKPIT.openCmd()" aria-label="Buscar no Hub" title="Buscar no Hub">
+          <button type="button" id="header-search-btn" class="icon-pill-btn header-search-btn" onclick="window.SCONT_COCKPIT && (window.SCONT_COCKPIT.toggleCmd ? window.SCONT_COCKPIT.toggleCmd() : window.SCONT_COCKPIT.openCmd())" aria-label="Buscar no Hub" title="Buscar no Hub">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
           </button>
           <div id="hub-notif-wrap" class="hub-notif-wrap" style="display:none;">
@@ -3505,6 +3855,8 @@
         </div>
       </div>
     </header>
+
+    <section id="ck-inline-search" class="ck-chat-search" aria-label="Busca unificada da Subseção de Contratos" aria-hidden="true"></section>
 
     <main id="app-content" class="app-content"></main>
 
@@ -3525,11 +3877,19 @@
         </button>
         <button type="button" class="tab-btn" data-tab="kanban" onclick="switchTab('kanban')">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="14" rx="1.5"/></svg>
-          <span class="dock-label">Quadro</span>
+          <span class="dock-label">SILOMS</span>
         </button>
         <button type="button" class="tab-btn" data-tab="pdf" onclick="switchTab('pdf')">
           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 13h6"/><path d="M9 17h4"/></svg>
           <span class="dock-label"><span class="lbl-short">PDF</span><span class="lbl-full">PAG · PDF</span></span>
+        </button>
+      </div>
+      <div class="sidebar-footer">
+        <button type="button" id="sidebar-toggle-btn" class="sidebar-toggle-btn" aria-expanded="true" aria-label="Recolher menu lateral" title="Recolher menu lateral" onclick="window.ScontMotion && window.ScontMotion.toggleSidebar()">
+          <span class="sidebar-toggle-ico" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="9" y1="4" x2="9" y2="20"/><polyline points="15 9 12 12 15 15"/></svg>
+          </span>
+          <span class="sidebar-toggle-label">Recolher menu</span>
         </button>
       </div>
     </nav>
@@ -4626,10 +4986,12 @@
       try {
         const raw = JSON.parse(localStorage.getItem(DISPLAY_PREFS_KEY) || '{}');
         const widthMode = ['auto', 'focused', 'wide'].includes(raw.widthMode) ? raw.widthMode : 'auto';
-        const density = ['comfortable', 'compact'].includes(raw.density) ? raw.density : 'comfortable';
-        return { widthMode, density };
+        if (raw && Object.prototype.hasOwnProperty.call(raw, 'density')) {
+          localStorage.setItem(DISPLAY_PREFS_KEY, JSON.stringify({ widthMode }));
+        }
+        return { widthMode };
       } catch {
-        return { widthMode: 'auto', density: 'comfortable' };
+        return { widthMode: 'auto' };
       }
     }
     function applyDisplayPrefs() {
@@ -4638,15 +5000,22 @@
       if (!root) return;
       if (root.dataset) {
         root.dataset.displayWidth = prefs.widthMode;
-        root.dataset.displayDensity = prefs.density;
+        delete root.dataset.displayDensity;
       } else if (typeof root.setAttribute === 'function') {
         root.setAttribute('data-display-width', prefs.widthMode);
-        root.setAttribute('data-display-density', prefs.density);
       }
+      if (typeof root.removeAttribute === 'function') {
+        root.removeAttribute('data-display-density');
+      }
+      try {
+        localStorage.removeItem('scont_density');
+        localStorage.removeItem('data-display-density');
+      } catch {}
     }
     function setDisplayPref(key, val) {
+      if (key !== 'widthMode') return;
       const cur = getDisplayPrefs();
-      cur[key] = val;
+      cur.widthMode = ['auto', 'focused', 'wide'].includes(val) ? val : 'auto';
       try { localStorage.setItem(DISPLAY_PREFS_KEY, JSON.stringify(cur)); } catch {}
       applyDisplayPrefs();
       renderProfileMenu();
@@ -4654,10 +5023,8 @@
         auto: 'Largura automática',
         focused: 'Largura focada (MacBook)',
         wide: 'Largura ampla (iMac 5K)',
-        comfortable: 'Densidade confortável',
-        compact: 'Densidade compacta',
       };
-      showToast(labelMap[val] || 'Visualização atualizada');
+      showToast(labelMap[cur.widthMode] || 'Visualização atualizada');
     }
     function describeCurrentDisplay() {
       const w = window.innerWidth || 0;
@@ -4676,7 +5043,7 @@
 
     const DESKTOP_TAB_TITLES = {
       overview: 'Visão Geral',
-      kanban: 'Quadro de Processos',
+      kanban: 'SILOMS',
       pdf: 'PAG · PDF',
       siloms_hub: 'Contratos e Empenhos',
       zimbra_hub: 'E-mail',
@@ -5038,13 +5405,6 @@
                 <button type="button" class="disp-seg-btn ${dp.widthMode === 'auto' ? 'active' : ''}" onclick="setDisplayPref('widthMode','auto')">Automático</button>
                 <button type="button" class="disp-seg-btn ${dp.widthMode === 'focused' ? 'active' : ''}" onclick="setDisplayPref('widthMode','focused')">Focado</button>
                 <button type="button" class="disp-seg-btn ${dp.widthMode === 'wide' ? 'active' : ''}" onclick="setDisplayPref('widthMode','wide')">Amplo 5K</button>
-              </div>
-            </div>
-            <div class="disp-seg-row">
-              <span class="disp-seg-label">Densidade das listas e painéis</span>
-              <div class="disp-seg-bar two-col" role="group" aria-label="Densidade da visualização">
-                <button type="button" class="disp-seg-btn ${dp.density === 'comfortable' ? 'active' : ''}" onclick="setDisplayPref('density','comfortable')">Confortável</button>
-                <button type="button" class="disp-seg-btn ${dp.density === 'compact' ? 'active' : ''}" onclick="setDisplayPref('density','compact')">Compacta</button>
               </div>
             </div>
           </div>
@@ -5974,7 +6334,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=70';
+          s.src = 'pag-pdf.js?v=71';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -6535,11 +6895,24 @@
         </article>`;
     }
 
+    function getDecisionEntityMeta(kind) {
+      const ico = (name) => window.SCONT_ICONS ? window.SCONT_ICONS.icon(name, { size: 16 }) : '';
+      const map = {
+        contrato: { tone: 'contrato', label: 'Contrato', plural: 'Contratos', icon: ico('file-text') },
+        siloms_proc: { tone: 'subprocesso', label: 'Subprocesso', plural: 'Subprocessos', icon: ico('layers') },
+        sigadaer_doc: { tone: 'oficio', label: 'Ofício SIGADAER', plural: 'Ofícios SIGADAER', icon: ico('clipboard-list') },
+        zimbra_msg: { tone: 'email', label: 'E-mail', plural: 'E-mails', icon: ico('mail') },
+        cabine: { tone: 'aprovacao', label: 'Aprovação', plural: 'Aprovações', icon: ico('check-circle') },
+        contrato_evento: { tone: 'rito', label: 'Rito contratual', plural: 'Ritos', icon: ico('calendar') },
+      };
+      return map[kind] || { tone: 'rito', label: 'Registro', plural: 'Registros', icon: ico('file-text') };
+    }
+
     function renderDecisionCenter() {
       const groups = ['Exige minha decisão','Prazos críticos','Aguardando terceiros','Novidades','A confirmar'];
       const buckets = groups.map(() => new Map());
-      function add(group, key, title, detail, kind, payload, rank = 0) {
-        buckets[group].set(key, {key,title,detail,kind,payload,rank});
+      function add(group, key, title, detail, kind, payload, rank = 0, metaTag = '') {
+        buckets[group].set(key, {key,title,detail,kind,payload,rank,metaTag});
       }
       const today = new Date().toLocaleDateString('sv-SE');
       const docs = new Map();
@@ -6548,52 +6921,94 @@
         docs.set(String(p.doc), p);
         const status = getProcessStatus(p);
         const owner = getMember(p.assigneeId)?.shortName || 'Sem responsável';
-        const detail = [owner,p.proximoPasso || p.etapaInterna,p.diasParado+' dias úteis sem andamento'].filter(Boolean).join(' · ');
-        const put = (i, reason, rank) => add(i,'p'+p.doc,p.nome,reason+' · '+detail,'siloms_proc',p.doc,rank);
+        const detail = [owner, p.proximoPasso || p.etapaInterna, p.diasParado > 0 ? p.diasParado + ' dias úteis sem andamento' : 'Atualizado hoje'].filter(Boolean).join(' · ');
+        const put = (i, reason, rank, tag = '') => add(i, 'p'+p.doc, p.nome, [reason, detail].filter(Boolean).join(' · '), 'siloms_proc', p.doc, rank, tag || (p.doc ? 'Nº ' + p.doc : ''));
         const cju = p.cjuStatus === 'enviado_cju';
-        if (p.coluna !== 'scont' || cju) put(2,cju ? 'CJU' : p.setorAtual || p.ugAtual,p.diasParado);
+        if (p.coluna !== 'scont' || cju) put(2, cju ? 'Aguardando parecer da CJU' : (p.setorAtual || p.ugAtual || 'Em outro setor'), p.diasParado, cju ? 'CJU' : (p.setorAtual || p.ugAtual || ''));
         else if (p.etapaInterna === 'Revisão Gestor' || (p.assigneeId && p.assigneeId === getActiveProfile()?.id))
-          put(0,'SILOMS · '+p.doc,p.diasParado);
+          put(0, 'Revisão da chefia', p.diasParado, p.doc ? 'Nº ' + p.doc : '');
         const days = cju && p.cjuExpectedDate ? (Date.parse(p.cjuExpectedDate.slice(0,10))-Date.parse(today))/86400000 : Infinity;
-        if (days <= 7) put(1,'Previsão CJU · '+fmtShortDateBR(p.cjuExpectedDate),100-days);
+        if (days <= 7) put(1, 'Previsão CJU em ' + fmtShortDateBR(p.cjuExpectedDate), 100-days, 'Previsão CJU');
         else if (['overdue','attention'].includes(status.key) || p.prioridade === 'urgente')
-          put(1,'Controle interno · '+status.label,p.diasParado);
+          put(1, 'Prazo interno · ' + status.label, p.diasParado, status.label || 'Urgente');
       }
       for (const d of window.SCONT_SIGADAER_HUB?.getOverviewItems?.() || []) {
-        const detail = ['SIGADAER',d.numero,d.contrato_id,d.prazo_iso ? 'Prazo '+fmtShortDateBR(d.prazo_iso) : 'Sem prazo registrado'].filter(Boolean).join(' · ');
-        const put = i => add(i,'d'+d.doc_id,d.assunto || d.numero,detail,'sigadaer_doc',d.doc_id,100-(d.dias_prazo ?? 90));
+        const detail = [d.numero ? 'Nº ' + d.numero : '', d.contrato_id ? 'Contrato ' + d.contrato_id : '', d.prazo_iso ? 'Prazo ' + fmtShortDateBR(d.prazo_iso) : 'Sem prazo definido'].filter(Boolean).join(' · ');
+        const tag = d.prazo_iso ? 'Prazo ' + fmtShortDateBR(d.prazo_iso) : (d.nao_lido ? 'Não lido' : '');
+        const put = i => add(i, 'd'+d.doc_id, d.assunto || d.numero, detail, 'sigadaer_doc', d.doc_id, 100-(d.dias_prazo ?? 90), tag);
         if (d.dias_prazo != null && d.dias_prazo <= 7) put(1);
         if (d.nao_lido) put(3);
       }
       for (const c of window.SCONT_SILOMS_HUB?.getContratos?.() || []) {
         const n = c.prazo_vigencia_dias;
-        if (n != null && n <= 30) add(1,'c'+c.numero_contrato,'Contrato '+c.numero_contrato,
-          [c.fornecedor,'Vigência SILOMS',n<0?'Vencido há '+(-n)+' dias':n===0?'Vence hoje':'Vence em '+n+' dias'].filter(Boolean).join(' · '),'contrato',c.numero_contrato,100-n);
+        if (n != null && n <= 30) {
+          const prazoTxt = n < 0 ? 'Vencido há ' + (-n) + ' dias' : n === 0 ? 'Vence hoje' : 'Vence em ' + n + ' dias';
+          add(1, 'c'+c.numero_contrato, 'Contrato ' + c.numero_contrato,
+            [c.fornecedor, 'Vigência contratual', prazoTxt].filter(Boolean).join(' · '), 'contrato', c.numero_contrato, 100-n, prazoTxt);
+        }
       }
       for (const j of window.SCONT_COCKPIT?.getOverviewPendingJobs?.() || [])
-        add(0,'j'+j.id,j.title || 'Conferir lote','Cabine · Aguardando aprovação','cabine',j.id,200);
+        add(0, 'j'+j.id, j.title || 'Conferir encaminhamento', 'Aguardando aprovação da chefia', 'cabine', j.id, 200, 'Pendente');
       for (const m of window.SCONT_ZIMBRA_HUB?.getUnifiedMessages?.() || [])
         if (!window.SCONT_ZIMBRA_HUB.isMessageRead(m) && m.direction !== 'outbound')
-          add(3,'m'+m.id,m.subject || 'Sem assunto','Zimbra · '+(m.from_name || m.from_email || 'Não lido'),'zimbra_msg',m.id);
+          add(3, 'm'+m.id, m.subject || 'Mensagem sem assunto', ['De ' + (m.from_name || m.from_email || 'remetente'), 'Não lido'].join(' · '), 'zimbra_msg', m.id, 0, 'Não lido');
       const seenAt = Number(localStorage.getItem('scont_seen_mov_'+getActiveProfile()?.id) || 0);
       for (const m of state.movements || []) {
         const p = docs.get(String(m.doc));
         if (p && Date.parse(m.detectedAt)>seenAt && !buckets[3].has('p'+m.doc))
-          add(3,'p'+m.doc,p.nome,m.evento+' · '+m.hora,'siloms_proc',m.doc);
+          add(3, 'p'+m.doc, p.nome, [m.evento, m.hora].filter(Boolean).join(' · '), 'siloms_proc', m.doc, 0, 'Nova movimentação');
       }
       for (const s of window.SCONT_EVENTOS?.getPendingSuggestions?.() || [])
-        add(4,'s'+s.id,s.label,'Revisar evidência do rito','contrato_evento',s.event_id);
+        add(4, 's'+s.id, s.label, 'Evidência pendente de confirmação no rito', 'contrato_evento', s.event_id, 0, 'Confirmar');
       const count = new Set(buckets.flatMap(g => [...g.keys()])).size;
       const active = ui.decisionGroup ?? 0;
       const rows = [...buckets[active].values()].sort((a,b)=>b.rank-a.rank);
+      const kindCounts = new Map();
+      for (const r of rows) kindCounts.set(r.kind, (kindCounts.get(r.kind) || 0) + 1);
+      const legendOrder = ['contrato', 'siloms_proc', 'sigadaer_doc', 'zimbra_msg', 'cabine', 'contrato_evento'];
+      const legendHtml = legendOrder
+        .filter(k => kindCounts.has(k))
+        .map(k => {
+          const meta = getDecisionEntityMeta(k);
+          const qty = kindCounts.get(k);
+          return `<span class="decision-legend-pill" data-entity="${meta.tone}">${meta.icon}<span>${qty} ${qty === 1 ? meta.label : meta.plural}</span></span>`;
+        }).join('');
+      const searchIco = window.SCONT_ICONS ? window.SCONT_ICONS.icon('search', { size: 17 }) : '';
+      const chevIco = window.SCONT_ICONS ? window.SCONT_ICONS.icon('chevron-right', { size: 16 }) : '›';
       return `<section class="decision">
-        <header><div><small>SUBSEÇÃO DE CONTRATOS · ${count} ITENS</small><h1>Central de Decisão</h1></div>
-          <button onclick="ui.management=true;renderAll()">Indicadores</button></header>
-        <button class="decision-search" onclick="window.SCONT_COCKPIT?.openCmd()">Buscar contrato, IMR, ofício ou e-mail…</button>
-        <div class="decision-grid"><nav aria-label="Supervisão integral">${groups.map((g,i)=>`<button aria-pressed="${active===i}" onclick="ui.decisionGroup=${i};renderAll()">${g}<b>${buckets[i].size}</b></button>`).join('')}</nav>
-        <section><h2>${groups[active]}</h2>
-        ${active===3 ? `<button onclick="localStorage.setItem('scont_seen_mov_'+getActiveProfile()?.id,Date.now());renderAll()">Marcar movimentações como vistas</button>` : ''}
-        ${rows.map(r=>`<button class="decision-row" data-kind="${esc(r.kind)}" data-key="${esc(r.payload)}" onclick="openOverviewActionItem(this.dataset.kind,this.dataset.key)"><strong>${esc(r.title)}</strong><span>${esc(r.detail)}</span></button>`).join('') || '<p>Nenhum item nos dados carregados.</p>'}
+        <header><div><small>SUBSEÇÃO DE CONTRATOS · ${count} ${count === 1 ? 'ITEM' : 'ITENS'}</small><h1>Central de Decisão</h1></div>
+          <button class="decision-metrics-btn" onclick="ui.management=true;renderAll()">Indicadores</button></header>
+        <button type="button" class="decision-search" onclick="window.SCONT_COCKPIT?.openCmd()" aria-label="Abrir busca unificada">
+          <span class="decision-search-ico" aria-hidden="true">${searchIco}</span>
+          <span class="decision-search-placeholder">Buscar contrato, NUP, subprocesso, ofício ou e-mail…</span>
+          <kbd class="decision-search-kbd" aria-hidden="true">⌘K</kbd>
+        </button>
+        <div class="decision-grid"><nav aria-label="Supervisão integral">${groups.map((g,i)=>`<button aria-pressed="${active===i}" onclick="ui.decisionGroup=${i};renderAll()"><span>${g}</span><b>${buckets[i].size}</b></button>`).join('')}</nav>
+        <section class="decision-panel">
+          <div class="decision-panel-head">
+            <div class="decision-panel-title-wrap">
+              <h2>${groups[active]}</h2>
+              ${legendHtml ? `<div class="decision-legend" aria-label="Tipos de itens nesta fila">${legendHtml}</div>` : ''}
+            </div>
+            ${active===3 ? `<button class="decision-mark-seen" onclick="localStorage.setItem('scont_seen_mov_'+getActiveProfile()?.id,Date.now());renderAll()">Marcar movimentações como vistas</button>` : ''}
+          </div>
+          <div class="decision-list">
+            ${rows.map(r => {
+              const meta = getDecisionEntityMeta(r.kind);
+              return `<button type="button" class="decision-row" data-entity="${meta.tone}" data-kind="${esc(r.kind)}" data-key="${esc(r.payload)}" onclick="openOverviewActionItem(this.dataset.kind,this.dataset.key)">
+                <span class="decision-row-ico" aria-hidden="true">${meta.icon}</span>
+                <span class="decision-row-body">
+                  <span class="decision-row-top">
+                    <span class="decision-entity-badge">${meta.label}</span>
+                    ${r.metaTag ? `<span class="decision-row-tag">${esc(r.metaTag)}</span>` : ''}
+                  </span>
+                  <strong class="decision-row-title">${esc(r.title)}</strong>
+                  <span class="decision-row-detail">${esc(r.detail)}</span>
+                </span>
+                <span class="decision-row-chev" aria-hidden="true">${chevIco}</span>
+              </button>`;
+            }).join('') || '<p class="decision-empty">Nenhum item pendente nesta fila.</p>'}
+          </div>
         </section></div></section>`;
     }
 
@@ -7280,7 +7695,10 @@
         const items = col.items;
         return `
           <div class="kanban-col" data-col="${col.idx}" data-col-key="${col.key}">
-            <div class="desktop-col-title"><span>${col.label}</span><span class="tabular">${items.length}</span></div>
+            <div class="desktop-col-title">
+              <span class="desktop-col-heading"><span class="col-accent-dot" aria-hidden="true"></span><span>${col.label}</span></span>
+              <span class="col-count-pill tabular">${items.length}</span>
+            </div>
             ${items.length ? items.map(p => {
               const st = getProcessStatus(p);
               const member = getMember(p.assigneeId);
@@ -7288,6 +7706,9 @@
               const isCju = p.cjuStatus === 'enviado_cju';
               const locLabel = isCju ? 'CJU (Autuado)' : (p.ugAtual === 'BASM' ? p.setorAtual : p.ugAtual);
               const histCount = (p.historicoSiloms || []).length;
+              const nameParts = String(p.nome || '').split(' — ');
+              const mainTitle = nameParts[0] || p.nome || '';
+              const subTitle = nameParts.length > 1 ? nameParts.slice(1).join(' — ').trim() : '';
 
               const prioCardCls = p.prioridade === 'urgente' ? 'is-urgent' : (p.prioridade === 'alta' ? 'is-high' : '');
               return `
@@ -7302,9 +7723,15 @@
                     </span>
                     <span class="k-status" style="color:${st.color};">${formatDaysInt(p.diasParado)} · ${st.label}</span>
                   </div>
-                  <div class="row-title">${esc(p.nome.split(' — ')[0])}</div>
+                  <div class="k-title">${esc(mainTitle)}</div>
+                  ${subTitle ? `<div class="k-subtitle">${esc(subTitle)}</div>` : ''}
                   ${p.prioridade !== 'normal' && p.prioridadeMotivo ? `<div class="k-urgent-note ${p.prioridade}">${esc(p.prioridadeMotivo)}</div>` : ''}
-                  <div class="row-meta">${esc(p.doc)}${p.pag ? ` · PAG ${esc(p.pag)}` : ''} · total ${p.diasTotal}d${histCount ? ` · ${histCount} reg.` : ''}</div>
+                  <div class="k-meta-line">
+                    <span class="k-doc-code">#${esc(p.doc)}</span>
+                    ${p.pag ? `<span>PAG ${esc(p.pag)}</span>` : ''}
+                    <span>total ${p.diasTotal}d</span>
+                    ${histCount ? `<span>${histCount} reg.</span>` : ''}
+                  </div>
                   ${(isCju || p.etapaInterna || p.sigad) ? `
                     <div class="k-meta-tags">
                       ${isCju ? `<span class="subtle-tag cju">CJU · prev. ${fmtShortDateBR(p.cjuExpectedDate)}</span>` : ''}
@@ -7350,7 +7777,7 @@
                       ? `<span class="assignee-chip">${renderAvatar(member, 18)}${esc(member.shortName)}</span>`
                       : `<span class="assignee-chip unassigned"><span class="dot-dashed"></span>Sem responsável</span>`
                     )}
-                    <span>${esc(locLabel)}</span>
+                    <span class="k-loc-badge">${esc(locLabel)}</span>
                   </div>
                 </article>
               `;
@@ -7436,7 +7863,7 @@
             <div class="view-inner kb-mob-home">
               <div class="sh-rem-header">
                 <div>
-                  <h1 class="sh-rem-title">Quadro</h1>
+                  <h1 class="sh-rem-title">SILOMS</h1>
                   <div class="sh-rem-sub">Subprocessos em andamento · ${base.length} itens</div>
                 </div>
                 <button type="button" class="filter-chip ${ui.showEmpenhos ? 'active' : ''}" onclick="toggleEmpenhos()">
@@ -7526,14 +7953,14 @@
               <div class="sh-rem-l2-bar kb-mob-l2-bar">
                 <button type="button" class="sh-rem-back-btn" onclick="ui.kanbanMobileColOpen=false;renderAll();">
                   <span aria-hidden="true">‹</span>
-                  <span>Quadro</span>
+                  <span>SILOMS</span>
                 </button>
                 <div class="sh-rem-l2-title-wrap">
                   <h1 class="sh-rem-l2-title">${esc(mobL2Title)}</h1>
                 </div>
                 <span class="row-meta tabular">${built.counts[ui.kanbanCol] ?? 0}</span>
               </div>
-              <div class="segmented-control seg-cols-${segCount}" style="--seg-count:${segCount};" role="tablist" aria-label="Colunas do Quadro">
+              <div class="segmented-control seg-cols-${segCount}" style="--seg-count:${segCount};" role="tablist" aria-label="Colunas do SILOMS">
                 <div class="segmented-thumb" style="transform:translateX(${Math.min(segCount - 1, Math.max(0, ui.kanbanCol)) * 100}%);"></div>
                 <button type="button" role="tab" aria-selected="${ui.kanbanCol === 0 ? 'true' : 'false'}" class="segmented-btn ${ui.kanbanCol === 0 ? 'active' : ''}" onclick="jumpToColumn(0,true);renderAll();">Na SCONT (${built.counts[0] || 0})</button>
                 <button type="button" role="tab" aria-selected="${ui.kanbanCol === 1 ? 'true' : 'false'}" class="segmented-btn ${ui.kanbanCol === 1 ? 'active' : ''}" onclick="jumpToColumn(1,true);renderAll();">Na BASM (${built.counts[1] || 0})</button>
@@ -8968,13 +9395,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=70';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=71';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=70';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=71';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -8982,7 +9409,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=70';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=71';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -8990,7 +9417,7 @@
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
-            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=70';
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=71';
             s4.onload = resolve; s4.onerror = reject;
             document.body.appendChild(s4);
           });
@@ -8998,7 +9425,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=70';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=71';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });
@@ -9006,7 +9433,7 @@
         if (!window.SCONT_EVENTOS) {
           await new Promise((resolve, reject) => {
             const se = document.createElement('script');
-            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=70';
+            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=71';
             se.onload = resolve; se.onerror = reject;
             document.body.appendChild(se);
           });

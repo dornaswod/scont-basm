@@ -1532,6 +1532,381 @@
     } catch (_) {}
   }
 
+  /* =========================================================================
+   * 8. SIDEBAR DESKTOP (AUTO-COLAPSO + REORGANIZAÇÃO COESA + TOOLTIPS)
+   * ========================================================================= */
+  const SIDEBAR_PREF_KEY = "scont_sidebar_state_v1";
+  const SIDEBAR_DESKTOP_MIN = 1024;
+  const SIDEBAR_AUTO_COLLAPSE_MAX = 1280;
+  const SIDEBAR_GROUPS = [
+    { key: "operacao", label: "Operação", tabs: ["overview", "kanban", "siloms_hub"] },
+    { key: "comunicacao", label: "Comunicação", tabs: ["sigadaer_hub", "zimbra_hub"] },
+    { key: "ferramentas", label: "Ferramentas", tabs: ["pdf", "cockpit"] },
+  ];
+  const SIDEBAR_TOOLTIPS = {
+    overview: "Visão Geral",
+    kanban: "SILOMS",
+    siloms_hub: "Contratos",
+    sigadaer_hub: "SIGADAER",
+    zimbra_hub: "E-mail",
+    pdf: "PAG · PDF",
+    cockpit: "Cabine",
+  };
+
+  let _sidebarInitialized = false;
+  let _sidebarOrganizing = false;
+  let _sidebarObserver = null;
+  let _sidebarTooltipEl = null;
+  let _sidebarLastBand = null;
+
+  function readSidebarPref() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SIDEBAR_PREF_KEY) || "null");
+      if (raw && typeof raw.collapsed === "boolean") {
+        return { collapsed: raw.collapsed, manual: Boolean(raw.manual) };
+      }
+    } catch (_) {}
+    return { collapsed: false, manual: false };
+  }
+
+  function writeSidebarPref(pref) {
+    try {
+      localStorage.setItem(SIDEBAR_PREF_KEY, JSON.stringify(pref));
+    } catch (_) {}
+  }
+
+  function getSidebarBand(w) {
+    if (w < SIDEBAR_DESKTOP_MIN) return "mobile";
+    if (w <= SIDEBAR_AUTO_COLLAPSE_MAX) return "compact-desktop";
+    return "wide-desktop";
+  }
+
+  function ensureSidebarTooltipEl() {
+    if (_sidebarTooltipEl && _sidebarTooltipEl.isConnected) return _sidebarTooltipEl;
+    let el = document.getElementById("scont-sidebar-tooltip");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "scont-sidebar-tooltip";
+      el.className = "sidebar-float-tooltip";
+      el.setAttribute("role", "tooltip");
+      el.setAttribute("aria-hidden", "true");
+      document.body.appendChild(el);
+    }
+    _sidebarTooltipEl = el;
+    return el;
+  }
+
+  function hideSidebarTooltip() {
+    if (!_sidebarTooltipEl) return;
+    _sidebarTooltipEl.classList.remove("is-visible");
+    _sidebarTooltipEl.setAttribute("aria-hidden", "true");
+  }
+
+  function showSidebarTooltip(targetEl) {
+    if (!targetEl || window.innerWidth < SIDEBAR_DESKTOP_MIN) return;
+    if (document.documentElement.dataset.sidebarCollapsed !== "true") return;
+    if (targetEl.classList.contains("cockpit-tab-btn")) return; // Cabine possui tooltip próprio
+    const label = targetEl.getAttribute("data-sidebar-tooltip") || targetEl.getAttribute("aria-label") || "";
+    if (!label) return;
+    const tip = ensureSidebarTooltipEl();
+    tip.textContent = label;
+    const rect = targetEl.getBoundingClientRect();
+    tip.style.left = `${Math.round(rect.right + 10)}px`;
+    tip.style.top = `${Math.round(rect.top + rect.height / 2)}px`;
+    tip.setAttribute("aria-hidden", "false");
+    tip.classList.add("is-visible");
+  }
+
+  function organizeSidebarItems() {
+    const inner = document.querySelector("#scont-tabbar .tab-bar-inner");
+    if (!inner || _sidebarOrganizing) return;
+    _sidebarOrganizing = true;
+    try {
+      const btnMap = new Map();
+      const extras = [];
+      inner.querySelectorAll(":scope > .tab-btn").forEach((btn) => {
+        const key = btn.dataset.tab || "";
+        if (key && !btnMap.has(key)) btnMap.set(key, btn);
+        else extras.push(btn);
+      });
+
+      const knownTabs = new Set();
+      SIDEBAR_GROUPS.forEach((g) => g.tabs.forEach((t) => knownTabs.add(t)));
+      btnMap.forEach((btn, key) => {
+        if (!knownTabs.has(key)) extras.push(btn);
+      });
+
+      const desiredNodes = [];
+      SIDEBAR_GROUPS.forEach((group, gIdx) => {
+        const present = group.tabs.map((t) => btnMap.get(t)).filter(Boolean);
+        if (!present.length) return;
+        let heading = inner.querySelector(`:scope > .sidebar-section-label[data-sidebar-group="${group.key}"]`);
+        if (!heading) {
+          heading = document.createElement("div");
+          heading.className = "sidebar-section-label";
+          heading.dataset.sidebarGroup = group.key;
+          heading.setAttribute("aria-hidden", "true");
+          heading.innerHTML = `<span class="sidebar-section-text">${group.label}</span>`;
+        }
+        heading.classList.toggle("is-first", gIdx === 0);
+        desiredNodes.push(heading);
+        present.forEach((btn) => {
+          const tabKey = btn.dataset.tab || "";
+          const tip = SIDEBAR_TOOLTIPS[tabKey] || btn.textContent.trim();
+          if (tip) btn.setAttribute("data-sidebar-tooltip", tip);
+          desiredNodes.push(btn);
+        });
+      });
+
+      extras.forEach((btn) => desiredNodes.push(btn));
+
+      // Remove headings órfãos
+      inner.querySelectorAll(":scope > .sidebar-section-label").forEach((h) => {
+        if (!desiredNodes.includes(h)) h.remove();
+      });
+
+      // Aplica ordenação somente se o DOM atual diferir do desejado
+      const currentChildren = Array.from(inner.children);
+      let sameOrder = currentChildren.length === desiredNodes.length;
+      if (sameOrder) {
+        for (let i = 0; i < desiredNodes.length; i++) {
+          if (currentChildren[i] !== desiredNodes[i]) {
+            sameOrder = false;
+            break;
+          }
+        }
+      }
+      if (!sameOrder) {
+        const frag = document.createDocumentFragment();
+        desiredNodes.forEach((node) => frag.appendChild(node));
+        inner.appendChild(frag);
+      }
+    } finally {
+      _sidebarOrganizing = false;
+    }
+  }
+
+  function updateSidebarToggleUI(collapsed, isAuto) {
+    const btn = document.getElementById("sidebar-toggle-btn");
+    if (!btn) return;
+    btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    const actionLabel = collapsed ? "Expandir menu lateral" : "Recolher menu lateral";
+    btn.setAttribute("aria-label", actionLabel);
+    btn.setAttribute("data-sidebar-tooltip", collapsed ? "Expandir menu (⌘\\)" : "Recolher menu (⌘\\)");
+    btn.setAttribute("title", actionLabel);
+    const txt = btn.querySelector(".sidebar-toggle-label");
+    if (txt) txt.textContent = collapsed ? "Expandir" : "Recolher menu";
+    btn.dataset.autoMode = isAuto ? "true" : "false";
+  }
+
+  function applySidebarState(collapsed, opts = {}) {
+    const root = document.documentElement;
+    const isDesktop = window.innerWidth >= SIDEBAR_DESKTOP_MIN;
+    const effective = isDesktop ? Boolean(collapsed) : false;
+    const prev = root.dataset.sidebarCollapsed === "true";
+
+    root.dataset.sidebarCollapsed = effective ? "true" : "false";
+    root.dataset.sidebarAuto = opts.auto ? "true" : "false";
+    updateSidebarToggleUI(effective, Boolean(opts.auto));
+    hideSidebarTooltip();
+
+    if (prev !== effective) {
+      try {
+        window.dispatchEvent(new CustomEvent("scont:sidebar-change", { detail: { collapsed: effective, auto: Boolean(opts.auto) } }));
+      } catch (_) {}
+      setTimeout(refresh, 300);
+    }
+  }
+
+  function syncSidebarResponsive(forceAuto = false) {
+    const w = window.innerWidth || 0;
+    const band = getSidebarBand(w);
+    const bandChanged = _sidebarLastBand !== null && _sidebarLastBand !== band;
+    _sidebarLastBand = band;
+
+    if (band === "mobile") {
+      applySidebarState(false, { auto: true });
+      return;
+    }
+
+    const pref = readSidebarPref();
+    if (forceAuto || !pref.manual || bandChanged) {
+      const shouldCollapse = band === "compact-desktop";
+      if (bandChanged && pref.manual) {
+        writeSidebarPref({ collapsed: shouldCollapse, manual: false });
+      }
+      applySidebarState(shouldCollapse, { auto: true });
+    } else {
+      applySidebarState(pref.collapsed, { auto: false });
+    }
+  }
+
+  function setSidebarCollapsed(collapsed, manual = true) {
+    writeSidebarPref({ collapsed: Boolean(collapsed), manual: Boolean(manual) });
+    applySidebarState(Boolean(collapsed), { auto: !manual });
+  }
+
+  function toggleSidebar() {
+    if (window.innerWidth < SIDEBAR_DESKTOP_MIN) return;
+    const cur = document.documentElement.dataset.sidebarCollapsed === "true";
+    setSidebarCollapsed(!cur, true);
+  }
+
+  function initSidebar() {
+    if (_sidebarInitialized) {
+      organizeSidebarItems();
+      syncSidebarResponsive(false);
+      return;
+    }
+    const nav = document.getElementById("scont-tabbar");
+    const inner = nav ? nav.querySelector(".tab-bar-inner") : null;
+    if (!nav || !inner) return;
+    _sidebarInitialized = true;
+
+    organizeSidebarItems();
+    syncSidebarResponsive(false);
+
+    if (typeof MutationObserver !== "undefined") {
+      _sidebarObserver = new MutationObserver(() => {
+        if (!_sidebarOrganizing) organizeSidebarItems();
+      });
+      _sidebarObserver.observe(inner, { childList: true });
+    }
+
+    let resizeTimer = null;
+    window.addEventListener("resize", () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => syncSidebarResponsive(false), 90);
+    }, { passive: true });
+
+    // Tooltips flutuantes no modo recolhido
+    nav.addEventListener("pointerover", (e) => {
+      const t = e.target.closest(".tab-btn, #sidebar-toggle-btn");
+      if (t) showSidebarTooltip(t);
+    });
+    nav.addEventListener("pointerout", (e) => {
+      const t = e.target.closest(".tab-btn, #sidebar-toggle-btn");
+      if (t && !t.contains(e.relatedTarget)) hideSidebarTooltip();
+    });
+    nav.addEventListener("focusin", (e) => {
+      const t = e.target.closest(".tab-btn, #sidebar-toggle-btn");
+      if (t) showSidebarTooltip(t);
+    });
+    nav.addEventListener("focusout", () => hideSidebarTooltip());
+    nav.addEventListener("click", () => hideSidebarTooltip());
+
+    // Atalho Cmd/Ctrl + \ para alternar sidebar no desktop
+    document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "\\" && !e.shiftKey && !e.altKey) {
+        const tag = (e.target && e.target.tagName || "").toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select" || (e.target && e.target.isContentEditable)) return;
+        e.preventDefault();
+        toggleSidebar();
+      }
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initSidebar, { once: true });
+  } else {
+    queueMicrotask(initSidebar);
+  }
+
+  function expandInlinePanel(target, opts = {}) {
+    const el = resolveEl(target);
+    if (!el) return;
+    el.getAnimations().forEach((a) => {
+      if (a.id === "mo-inline-panel") a.cancel();
+    });
+    const wasOpen = el.classList.contains("is-open");
+    el.classList.add("is-open");
+    el.setAttribute("aria-hidden", "false");
+    if (isReducedMotion() || wasOpen) {
+      el.style.height = "";
+      el.style.opacity = "";
+      el.style.transform = "";
+      el.style.overflow = "";
+      if (typeof opts.onComplete === "function") opts.onComplete(el);
+      return;
+    }
+    el.style.overflow = "hidden";
+    el.style.height = "auto";
+    const endH = el.getBoundingClientRect().height;
+    el.style.height = "0px";
+    const anim = el.animate(
+      [
+        { height: "0px", opacity: 0, transform: "translate3d(0, -8px, 0)" },
+        { height: `${Math.max(1, endH)}px`, opacity: 1, transform: "translate3d(0, 0, 0)" },
+      ],
+      { duration: opts.duration || 320, easing: EASE_CSS, fill: "none" }
+    );
+    anim.id = "mo-inline-panel";
+    const cleanup = () => {
+      el.style.height = "";
+      el.style.opacity = "";
+      el.style.transform = "";
+      el.style.overflow = "";
+      if (typeof opts.onComplete === "function") opts.onComplete(el);
+    };
+    anim.onfinish = cleanup;
+    anim.oncancel = cleanup;
+  }
+
+  function collapseInlinePanel(target, opts = {}) {
+    const el = resolveEl(target);
+    if (!el) return;
+    el.getAnimations().forEach((a) => {
+      if (a.id === "mo-inline-panel") a.cancel();
+    });
+    const finish = () => {
+      el.classList.remove("is-open");
+      el.setAttribute("aria-hidden", "true");
+      el.style.height = "";
+      el.style.opacity = "";
+      el.style.transform = "";
+      el.style.overflow = "";
+      if (typeof opts.onComplete === "function") opts.onComplete(el);
+    };
+    if (isReducedMotion() || !el.classList.contains("is-open")) {
+      finish();
+      return;
+    }
+    const startH = el.getBoundingClientRect().height;
+    if (startH <= 1) {
+      finish();
+      return;
+    }
+    el.style.overflow = "hidden";
+    const anim = el.animate(
+      [
+        { height: `${startH}px`, opacity: 1, transform: "translate3d(0, 0, 0)" },
+        { height: "0px", opacity: 0, transform: "translate3d(0, -6px, 0)" },
+      ],
+      { duration: opts.duration || 220, easing: EASE_CSS, fill: "none" }
+    );
+    anim.id = "mo-inline-panel";
+    anim.onfinish = finish;
+    anim.oncancel = finish;
+  }
+
+  function staggerReveal(container, selector = ".ck-chat-card", opts = {}) {
+    const root = resolveEl(container);
+    if (!root || isReducedMotion()) return;
+    const nodes = Array.from(root.querySelectorAll(selector)).slice(0, opts.max || 8);
+    const step = opts.stagger || 24;
+    const duration = opts.duration || 220;
+    nodes.forEach((node, idx) => {
+      if (typeof node.animate !== "function") return;
+      node.animate(
+        [
+          { opacity: 0, transform: "translate3d(0, 6px, 0)" },
+          { opacity: 1, transform: "translate3d(0, 0, 0)" },
+        ],
+        { duration, delay: idx * step, easing: EASE_CSS, fill: "backwards" }
+      );
+    });
+  }
+
   const API = {
     EASE_CSS,
     EASE_GSAP,
@@ -1544,6 +1919,9 @@
     flipAccordion,
     flipContainer,
     resize,
+    expandInlinePanel,
+    collapseInlinePanel,
+    staggerReveal,
     renderMorphSearch,
     setSearchOpen,
     setSearchLoading,
@@ -1568,6 +1946,10 @@
     expandBanners,
     collapseBanners,
     reasoningMount,
+    initSidebar,
+    toggleSidebar,
+    setSidebarCollapsed,
+    organizeSidebarItems,
     refresh,
   };
 

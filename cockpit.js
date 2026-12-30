@@ -95,10 +95,63 @@
     return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   }
 
+  const SILOMS_ALLOWED_HOSTS = ["mac2.siloms.intraer", "mac1.siloms.intraer"];
+
+  function getSilomsActiveHost(al) {
+    const rawCandidates = [
+      al?.siloms_url,
+      al?.silomsDetailUrl,
+      al?.silomsUrl,
+      al?.link,
+      (() => { try { return localStorage.getItem("scont_siloms_active_host") || ""; } catch { return ""; } })(),
+    ];
+    for (const raw of rawCandidates) {
+      if (!raw) continue;
+      try {
+        const u = new URL(String(raw), "https://mac2.siloms.intraer");
+        const host = u.host.toLowerCase();
+        if (SILOMS_ALLOWED_HOSTS.includes(host)) return host;
+      } catch {}
+    }
+    return "mac2.siloms.intraer";
+  }
+
+  function buildSilomsDetailUrl(docId, al = null) {
+    const did = String(docId || "").trim();
+    if (!did) return "";
+    const host = getSilomsActiveHost(al);
+    return `https://${host}/siloms_mac/servlet/aqs01093w?${encodeURIComponent(did)},694,,DSP,,`;
+  }
+
   function getSilomsDirectUrl(al) {
-    if (al && al.siloms_url && /^https?:\/\//i.test(al.siloms_url)) return al.siloms_url;
-    if (al && al.doc_id) return `https://mac2.siloms.intraer/siloms_mac/servlet/aqs01093w?${encodeURIComponent(al.doc_id)}`;
+    const docId = al?.doc_id || al?.doc || al?.nr_documento || "";
+    if (docId) return buildSilomsDetailUrl(docId, al);
+    if (al && al.siloms_url && /^https?:\/\//i.test(al.siloms_url)) {
+      try {
+        const u = new URL(al.siloms_url);
+        if (SILOMS_ALLOWED_HOSTS.includes(u.host.toLowerCase())) return al.siloms_url;
+      } catch {}
+    }
     return "";
+  }
+
+  function openSilomsTarget(url, docId) {
+    const did = String(docId || "").trim();
+    if (did) {
+      try {
+        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(did).catch(() => {});
+      } catch {}
+    }
+    if (url) {
+      try { window.open(url, "_blank", "noopener,noreferrer"); }
+      catch { try { window.location.href = url; } catch {} }
+    }
+    if (did) {
+      toast(`Abrindo #${did} no SILOMS. O número foi copiado: se o login redirecionar para a caixa, use-o para localizar o processo.`);
+    } else {
+      toast("Abrindo o SILOMS…");
+    }
+    return false;
   }
 
   function getAiCacheKey(al) {
@@ -690,9 +743,23 @@
     const av = (al.auditoria_pdf?.avaliacoes && al.auditoria_pdf.avaliacoes[0]) || {};
     const nesProc = formatListPt(al.nes_processo || []);
     const nesPdf = formatListPt(av.nes_pdf || []);
+    const nesDetectadas = formatListPt(
+      (Array.isArray(al.nes_detectadas) && al.nes_detectadas.length ? al.nes_detectadas : null)
+      || (Array.isArray(av.nes_detectadas) && av.nes_detectadas.length ? av.nes_detectadas : null)
+      || av.nes_pdf
+      || []
+    );
+    const empenhoNoLugar = !!(al.empenho_no_lugar_email || av.empenho_no_lugar_email);
     let despacho = "Encaminho para conferência e regularização do comprovante de e-mail anexado neste subprocesso.";
     let titulo = "Comprovante de e-mail pendente";
-    if (av.ne_divergente) {
+    if (empenhoNoLugar) {
+      titulo = "Nota de Empenho anexada no lugar do e-mail";
+      despacho = String(al.despacho_devolucao_sugerido || "").trim() || (
+        nesDetectadas
+          ? `Encaminho para correção do anexo juntado, pois foi anexada a Nota de Empenho (${nesDetectadas}) no lugar da comprovação de envio por e-mail ao fornecedor. Solicito anexar o comprovante de envio do e-mail (mensagem com cabeçalhos, remetente, destinatário e data) e retornar o subprocesso.`
+          : "Encaminho para correção do anexo juntado, pois foi anexada uma Nota de Empenho no lugar da comprovação de envio por e-mail ao fornecedor. Solicito anexar o comprovante de envio do e-mail (mensagem com cabeçalhos, remetente, destinatário e data) e retornar o subprocesso."
+      );
+    } else if (av.ne_divergente) {
       titulo = "Comprovante de e-mail de outro empenho";
       despacho = nesProc && nesPdf
         ? `Encaminho para correção do comprovante de e-mail anexado, pois o arquivo juntado refere-se à nota de empenho ${nesPdf}, divergindo da nota de empenho ${nesProc} deste subprocesso.`
@@ -713,13 +780,28 @@
   function cleanReasonText(al) {
     if (Array.isArray(al.motivos_didaticos) && al.motivos_didaticos.length) return al.motivos_didaticos[0];
     const av = (al.auditoria_pdf?.avaliacoes && al.auditoria_pdf.avaliacoes[0]) || {};
+    const empenhoNoLugar = !!(al.empenho_no_lugar_email || av.empenho_no_lugar_email);
+    if (empenhoNoLugar) {
+      const nesDetectadas = formatListPt(
+        (Array.isArray(al.nes_detectadas) && al.nes_detectadas.length ? al.nes_detectadas : null)
+        || (Array.isArray(av.nes_detectadas) && av.nes_detectadas.length ? av.nes_detectadas : null)
+        || av.nes_pdf
+        || []
+      );
+      return nesDetectadas
+        ? `Foi anexada a Nota de Empenho (${nesDetectadas}) no lugar da comprovação de envio por e-mail ao fornecedor.`
+        : "Foi anexada uma Nota de Empenho no lugar da comprovação de envio por e-mail ao fornecedor.";
+    }
     if (av.ne_divergente) {
       const p = formatListPt(al.nes_processo || []);
       const f = formatListPt(av.nes_pdf || []);
       if (p && f) return `O comprovante anexado cita ${f}, mas este processo trata de ${p}.`;
       return "O comprovante de e-mail anexado pertence a outra nota de empenho.";
     }
-    const raw = (al.motivos_bloqueio && al.motivos_bloqueio[0]) || "Comprovação de e-mail pendente de conferência.";
+    let raw = (al.motivos_bloqueio && al.motivos_bloqueio[0]) || "Comprovação de e-mail pendente de conferência.";
+    if (/Documento\(s\) inserido\(s\) pela seção não comprovaram estrutura de e-mail/i.test(String(raw))) {
+      raw = "O documento anexado pela seção não comprova o envio do e-mail ao fornecedor (cabeçalhos e remetente/destinatário ausentes).";
+    }
     return raw.replace(/[\[\]']/g, "");
   }
 
@@ -1136,6 +1218,12 @@
       }
       if (!hostAtivo && /servidor siloms em uso:\s*(\S+)/i.test(String(l.message || ""))) {
         hostAtivo = String(l.message).match(/servidor siloms em uso:\s*(\S+)/i)[1];
+      }
+    }
+    if (hostAtivo) {
+      const hostNorm = String(hostAtivo).trim().toLowerCase();
+      if (SILOMS_ALLOWED_HOSTS.includes(hostNorm)) {
+        try { localStorage.setItem("scont_siloms_active_host", hostNorm); } catch {}
       }
     }
 
@@ -1842,59 +1930,233 @@
       document.body.appendChild(bg);
       bg.querySelector("#ck-sheet-close").onclick = closeSheet;
     }
-    if (!document.getElementById("ck-cmd-bg")) {
-      const cmd = document.createElement("div");
-      cmd.id = "ck-cmd-bg";
-      cmd.className = "ck-cmd-bg";
-      cmd.addEventListener("click", (e) => { if (e.target === cmd) closeCmd(); });
-      cmd.innerHTML = `<div class="ck-cmd-box" role="dialog"><input id="ck-cmd-input" class="ck-cmd-input" type="text" placeholder="Buscar processo, contrato, empenho, crédito, ofício, e-mail ou ação..." autocomplete="off" /><div id="ck-cmd-list" class="ck-cmd-list"></div></div>`;
-      document.body.appendChild(cmd);
-      const inp = cmd.querySelector("#ck-cmd-input");
-      inp.oninput = () => { cs.cmdQuery = inp.value; cs.cmdIndex = 0; clearRemoteSearch(); renderCmdList(); scheduleRemoteSearch(); };
-      inp.onkeydown = (e) => {
-        const items = filteredCmds();
-        if (e.key === "ArrowDown") { e.preventDefault(); cs.cmdIndex = Math.min(items.length - 1, cs.cmdIndex + 1); renderCmdList(); }
-        else if (e.key === "ArrowUp") { e.preventDefault(); cs.cmdIndex = Math.max(0, cs.cmdIndex - 1); renderCmdList(); }
-        else if (e.key === "Enter" && items[cs.cmdIndex]) { e.preventDefault(); const fn = items[cs.cmdIndex].run; closeCmd(); fn(); }
-        else if (e.key === "Escape") { e.preventDefault(); closeCmd(); }
-      };
-      cmd.querySelector("#ck-cmd-list").onclick = (e) => {
-        const b = e.target.closest("[data-cmd-idx]");
-        if (!b) return;
-        const item = filteredCmds()[Number(b.dataset.cmdIdx)];
-        if (item) { closeCmd(); item.run(); }
-      };
+    ensureInlineSearch();
+  }
+
+  function ensureInlineSearch() {
+    let hostEl = document.getElementById("ck-inline-search");
+    if (!hostEl) {
+      const shell = document.getElementById("app-shell");
+      const content = document.getElementById("app-content");
+      if (!shell) return null;
+      hostEl = document.createElement("section");
+      hostEl.id = "ck-inline-search";
+      hostEl.className = "ck-chat-search";
+      hostEl.setAttribute("aria-label", "Busca unificada da Subseção de Contratos");
+      hostEl.setAttribute("aria-hidden", "true");
+      if (content && content.parentNode === shell) shell.insertBefore(hostEl, content);
+      else shell.appendChild(hostEl);
     }
+    if (!hostEl.dataset.bound) {
+      const searchIco = window.SCONT_ICONS ? window.SCONT_ICONS.icon("search", { size: 17 }) : "";
+      const closeIco = window.SCONT_ICONS ? window.SCONT_ICONS.icon("x", { size: 15 }) : "×";
+      hostEl.innerHTML = `
+        <div class="ck-chat-search-inner">
+          <div class="ck-chat-composer" id="ck-chat-composer">
+            <span class="ck-chat-ico" aria-hidden="true">${searchIco}<span class="ck-chat-spinner"></span></span>
+            <input id="ck-cmd-input" class="ck-chat-input" type="search" placeholder="Buscar contrato, NUP, subprocesso, ofício, e-mail ou empenho…" autocomplete="off" spellcheck="false" aria-label="Buscar na Subseção de Contratos" />
+            <button type="button" id="ck-cmd-clear" class="ck-chat-clear" aria-label="Limpar busca" hidden>${closeIco}</button>
+            <button type="button" id="ck-cmd-close" class="ck-chat-close" aria-label="Fechar busca">Fechar <kbd>Esc</kbd></button>
+          </div>
+          <div id="ck-cmd-filters" class="ck-chat-filters" role="tablist" aria-label="Filtrar resultados por tipo"></div>
+          <div id="ck-cmd-status" class="ck-chat-status" aria-live="polite"></div>
+          <div id="ck-cmd-list" class="ck-chat-stream" role="listbox" aria-label="Resultados da busca"></div>
+        </div>
+      `;
+      hostEl.dataset.bound = "1";
+      const inp = hostEl.querySelector("#ck-cmd-input");
+      const clearBtn = hostEl.querySelector("#ck-cmd-clear");
+      const closeBtn = hostEl.querySelector("#ck-cmd-close");
+      const filtersEl = hostEl.querySelector("#ck-cmd-filters");
+      const listEl = hostEl.querySelector("#ck-cmd-list");
+
+      const syncClear = () => {
+        if (clearBtn) clearBtn.hidden = !String(inp.value || "").length;
+      };
+
+      inp.oninput = () => {
+        cs.cmdQuery = inp.value;
+        cs.cmdIndex = 0;
+        syncClear();
+        clearRemoteSearch();
+        renderCmdList();
+        scheduleRemoteSearch();
+      };
+      inp.onkeydown = (e) => {
+        const items = getVisibleCmdItems();
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          if (items.length) {
+            cs.cmdIndex = Math.min(items.length - 1, cs.cmdIndex + 1);
+            updateCmdSelection();
+          }
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          if (items.length) {
+            cs.cmdIndex = Math.max(0, cs.cmdIndex - 1);
+            updateCmdSelection();
+          }
+        } else if (e.key === "Enter" && items[cs.cmdIndex]) {
+          e.preventDefault();
+          const fn = items[cs.cmdIndex].run;
+          closeCmd();
+          fn();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          closeCmd();
+        }
+      };
+      if (clearBtn) {
+        clearBtn.onclick = () => {
+          inp.value = "";
+          cs.cmdQuery = "";
+          cs.cmdFilter = "all";
+          cs.cmdIndex = 0;
+          syncClear();
+          clearRemoteSearch();
+          renderCmdList();
+          inp.focus();
+        };
+      }
+      if (closeBtn) closeBtn.onclick = () => closeCmd();
+      if (filtersEl) {
+        filtersEl.onclick = (e) => {
+          const chip = e.target.closest("[data-cmd-filter]");
+          if (chip) {
+            cs.cmdFilter = chip.dataset.cmdFilter || "all";
+            cs.cmdIndex = 0;
+            renderCmdList();
+            inp.focus();
+            return;
+          }
+          const sug = e.target.closest("[data-cmd-suggest]");
+          if (sug) {
+            inp.value = sug.dataset.cmdSuggest || "";
+            cs.cmdQuery = inp.value;
+            cs.cmdFilter = "all";
+            cs.cmdIndex = 0;
+            syncClear();
+            clearRemoteSearch();
+            renderCmdList();
+            scheduleRemoteSearch();
+            inp.focus();
+          }
+        };
+      }
+      if (listEl) {
+        listEl.onclick = (e) => {
+          const b = e.target.closest("[data-cmd-idx]");
+          if (!b) return;
+          const item = getVisibleCmdItems()[Number(b.dataset.cmdIdx)];
+          if (item) {
+            closeCmd();
+            item.run();
+          }
+        };
+      }
+    }
+    return hostEl;
   }
 
   function cmdItems() {
     return [
-      { label: "+ Novo Subprocesso no SILOMS", cat: "SILOMS", run: () => window.SCONT_NEW_SUBPROCESS?.open() },
-      { label: "Verificar caixa completa do SILOMS", cat: "SILOMS", run: () => enqueueJob("siloms", "run", "dry_run", { rotina: "todas", all_flows: true, headless: cs.form.headless }) },
-      { label: "Conferir Portarias pendentes (SIGADAER)", cat: "SIGADAER", run: () => enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, { toastTitle: "Conferindo Portarias no SIGADAER", toastDetail: "Validando cabeçalho, preâmbulo, alíneas, militares e assinatura…" }) },
-      { label: "Sincronizar catálogo de perfis SILOMS", cat: "SILOMS", run: () => enqueueJob("siloms", "profiles", "read_only", { headless: cs.form.headless }) },
-      { label: "Abrir login do SILOMS no iMac", cat: "SILOMS", run: () => enqueueJob("siloms", "auth", "read_only", {}) },
-      { label: "Abrir painel SIGADAER", cat: "SIGADAER", run: () => host().switchTab && host().switchTab("sigadaer_hub") },
-      { label: "Sincronizar SIGADAER (Rápido)", cat: "SIGADAER", run: () => window.SCONT_SIGADAER_HUB ? window.SCONT_SIGADAER_HUB.triggerSync("fast") : enqueueJob("sigadaer", "sync", "read_only", { scope: "fast" }) },
-      { label: "Sincronizar SIGADAER (Completo)", cat: "SIGADAER", run: () => window.SCONT_SIGADAER_HUB ? window.SCONT_SIGADAER_HUB.triggerSync("full") : enqueueJob("sigadaer", "sync", "read_only", { scope: "full" }) },
-      { label: "Atualizar painel da seção agora", cat: "Painel", run: () => enqueueJob("collector", "sync", "read_only", {}) },
-      { label: "Abrir Estação e Preferências", cat: "Sistema", run: () => openSheet({ type: "station" }) },
+      { type: "acao", title: "Novo Subprocesso no SILOMS", summary: "Abrir assistente para criar um novo subprocesso contratual.", status: { label: "Atalho", tone: "neutral" }, run: () => window.SCONT_NEW_SUBPROCESS?.open() },
+      { type: "acao", title: "Verificar caixa completa do SILOMS", summary: "Executar varredura de conferência em todos os fluxos ativos.", status: { label: "Conferência", tone: "info" }, run: () => enqueueJob("siloms", "run", "dry_run", { rotina: "todas", all_flows: true, headless: cs.form.headless }) },
+      { type: "acao", title: "Conferir Portarias pendentes no SIGADAER", summary: "Validar cabeçalho, preâmbulo, alíneas, militares e assinatura das portarias.", status: { label: "Auditoria", tone: "info" }, run: () => enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, { toastTitle: "Conferindo Portarias no SIGADAER", toastDetail: "Validando cabeçalho, preâmbulo, alíneas, militares e assinatura…" }) },
+      { type: "acao", title: "Abrir painel SIGADAER", summary: "Ir diretamente para a caixa de ofícios e documentos expedidos/recebidos.", status: { label: "Navegação", tone: "neutral" }, run: () => host().switchTab && host().switchTab("sigadaer_hub") },
+      { type: "acao", title: "Sincronizar SIGADAER (Rápido)", summary: "Atualizar ofícios recentes e prazos da caixa da Subseção de Contratos.", status: { label: "Atualização", tone: "info" }, run: () => window.SCONT_SIGADAER_HUB ? window.SCONT_SIGADAER_HUB.triggerSync("fast") : enqueueJob("sigadaer", "sync", "read_only", { scope: "fast" }) },
+      { type: "acao", title: "Atualizar painel da seção agora", summary: "Sincronizar processos, movimentações e indicadores da Subseção de Contratos.", status: { label: "Atualização", tone: "info" }, run: () => enqueueJob("collector", "sync", "read_only", {}) },
+      { type: "acao", title: "Abrir Estação e Preferências", summary: "Consultar status da estação local, automações e ajustes do Hub.", status: { label: "Sistema", tone: "neutral" }, run: () => openSheet({ type: "station" }) },
     ];
   }
 
-  const CMD_REMOTE_CATS = {
-    processo: "Processo",
-    contrato: "Contrato",
-    empenho: "Empenho",
-    credito: "Crédito",
-    sigadaer: "SIGADAER",
-    zimbra: "Zimbra",
-    evento: "Evento",
+  const CMD_ENTITY_META = {
+    contrato: { tone: "contrato", label: "Contrato", plural: "Contratos", icon: "file-text" },
+    processo: { tone: "subprocesso", label: "Subprocesso", plural: "Subprocessos", icon: "layers" },
+    sigadaer: { tone: "oficio", label: "Ofício SIGADAER", plural: "Ofícios SIGADAER", icon: "clipboard-list" },
+    zimbra: { tone: "email", label: "E-mail", plural: "E-mails", icon: "mail" },
+    empenho: { tone: "empenho", label: "Empenho", plural: "Empenhos", icon: "coins" },
+    credito: { tone: "credito", label: "Crédito", plural: "Créditos", icon: "credit-card" },
+    evento: { tone: "rito", label: "Rito contratual", plural: "Ritos", icon: "calendar" },
+    acao: { tone: "acao", label: "Ação rápida", plural: "Ações", icon: "sparkles" },
   };
   const cmdNormKey = (type, id) => {
     const norm = String(id || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
     return norm ? `${type}:${norm}` : "";
   };
+  function cmdFmtDate(val) {
+    if (!val) return "";
+    const s = String(val).trim();
+    if (/^\d{2}\/\d{2}\/\d{2,4}/.test(s)) return s.slice(0, 10);
+    const iso = s.slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+      const [y, m, d] = iso.split("-");
+      return `${d}/${m}/${y}`;
+    }
+    const dt = new Date(s);
+    if (!Number.isNaN(dt.getTime())) {
+      return dt.toLocaleDateString("pt-BR");
+    }
+    return "";
+  }
+  function cmdFmtMoney(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0) return "";
+    return n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 2 });
+  }
+  function cmdRelatedEventsForContract(numContrato) {
+    const key = cmdNormKey("c", numContrato);
+    if (!key) return [];
+    const evs = window.SCONT_EVENTOS?.getEvents?.() || [];
+    const out = [];
+    for (const ev of evs) {
+      if (cmdNormKey("c", ev.numero_contrato) !== key) continue;
+      const rito = ev.subtipo || ev.tipo_rito || ev.titulo || "Rito";
+      const st = ev.status ? ` (${ev.status})` : "";
+      out.push(`Rito: ${rito}${st}`);
+      if (out.length >= 2) break;
+    }
+    const procs = host().state?.processes || [];
+    let activeProcs = 0;
+    for (const p of procs) {
+      if (p.coluna === "arquivado") continue;
+      const hay = `${p.nome || ""} ${p.pag || ""} ${p.contrato || ""}`;
+      if (cmdNormKey("c", hay).includes(key.slice(2))) activeProcs += 1;
+    }
+    if (activeProcs > 0) out.push(`${activeProcs} ${activeProcs === 1 ? "subprocesso ativo" : "subprocessos ativos"}`);
+    return out;
+  }
+  function cmdLastMovementForDoc(docNr) {
+    const target = String(docNr || "").replace(/^#/, "").trim();
+    if (!target) return null;
+    const movs = host().state?.movements || [];
+    for (const m of movs) {
+      if (String(m.doc || "").replace(/^#/, "").trim() === target) return m;
+    }
+    return null;
+  }
+  function cmdProcessStatusInfo(p) {
+    if (!p) return null;
+    if (p.cjuStatus === "enviado_cju") return { label: "Aguardando CJU", tone: "warn" };
+    if (p.coluna === "arquivado") return { label: "Arquivado", tone: "neutral" };
+    if (p.prioridade === "urgente") return { label: "Urgente", tone: "danger" };
+    if (p.coluna && p.coluna !== "scont") return { label: p.setorAtual || p.ugAtual || "Em outro setor", tone: "warn" };
+    if (Number(p.diasParado) >= 7) return { label: `${p.diasParado}d sem andamento`, tone: "danger" };
+    return { label: p.etapaInterna || "Na Subseção de Contratos", tone: "info" };
+  }
+  function cmdContractStatusInfo(c) {
+    if (!c) return null;
+    const n = c.prazo_vigencia_dias;
+    if (n != null) {
+      if (n < 0) return { label: `Vencido há ${-n}d`, tone: "danger" };
+      if (n === 0) return { label: "Vence hoje", tone: "danger" };
+      if (n <= 30) return { label: `Vence em ${n}d`, tone: "warn" };
+      if (n <= 90) return { label: `Vence em ${n}d`, tone: "info" };
+    }
+    const st = String(c.status || "").trim();
+    if (st) return { label: st, tone: /venc|encerr/i.test(st) ? "danger" : "ok" };
+    return { label: "Vigente", tone: "ok" };
+  }
 
   function openRemoteSearchItem(type, entityId, meta) {
     const m = meta || {};
@@ -1959,16 +2221,94 @@
     const entityId = String(row?.entity_id || "").trim();
     const meta = row?.meta && typeof row.meta === "object" ? row.meta : {};
     if (!type || !entityId) return null;
-    const title = String(row?.title || entityId);
-    const subtitle = String(row?.subtitle || "");
+    const rawTitle = String(row?.title || entityId);
+    const rawSubtitle = String(row?.subtitle || "");
     const key = type === "processo"
       ? cmdNormKey("processo", meta.nr_documento || entityId)
       : type === "contrato"
         ? cmdNormKey("contrato", meta.numero_contrato || entityId)
         : cmdNormKey(type, entityId);
+
+    let title = rawTitle;
+    let code = "";
+    let summary = rawSubtitle;
+    let status = null;
+    const dates = [];
+    const related = [];
+
+    if (type === "contrato") {
+      const num = String(meta.numero_contrato || rawTitle).trim();
+      const localC = (window.SCONT_SILOMS_HUB?.getContratos?.() || []).find((c) => cmdNormKey("contrato", c.numero_contrato) === key);
+      title = `Contrato ${num}`;
+      code = meta.pag ? `PAG ${meta.pag}` : (localC?.pag ? `PAG ${localC.pag}` : "");
+      summary = [meta.fornecedor || localC?.fornecedor, meta.objeto || localC?.objeto].filter(Boolean).join(" — ") || rawSubtitle;
+      status = cmdContractStatusInfo(localC || meta);
+      const val = cmdFmtMoney(meta.valor_total || localC?.valor_total);
+      if (val) dates.push(`Valor: ${val}`);
+      const vig = cmdFmtDate(localC?.vigencia_fim || localC?.data_fim_vigencia);
+      if (vig) dates.push(`Vigência até ${vig}`);
+      related.push(...cmdRelatedEventsForContract(num));
+    } else if (type === "processo") {
+      const nr = String(meta.nr_documento || entityId).replace(/^#/, "").trim();
+      const localP = (host().state?.processes || []).find((p) => cmdNormKey("processo", p.doc) === key);
+      title = meta.nome_objeto || localP?.nome || `Subprocesso ${nr}`;
+      code = [nr ? `Subprocesso nº ${nr}` : "", meta.pag || localP?.pag ? `PAG ${meta.pag || localP?.pag}` : ""].filter(Boolean).join(" · ");
+      summary = [localP?.proximoPasso || localP?.etapaInterna, meta.fluxo || meta.categoria].filter(Boolean).join(" · ") || rawSubtitle;
+      status = localP ? cmdProcessStatusInfo(localP) : (meta.coluna_kanban ? { label: meta.coluna_kanban === "scont" ? "Na Subseção de Contratos" : meta.coluna_kanban, tone: "info" } : null);
+      if (localP?.diasParado > 0) dates.push(`${localP.diasParado} dias úteis sem andamento`);
+      if (localP?.cjuExpectedDate) dates.push(`Previsão CJU: ${cmdFmtDate(localP.cjuExpectedDate)}`);
+      const lastMov = cmdLastMovementForDoc(nr);
+      if (lastMov?.evento) related.push(`Último movimento: ${lastMov.evento}${lastMov.hora ? " · " + lastMov.hora : ""}`);
+    } else if (type === "sigadaer") {
+      const localD = (window.SCONT_SIGADAER_HUB?.getOverviewItems?.() || []).find((d) => cmdNormKey("sigadaer", d.doc_id) === key);
+      title = meta.assunto || localD?.assunto || rawTitle;
+      code = [meta.numero || meta.numero_sigad ? `Nº ${meta.numero || meta.numero_sigad}` : "", meta.nup ? `NUP ${meta.nup}` : ""].filter(Boolean).join(" · ");
+      summary = [meta.om_origem ? `Origem: ${meta.om_origem}` : "", meta.caixa ? `Caixa: ${meta.caixa}` : "", meta.tipo].filter(Boolean).join(" · ") || rawSubtitle;
+      status = localD?.nao_lido ? { label: "Não lido", tone: "warn" } : (meta.estado ? { label: meta.estado, tone: "info" } : null);
+      if (meta.data_documento) dates.push(`Documento: ${cmdFmtDate(meta.data_documento)}`);
+      if (localD?.prazo_iso) dates.push(`Prazo: ${cmdFmtDate(localD.prazo_iso)}`);
+      if (localD?.contrato_id) related.push(`Contrato ${localD.contrato_id}`);
+    } else if (type === "zimbra") {
+      title = meta.subject || rawTitle || "Mensagem sem assunto";
+      code = meta.from_name || meta.from_email ? `De ${meta.from_name || meta.from_email}` : "";
+      summary = meta.body_snippet ? String(meta.body_snippet).replace(/\s+/g, " ").trim().slice(0, 180) : rawSubtitle;
+      const tri = String(meta.triage_status || "").trim();
+      status = tri ? { label: tri, tone: /pend|acao|urg/i.test(tri) ? "warn" : "neutral" } : { label: "E-mail", tone: "neutral" };
+      if (meta.received_at) dates.push(`Recebido em ${cmdFmtDate(meta.received_at)}`);
+      if (Array.isArray(meta.detected_refs) && meta.detected_refs.length) {
+        related.push(`Refs: ${meta.detected_refs.slice(0, 3).join(", ")}`);
+      }
+    } else if (type === "empenho") {
+      title = [meta.identificador || rawTitle, meta.ne && meta.ne !== meta.identificador ? meta.ne : ""].filter(Boolean).join(" · ");
+      code = [meta.contrato ? `Contrato ${meta.contrato}` : "", meta.pag ? `PAG ${meta.pag}` : ""].filter(Boolean).join(" · ");
+      summary = meta.fornecedor || rawSubtitle;
+      status = meta.situacao ? { label: meta.situacao, tone: /pend|anul/i.test(meta.situacao) ? "warn" : "ok" } : null;
+      const val = cmdFmtMoney(meta.valor_atual);
+      if (val) dates.push(`Valor atual: ${val}`);
+      if (meta.contrato) related.push(...cmdRelatedEventsForContract(meta.contrato).slice(0, 1));
+    } else if (type === "credito") {
+      title = meta.lotacao_indicador ? `Crédito ${meta.lotacao_indicador}` : rawTitle;
+      code = [meta.nd_efetiva ? `ND ${meta.nd_efetiva}` : "", meta.plano_interno ? `PI ${meta.plano_interno}` : "", meta.lotacao_ug_exec ? `UGR ${meta.lotacao_ug_exec}` : ""].filter(Boolean).join(" · ");
+      summary = [meta.fornecedor, meta.numero_contrato ? `Contrato ${meta.numero_contrato}` : ""].filter(Boolean).join(" · ") || rawSubtitle;
+      const saldo = cmdFmtMoney(meta.lotacao_saldo);
+      if (saldo) dates.push(`Saldo disponível: ${saldo}`);
+      status = meta.elegivel_reforco ? { label: "Elegível p/ reforço", tone: "ok" } : { label: "Crédito", tone: "info" };
+    } else if (type === "evento") {
+      title = meta.titulo || meta.subtipo || rawTitle;
+      code = [meta.numero_contrato ? `Contrato ${meta.numero_contrato}` : "", meta.tipo_rito || ""].filter(Boolean).join(" · ");
+      summary = meta.observacoes || rawSubtitle;
+      status = meta.status ? { label: meta.status, tone: /concl|encerr/i.test(meta.status) ? "ok" : "info" } : null;
+      if (meta.data_gatilho) dates.push(`Data do gatilho: ${cmdFmtDate(meta.data_gatilho)}`);
+    }
+
     return {
-      cat: CMD_REMOTE_CATS[type] || "Busca",
-      label: [title, subtitle].filter(Boolean).join(" · "),
+      type,
+      title,
+      code,
+      summary,
+      status,
+      dates,
+      related,
       key,
       remote: true,
       run: () => openRemoteSearchItem(type, entityId, meta),
@@ -1978,8 +2318,11 @@
   function clearRemoteSearch() {
     cs.cmdRemote = [];
     cs.cmdRemoteQuery = "";
+    cs.cmdRemoteLoading = false;
     cs.cmdRemoteSeq = Number(cs.cmdRemoteSeq || 0) + 1;
     if (cs.cmdRemoteTimer) { clearTimeout(cs.cmdRemoteTimer); cs.cmdRemoteTimer = null; }
+    const comp = document.getElementById("ck-chat-composer");
+    if (comp) comp.classList.remove("is-loading");
   }
 
   function scheduleRemoteSearch() {
@@ -1987,15 +2330,30 @@
     const q = String(cs.cmdQuery || "").trim();
     const seq = Number(cs.cmdRemoteSeq || 0) + 1;
     cs.cmdRemoteSeq = seq;
-    if (!cs.cmdOpen || q.length < 2) return;
+    const comp = document.getElementById("ck-chat-composer");
+    if (!cs.cmdOpen || q.length < 2) {
+      cs.cmdRemoteLoading = false;
+      if (comp) comp.classList.remove("is-loading");
+      return;
+    }
+    cs.cmdRemoteLoading = true;
+    if (comp) comp.classList.add("is-loading");
+    renderCmdStatus();
     cs.cmdRemoteTimer = setTimeout(async () => {
       cs.cmdRemoteTimer = null;
       let client = null;
       try { client = sb(); } catch (_) { client = null; }
-      if (!client || typeof client.rpc !== "function") return;
+      if (!client || typeof client.rpc !== "function") {
+        cs.cmdRemoteLoading = false;
+        if (comp) comp.classList.remove("is-loading");
+        renderCmdStatus();
+        return;
+      }
       try {
-        const { data, error } = await client.rpc("hub_unified_search", { q, lim: 20 });
+        const { data, error } = await client.rpc("hub_unified_search", { q, lim: 24 });
         if (seq !== cs.cmdRemoteSeq || !cs.cmdOpen || String(cs.cmdQuery || "").trim() !== q) return;
+        cs.cmdRemoteLoading = false;
+        if (comp) comp.classList.remove("is-loading");
         if (error) {
           cs.cmdRemote = [];
           cs.cmdRemoteQuery = "";
@@ -2006,9 +2364,11 @@
         cs.cmdRemote = rows.map(remoteSearchItem).filter(Boolean);
         cs.cmdRemoteQuery = q;
         cs.cmdIndex = 0;
-        renderCmdList();
+        renderCmdList({ animate: true });
       } catch (_) {
         if (seq === cs.cmdRemoteSeq) {
+          cs.cmdRemoteLoading = false;
+          if (comp) comp.classList.remove("is-loading");
           cs.cmdRemote = [];
           cs.cmdRemoteQuery = "";
           if (cs.cmdOpen) renderCmdList();
@@ -2018,54 +2378,333 @@
   }
 
   function filteredCmds() {
-    const normalize = text => String(text).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
-    const q = normalize(cs.cmdQuery.trim());
+    const normalize = text => String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const q = normalize(String(cs.cmdQuery || "").trim());
     if (!q) return cmdItems();
     const found = [];
-    function search(rows, cat, label, open, keyOf) {
-      let count = 0;
-      for (const row of rows || []) {
-        const text = label(row);
-        if (!normalize(text).includes(q)) continue;
-        found.push({cat, label:text, key: keyOf ? keyOf(row) : "", run:() => open(row)});
-        if (++count >= 8) break;
-      }
+
+    // 1. Subprocessos em memória
+    let procCount = 0;
+    for (const r of host().state?.processes || []) {
+      const hay = [r.doc, r.nome, r.pag, r.etapaInterna, r.proximoPasso, r.setorAtual].filter(Boolean).join(" ");
+      if (!normalize(hay).includes(q)) continue;
+      const dates = [];
+      if (r.diasParado > 0) dates.push(`${r.diasParado} dias úteis sem andamento`);
+      else dates.push("Atualizado hoje");
+      if (r.cjuExpectedDate) dates.push(`Previsão CJU: ${cmdFmtDate(r.cjuExpectedDate)}`);
+      const related = [];
+      const lastMov = cmdLastMovementForDoc(r.doc);
+      if (lastMov?.evento) related.push(`Último movimento: ${lastMov.evento}${lastMov.hora ? " · " + lastMov.hora : ""}`);
+      if (r.setorAtual && r.coluna !== "scont") related.push(`Local atual: ${r.setorAtual}`);
+      found.push({
+        type: "processo",
+        title: r.nome || `Subprocesso ${r.doc}`,
+        code: [r.doc ? `Subprocesso nº ${r.doc}` : "", r.pag ? `PAG ${r.pag}` : ""].filter(Boolean).join(" · "),
+        summary: [r.proximoPasso || r.etapaInterna, r.objeto].filter(Boolean).join(" · "),
+        status: cmdProcessStatusInfo(r),
+        dates,
+        related,
+        key: cmdNormKey("processo", r.doc),
+        run: () => window.openProcessByNrDoc(r.doc),
+      });
+      if (++procCount >= 8) break;
     }
-    search(host().state?.processes, "Quadro", r => [r.doc,r.nome,r.pag].filter(Boolean).join(" · "), r => window.openProcessByNrDoc(r.doc), r => cmdNormKey("processo", r.doc));
+
+    // 2. Contratos em memória
     const contracts = window.SCONT_SILOMS_HUB;
-    search(contracts?.getContratos(), "Contrato", r => [r.numero_contrato,r.pag,r.fornecedor,r.objeto].filter(Boolean).join(" · "), r => contracts.openContrato(r.numero_contrato), r => cmdNormKey("contrato", r.numero_contrato));
-    const mail = window.SCONT_ZIMBRA_HUB;
-    search(mail?.getUnifiedMessages(), "Zimbra", r => [r.subject,r.from_name,r.from_email].filter(Boolean).join(" · "), r => mail.openUnread(r.id), r => cmdNormKey("zimbra", r.id));
+    let contractCount = 0;
+    for (const r of contracts?.getContratos?.() || []) {
+      const hay = [r.numero_contrato, r.pag, r.fornecedor, r.objeto, r.nup].filter(Boolean).join(" ");
+      if (!normalize(hay).includes(q)) continue;
+      const dates = [];
+      const vig = cmdFmtDate(r.vigencia_fim || r.data_fim_vigencia);
+      if (vig) dates.push(`Vigência até ${vig}`);
+      const val = cmdFmtMoney(r.valor_total);
+      if (val) dates.push(`Valor: ${val}`);
+      found.push({
+        type: "contrato",
+        title: `Contrato ${r.numero_contrato}`,
+        code: [r.pag ? `PAG ${r.pag}` : "", r.nup ? `NUP ${r.nup}` : ""].filter(Boolean).join(" · "),
+        summary: [r.fornecedor, r.objeto].filter(Boolean).join(" — "),
+        status: cmdContractStatusInfo(r),
+        dates,
+        related: cmdRelatedEventsForContract(r.numero_contrato),
+        key: cmdNormKey("contrato", r.numero_contrato),
+        run: () => contracts.openContrato(r.numero_contrato),
+      });
+      if (++contractCount >= 8) break;
+    }
+
+    // 3. Ofícios SIGADAER em memória
     const docs = window.SCONT_SIGADAER_HUB;
-    search(docs?.getOverviewItems(), "SIGADAER", r => [r.numero,r.assunto].filter(Boolean).join(" · "), r => docs.openDoc(r.doc_id), r => cmdNormKey("sigadaer", r.doc_id));
+    let docCount = 0;
+    for (const r of docs?.getOverviewItems?.() || []) {
+      const hay = [r.numero, r.assunto, r.nup, r.contrato_id, r.om_origem].filter(Boolean).join(" ");
+      if (!normalize(hay).includes(q)) continue;
+      const dates = [];
+      if (r.data_documento) dates.push(`Documento: ${cmdFmtDate(r.data_documento)}`);
+      if (r.prazo_iso) dates.push(`Prazo: ${cmdFmtDate(r.prazo_iso)}`);
+      const related = [];
+      if (r.contrato_id) related.push(`Contrato ${r.contrato_id}`);
+      if (r.om_origem) related.push(`Origem: ${r.om_origem}`);
+      found.push({
+        type: "sigadaer",
+        title: r.assunto || r.numero || "Ofício SIGADAER",
+        code: [r.numero ? `Nº ${r.numero}` : "", r.nup ? `NUP ${r.nup}` : ""].filter(Boolean).join(" · "),
+        summary: [r.om_origem ? `Origem: ${r.om_origem}` : "", r.caixa ? `Caixa: ${r.caixa}` : ""].filter(Boolean).join(" · "),
+        status: r.nao_lido ? { label: "Não lido", tone: "warn" } : (r.dias_prazo != null && r.dias_prazo <= 7 ? { label: `Prazo em ${r.dias_prazo}d`, tone: "danger" } : { label: "SIGADAER", tone: "info" }),
+        dates,
+        related,
+        key: cmdNormKey("sigadaer", r.doc_id),
+        run: () => docs.openDoc(r.doc_id),
+      });
+      if (++docCount >= 8) break;
+    }
+
+    // 4. E-mails em memória
+    const mail = window.SCONT_ZIMBRA_HUB;
+    let mailCount = 0;
+    for (const r of mail?.getUnifiedMessages?.() || []) {
+      const hay = [r.subject, r.from_name, r.from_email, r.body_snippet, Array.isArray(r.detected_refs) ? r.detected_refs.join(" ") : ""].filter(Boolean).join(" ");
+      if (!normalize(hay).includes(q)) continue;
+      const unread = mail && typeof mail.isMessageRead === "function" ? !mail.isMessageRead(r) : false;
+      const dates = [];
+      if (r.received_at || r.date) dates.push(`Recebido em ${cmdFmtDate(r.received_at || r.date)}`);
+      const related = [];
+      if (Array.isArray(r.detected_refs) && r.detected_refs.length) related.push(`Refs: ${r.detected_refs.slice(0, 3).join(", ")}`);
+      found.push({
+        type: "zimbra",
+        title: r.subject || "Mensagem sem assunto",
+        code: r.from_name || r.from_email ? `De ${r.from_name || r.from_email}` : "",
+        summary: r.body_snippet ? String(r.body_snippet).replace(/\s+/g, " ").trim().slice(0, 180) : (r.from_email || ""),
+        status: unread ? { label: "Não lido", tone: "warn" } : { label: "Lido", tone: "neutral" },
+        dates,
+        related,
+        key: cmdNormKey("zimbra", r.id),
+        run: () => mail.openUnread(r.id),
+      });
+      if (++mailCount >= 8) break;
+    }
+
+    // 5. Eventos/Ritos em memória
+    const evHub = window.SCONT_EVENTOS;
+    let evCount = 0;
+    for (const r of evHub?.getEvents?.() || []) {
+      const hay = [r.titulo, r.numero_contrato, r.tipo_rito, r.subtipo, r.observacoes, r.status].filter(Boolean).join(" ");
+      if (!normalize(hay).includes(q)) continue;
+      const dates = [];
+      if (r.data_gatilho) dates.push(`Gatilho: ${cmdFmtDate(r.data_gatilho)}`);
+      found.push({
+        type: "evento",
+        title: r.titulo || r.subtipo || r.tipo_rito || "Rito contratual",
+        code: [r.numero_contrato ? `Contrato ${r.numero_contrato}` : "", r.tipo_rito || ""].filter(Boolean).join(" · "),
+        summary: r.observacoes || [r.subtipo, r.responsavel_nome ? `Responsável: ${r.responsavel_nome}` : ""].filter(Boolean).join(" · "),
+        status: r.status ? { label: r.status, tone: /concl|encerr/i.test(r.status) ? "ok" : "info" } : null,
+        dates,
+        related: [],
+        key: cmdNormKey("evento", r.id),
+        run: () => evHub.openEventOrAlert?.(r.id),
+      });
+      if (++evCount >= 6) break;
+    }
+
+    // 6. Resultados remotos (hub_unified_search 360°) com dedupe
     const seen = new Set(found.map(it => it.key).filter(Boolean));
     for (const remote of cs.cmdRemote || []) {
       if (!remote || !remote.key || seen.has(remote.key)) continue;
       seen.add(remote.key);
       found.push(remote);
     }
-    return found.concat(cmdItems().filter(i => normalize(i.label+" "+i.cat).includes(q)));
+
+    // 7. Ações rápidas compatíveis
+    const matchedActions = cmdItems().filter(i => normalize(`${i.title} ${i.summary}`).includes(q));
+    return found.concat(matchedActions);
   }
 
-  function renderCmdList() {
+  function getVisibleCmdItems() {
+    const all = filteredCmds();
+    const activeFilter = cs.cmdFilter || "all";
+    if (activeFilter === "all" || !String(cs.cmdQuery || "").trim()) return all;
+    return all.filter((it) => it.type === activeFilter);
+  }
+
+  function renderCmdStatus(allItems, visibleItems) {
+    const statusEl = document.getElementById("ck-cmd-status");
+    if (!statusEl) return;
+    const q = String(cs.cmdQuery || "").trim();
+    if (!q) {
+      statusEl.innerHTML = `<span class="ck-chat-assistant-msg">Digite um contrato, NUP, subprocesso, ofício, e-mail ou escolha um atalho abaixo.</span>`;
+      return;
+    }
+    const total = Array.isArray(allItems) ? allItems.length : filteredCmds().length;
+    const shown = Array.isArray(visibleItems) ? visibleItems.length : getVisibleCmdItems().length;
+    if (cs.cmdRemoteLoading && total === 0) {
+      statusEl.innerHTML = `<span class="ck-chat-assistant-msg is-loading">Consultando base completa da Subseção de Contratos para <strong>“${esc(q)}”</strong>…</span>`;
+      return;
+    }
+    const loadingTag = cs.cmdRemoteLoading ? ` <span class="ck-chat-sync-note">· ampliando busca…</span>` : "";
+    if (total === 0) {
+      statusEl.innerHTML = `<span class="ck-chat-assistant-msg">Nenhum registro encontrado para <strong>“${esc(q)}”</strong>.</span>`;
+      return;
+    }
+    const filterNote = cs.cmdFilter && cs.cmdFilter !== "all" && shown !== total ? ` (${shown} no filtro selecionado)` : "";
+    statusEl.innerHTML = `<span class="ck-chat-assistant-msg">Encontrei <strong>${total} ${total === 1 ? "resultado" : "resultados"}</strong> para <strong>“${esc(q)}”</strong>${filterNote}.${loadingTag}</span>`;
+  }
+
+  function renderCmdFilters(allItems) {
+    const filtersEl = document.getElementById("ck-cmd-filters");
+    if (!filtersEl) return;
+    const q = String(cs.cmdQuery || "").trim();
+    if (!q) {
+      const suggestions = [
+        { label: "Contratos", q: "202" },
+        { label: "Subprocessos", q: "26" },
+        { label: "Ofícios SIGADAER", q: "67" },
+        { label: "Empenhos", q: "NE" },
+      ];
+      filtersEl.innerHTML = `
+        <span class="ck-chat-filters-label">Sugestões rápidas:</span>
+        ${suggestions.map((s) => `<button type="button" class="ck-chat-chip is-suggest" data-cmd-suggest="${esc(s.q)}">${esc(s.label)}</button>`).join("")}
+      `;
+      return;
+    }
+    const counts = new Map();
+    for (const it of allItems) counts.set(it.type, (counts.get(it.type) || 0) + 1);
+    const order = ["contrato", "processo", "sigadaer", "zimbra", "empenho", "credito", "evento", "acao"];
+    const active = cs.cmdFilter || "all";
+    const chips = [
+      `<button type="button" role="tab" aria-selected="${active === "all"}" class="ck-chat-chip ${active === "all" ? "is-active" : ""}" data-cmd-filter="all">Todos <b>${allItems.length}</b></button>`,
+    ];
+    for (const t of order) {
+      const qty = counts.get(t);
+      if (!qty) continue;
+      const meta = CMD_ENTITY_META[t] || CMD_ENTITY_META.acao;
+      const ico = window.SCONT_ICONS ? window.SCONT_ICONS.icon(meta.icon, { size: 13 }) : "";
+      chips.push(
+        `<button type="button" role="tab" aria-selected="${active === t}" class="ck-chat-chip ${active === t ? "is-active" : ""}" data-entity="${meta.tone}" data-cmd-filter="${t}">${ico}<span>${esc(meta.plural)}</span><b>${qty}</b></button>`
+      );
+    }
+    filtersEl.innerHTML = chips.join("");
+  }
+
+  function updateCmdSelection() {
     const list = document.getElementById("ck-cmd-list");
     if (!list) return;
-    const items = filteredCmds();
-    list.innerHTML = items.length
-      ? items.map((it, idx) => `<button type="button" class="ck-cmd-item ${idx === cs.cmdIndex ? "selected" : ""}" data-cmd-idx="${idx}"><span>${esc(it.label)}</span><span class="ck-cmd-cat">${esc(it.cat)}</span></button>`).join("")
-      : `<div class="ck-empty" style="padding:18px;">Nenhum atalho encontrado.</div>`;
+    const cards = list.querySelectorAll("[data-cmd-idx]");
+    cards.forEach((card, idx) => {
+      const sel = idx === cs.cmdIndex;
+      card.classList.toggle("is-selected", sel);
+      card.setAttribute("aria-selected", sel ? "true" : "false");
+      if (sel) card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
   }
 
-  function openCmd() {
+  function renderCmdList(opts = {}) {
+    const list = document.getElementById("ck-cmd-list");
+    if (!list) return;
+    const allItems = filteredCmds();
+    renderCmdFilters(allItems);
+    const items = getVisibleCmdItems();
+    if (cs.cmdIndex >= items.length) cs.cmdIndex = Math.max(0, items.length - 1);
+    renderCmdStatus(allItems, items);
+
+    if (!items.length) {
+      list.innerHTML = `<div class="ck-chat-empty">Tente buscar pelo número do contrato, NUP, número do subprocesso, assunto do ofício ou remetente do e-mail.</div>`;
+      return;
+    }
+
+    const arrowIco = window.SCONT_ICONS ? window.SCONT_ICONS.icon("arrow-right", { size: 14 }) : "→";
+    const calIco = window.SCONT_ICONS ? window.SCONT_ICONS.icon("clock", { size: 12 }) : "";
+    const linkIco = window.SCONT_ICONS ? window.SCONT_ICONS.icon("link", { size: 12 }) : "";
+
+    list.innerHTML = items.map((it, idx) => {
+      const meta = CMD_ENTITY_META[it.type] || CMD_ENTITY_META.acao;
+      const ico = window.SCONT_ICONS ? window.SCONT_ICONS.icon(meta.icon, { size: 15 }) : "";
+      const isSelected = idx === cs.cmdIndex;
+      const statusHtml = it.status && it.status.label
+        ? `<span class="ck-chat-status-pill is-${esc(it.status.tone || "neutral")}">${esc(it.status.label)}</span>`
+        : "";
+      const datesHtml = Array.isArray(it.dates) && it.dates.length
+        ? it.dates.map((d) => `<span class="ck-chat-meta-pill">${calIco}<span>${esc(d)}</span></span>`).join("")
+        : "";
+      const relHtml = Array.isArray(it.related) && it.related.length
+        ? it.related.map((r) => `<span class="ck-chat-meta-pill is-rel">${linkIco}<span>${esc(r)}</span></span>`).join("")
+        : "";
+      const contextRow = (datesHtml || relHtml)
+        ? `<div class="ck-chat-card-context">${datesHtml}${relHtml}</div>`
+        : "";
+
+      return `
+        <button type="button" role="option" aria-selected="${isSelected ? "true" : "false"}" class="ck-chat-card ${isSelected ? "is-selected" : ""}" data-entity="${meta.tone}" data-cmd-idx="${idx}">
+          <div class="ck-chat-card-head">
+            <div class="ck-chat-card-badges">
+              <span class="ck-chat-entity-badge" data-entity="${meta.tone}">${ico}<span>${esc(meta.label)}</span></span>
+              ${it.code ? `<span class="ck-chat-code">${esc(it.code)}</span>` : ""}
+            </div>
+            ${statusHtml}
+          </div>
+          <div class="ck-chat-card-body">
+            <strong class="ck-chat-card-title">${esc(it.title)}</strong>
+            ${it.summary ? `<p class="ck-chat-card-summary">${esc(it.summary)}</p>` : ""}
+          </div>
+          ${contextRow}
+          <div class="ck-chat-card-foot">
+            <span class="ck-chat-open-cta">Abrir ${arrowIco}</span>
+          </div>
+        </button>
+      `;
+    }).join("");
+
+    if (opts.animate && window.SCONT_MOTION?.staggerReveal) {
+      window.SCONT_MOTION.staggerReveal(list, ".ck-chat-card");
+    }
+  }
+
+  function openCmd(initialQuery = "") {
     if (!cs.authorized) return;
     ensureOverlays();
-    cs.cmdOpen = true; cs.cmdQuery = ""; cs.cmdIndex = 0;
+    const el = ensureInlineSearch();
+    if (!el) return;
+    cs.cmdOpen = true;
+    cs.cmdQuery = typeof initialQuery === "string" ? initialQuery : "";
+    cs.cmdFilter = "all";
+    cs.cmdIndex = 0;
     clearRemoteSearch();
-    const el = document.getElementById("ck-cmd-bg"), inp = document.getElementById("ck-cmd-input");
-    if (el) el.classList.add("open");
-    if (inp) { inp.value = ""; renderCmdList(); requestAnimationFrame(() => inp.focus()); }
+    document.body.classList.add("ck-search-open");
+    const inp = el.querySelector("#ck-cmd-input");
+    const clearBtn = el.querySelector("#ck-cmd-clear");
+    if (inp) inp.value = cs.cmdQuery;
+    if (clearBtn) clearBtn.hidden = !cs.cmdQuery.length;
+    renderCmdList();
+    if (cs.cmdQuery.trim().length >= 2) scheduleRemoteSearch();
+    if (window.SCONT_MOTION?.expandInlinePanel) {
+      window.SCONT_MOTION.expandInlinePanel(el, {
+        duration: 300,
+        onComplete: () => { if (inp) inp.focus(); },
+      });
+    } else {
+      el.classList.add("is-open");
+      el.setAttribute("aria-hidden", "false");
+    }
+    if (inp) requestAnimationFrame(() => inp.focus());
   }
-  function closeCmd() { cs.cmdOpen = false; clearRemoteSearch(); const el = document.getElementById("ck-cmd-bg"); if (el) el.classList.remove("open"); }
+  function closeCmd() {
+    cs.cmdOpen = false;
+    clearRemoteSearch();
+    document.body.classList.remove("ck-search-open");
+    const el = document.getElementById("ck-inline-search");
+    if (!el) return;
+    if (window.SCONT_MOTION?.collapseInlinePanel) {
+      window.SCONT_MOTION.collapseInlinePanel(el, { duration: 220 });
+    } else {
+      el.classList.remove("is-open");
+      el.setAttribute("aria-hidden", "true");
+    }
+  }
+  function toggleCmd() {
+    if (cs.cmdOpen) closeCmd();
+    else openCmd();
+  }
 
   async function triggerOnDemandPdfAudit(spec) {
     const al = spec?.data?.alert;
@@ -2212,6 +2851,13 @@
     const neProc = formatListPt(al.nes_processo || []) || "";
     const nePdf = av && Array.isArray(av.nes_pdf) && av.nes_pdf.length ? formatListPt(av.nes_pdf) : "";
     const isNeDiv = !!(av && av.ne_divergente && neProc && nePdf);
+    const isEmpenhoNoLugar = !!(al.empenho_no_lugar_email || av?.empenho_no_lugar_email);
+    const nesDetectadas = formatListPt(
+      (Array.isArray(al.nes_detectadas) && al.nes_detectadas.length ? al.nes_detectadas : null)
+      || (Array.isArray(av?.nes_detectadas) && av.nes_detectadas.length ? av.nes_detectadas : null)
+      || av?.nes_pdf
+      || []
+    );
     const isCtrl = al.remetente_categoria === "controle_interno";
     const motivoLimpo = cleanReasonText(al);
     const destLabel = chosen.destino_label || (chosen.destino_perfil === "CONTRATOS" ? "Subseção de Contratos" : chosen.destino_perfil) || "Próxima etapa";
@@ -2243,15 +2889,18 @@
         <div class="ck-as-alert-title">Comprovante de e-mail validado</div>
         <div class="ck-as-alert-desc">O anexo foi conferido e o processo está liberado para encaminhamento.</div>
       </div>` : `
-      <div class="ck-as-alert ${isNeDiv || isCtrl ? "error" : "warn"}">
+      <div class="ck-as-alert ${isNeDiv || isCtrl || isEmpenhoNoLugar ? "error" : "warn"}">
         <div class="ck-as-alert-title">${esc(chosen.titulo || "Atenção necessária")}</div>
         <div class="ck-as-alert-desc">${esc(motivoLimpo)}</div>
-        ${isNeDiv ? `
+        ${isEmpenhoNoLugar ? `
+          <div class="ck-as-diff">
+            <div class="ck-as-diff-item bad"><span>No lugar do e-mail</span><strong class="tabular">${esc(nesDetectadas || "Nota de Empenho")}</strong></div>
+          </div>` : (isNeDiv ? `
           <div class="ck-as-diff">
             <div class="ck-as-diff-item"><span>No processo</span><strong class="tabular">${esc(neProc)}</strong></div>
             <span class="ck-as-diff-sep">≠</span>
             <div class="ck-as-diff-item bad"><span>No anexo</span><strong class="tabular">${esc(nePdf)}</strong></div>
-          </div>` : ""}
+          </div>` : "")}
       </div>`);
 
     const anexosPanelHtml = `
@@ -2457,7 +3106,7 @@
             <span class="ck-as-chip tabular">PAG ${esc(al.pag || "—")}</span>
             <span class="ck-as-chip tabular">#${esc(al.doc_id || "—")}</span>
           </div>
-          ${silomsUrl ? `<a class="ck-siloms-pill" href="${esc(silomsUrl)}" target="_blank" rel="noopener noreferrer"><span>Abrir no SILOMS</span><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3.5 8.5L8.5 3.5M8.5 3.5H4.25M8.5 3.5V7.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>` : ""}
+          ${silomsUrl ? `<a class="ck-siloms-pill" href="${esc(silomsUrl)}" target="_blank" rel="noopener noreferrer" data-siloms-open="${esc(silomsUrl)}" data-siloms-doc="${esc(al.doc_id || "")}"><span>Abrir no SILOMS</span><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3.5 8.5L8.5 3.5M8.5 3.5H4.25M8.5 3.5V7.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>` : ""}
         </div>
       </div>
 
@@ -2726,13 +3375,20 @@
         if (!despacho) { toast("Escreva o despacho antes de preparar o envio."); return; }
         const docId = String(al.doc_id || "");
         const perfilFinal = (spec.customPerfil || chosen.destino_perfil || "").trim();
+        pushToast({
+          group: `enqueue_dispatch_${docId}`,
+          title: `Encaminhando #${docId}`,
+          detail: `Preparando envio para ${perfilFinal || "o SILOMS"} na estação…`,
+          level: "info",
+          ttl: 3200,
+        });
         if (cs.sheet && cs.sheet === spec) closeSheet();
         enqueueJob("siloms", "dispatch", "dry_run", {
           doc_id: docId,
           despacho,
           add_perfil: perfilFinal,
           headless: cs.form.headless,
-        });
+        }, { silentToast: true });
       };
     }
 
@@ -3475,6 +4131,7 @@
       if (window.SCONT_MOTION) window.SCONT_MOTION.revertScope("cockpit-body");
       cs.slotCache.body = parts.body;
       bodyEl.innerHTML = parts.body;
+      bindDesktopDetailPane(root);
       if (window.SCONT_MOTION) {
         window.SCONT_MOTION.initScrollCards(bodyEl, {
           scope: "cockpit-body",
@@ -4009,22 +4666,22 @@
     if (!cs.authorized) { toast("Ação disponível apenas para integrantes ativos da Subseção de Contratos."); return null; }
     if (cs.busy) return null;
     cs.busy = true;
+    const ident = params?.card_title
+      ? `#${params.doc_id} · ${cleanTitle(params.card_title)}`
+      : `#${params?.doc_id || ""}`;
+    pushToast({
+      group: `dispatch_direct_${params?.doc_id || ""}`,
+      title: opts.toastTitle || `Encaminhando ${ident}`,
+      detail: opts.toastDetail || `Enviando para ${params?.destino_label || "o SILOMS"}…`,
+      level: "info",
+      ttl: 4000,
+    });
     try {
       const localId = await detectLocalAgent(true);
       const finalParams = { ...(params || {}) };
       if (localId && !finalParams.preferred_agent_id) finalParams.preferred_agent_id = localId;
       const { data, error } = await sb().rpc("cockpit_enqueue_direct_dispatch", { p_params: finalParams });
       if (error) throw error;
-      const ident = params?.card_title
-        ? `#${params.doc_id} · ${cleanTitle(params.card_title)}`
-        : `#${params?.doc_id || ""}`;
-      pushToast({
-        group: `dispatch_direct_${params?.doc_id || ""}`,
-        title: opts.toastTitle || `Encaminhando ${ident}`,
-        detail: opts.toastDetail || `Enviando para ${params?.destino_label || "o SILOMS"}…`,
-        level: "info",
-        ttl: 4000,
-      });
       await refresh(true);
       return data || null;
     } catch (err) {
@@ -4400,10 +5057,11 @@
                 : cleanReasonText(al);
               const isCtrl = al.remetente_categoria === "controle_interno";
               const isNeDiv = !!(al.auditoria_pdf?.avaliacoes && al.auditoria_pdf.avaliacoes[0]?.ne_divergente);
-              const tagCls = isAudPend ? "" : (isCtrl || isNeDiv ? "error" : "warn");
+              const isEmpenhoNoLugar = !!(al.empenho_no_lugar_email || al.auditoria_pdf?.avaliacoes?.[0]?.empenho_no_lugar_email);
+              const tagCls = isAudPend ? "" : (isCtrl || isNeDiv || isEmpenhoNoLugar ? "error" : "warn");
               const tagTxt = isAudPend
                 ? "Auditando anexo…"
-                : (isCtrl ? "Controle Interno" : (isNeDiv ? "NE divergente" : (al.alerta_sem_email ? "Ajuste de anexo" : "Retorno")));
+                : (isCtrl ? "Controle Interno" : (isEmpenhoNoLugar ? "NE no lugar do e-mail" : (isNeDiv ? "NE divergente" : (al.alerta_sem_email ? "Ajuste de anexo" : "Retorno"))));
               return `<div class="ck-mail-row" data-open-alert="${idx}">
                 <span class="ck-unread ${isAudPend ? "muted" : (isCtrl || isNeDiv ? "error" : "warn")}"></span>
                 <div class="ck-mail-body">
@@ -4420,7 +5078,7 @@
                   </div>
                 </div>
                 <div class="ck-mail-aside">
-                  ${getSilomsDirectUrl(al) ? `<a class="ck-siloms-pill" href="${esc(getSilomsDirectUrl(al))}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Abrir subprocesso direto no SILOMS"><span>SILOMS</span><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3.5 8.5L8.5 3.5M8.5 3.5H4.25M8.5 3.5V7.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>` : ""}
+                  ${getSilomsDirectUrl(al) ? `<a class="ck-siloms-pill" href="${esc(getSilomsDirectUrl(al))}" target="_blank" rel="noopener noreferrer" data-siloms-open="${esc(getSilomsDirectUrl(al))}" data-siloms-doc="${esc(al.doc_id || "")}" title="Abrir subprocesso direto no SILOMS"><span>SILOMS</span><svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3.5 8.5L8.5 3.5M8.5 3.5H4.25M8.5 3.5V7.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>` : ""}
                   <span class="ck-chevron">›</span>
                 </div>
               </div>`;
@@ -4773,31 +5431,22 @@
     };
   }
 
-  function afterRender() {
-    const root = document.getElementById("ck-root");
+  function bindDesktopDetailPane(root) {
     if (!root) return;
-    bindScopeSelect(root);
-    syncMissionTimer();
-    syncVerifyMobilePortal();
-    const bodyEl = root.querySelector("#ck-slot-body");
-    if (bodyEl && window.SCONT_MOTION) {
-      window.SCONT_MOTION.initScrollCards(bodyEl, {
-        scope: "cockpit-body",
-        selector: ".ck-mail-row, .ck-wait",
-      });
-    }
     const desktopPane = root.querySelector("#ck-desktop-detail-pane");
-    if (desktopPane && cs.desktopAlertSpec) {
-      bindAlertInteractivePanel(desktopPane, cs.desktopAlertSpec, () => {
+    if (!desktopPane) return;
+    if (cs.desktopAlertSpec) {
+      const rebindSelf = () => {
         const curPane = document.getElementById("ck-desktop-detail-pane");
         if (curPane && cs.desktopAlertSpec) {
           curPane.innerHTML = renderAlertSheet(cs.desktopAlertSpec, { inlineDesktop: true });
-          bindAlertInteractivePanel(curPane, cs.desktopAlertSpec, () => rerender());
+          bindAlertInteractivePanel(curPane, cs.desktopAlertSpec, rebindSelf);
         } else {
           rerender();
         }
-      });
-    } else if (desktopPane && cs.selectedJobId) {
+      };
+      bindAlertInteractivePanel(desktopPane, cs.desktopAlertSpec, rebindSelf);
+    } else if (cs.selectedJobId) {
       const selJob = cs.jobs.find((x) => String(x.id) === String(cs.selectedJobId));
       if (selJob) {
         const stopBtn = desktopPane.querySelector("#ck-sheet-stop");
@@ -4816,8 +5465,31 @@
         });
       }
     }
+  }
+
+  function afterRender() {
+    const root = document.getElementById("ck-root");
+    if (!root) return;
+    bindScopeSelect(root);
+    syncMissionTimer();
+    syncVerifyMobilePortal();
+    const bodyEl = root.querySelector("#ck-slot-body");
+    if (bodyEl && window.SCONT_MOTION) {
+      window.SCONT_MOTION.initScrollCards(bodyEl, {
+        scope: "cockpit-body",
+        selector: ".ck-mail-row, .ck-wait",
+      });
+    }
+    bindDesktopDetailPane(root);
 
     root.onclick = (e) => {
+      const sil = e.target.closest("[data-siloms-open]");
+      if (sil) {
+        e.preventDefault();
+        e.stopPropagation();
+        return openSilomsTarget(sil.dataset.silomsOpen, sil.dataset.silomsDoc);
+      }
+
       const cn = e.target.closest("[data-ck-cancel]");
       if (cn) { e.stopPropagation(); return cancelJob(cn.dataset.ckCancel); }
 
@@ -5223,6 +5895,8 @@
     const canAuto = !!(cs.authorized && g);
     const pm = getPerfilMap();
     const activeLabel = st.customPerfil || cur.label;
+    const forwarding = !!st.forwarding;
+    const forwardingLabel = st.forwardingLabel || activeLabel;
     return `
       <div class="hub-fwd-stack" id="hub-fwd-card-${esc(doc)}">
         <div class="hub-fwd-card">
@@ -5271,11 +5945,12 @@
           </div>
 
           <div class="hub-fwd-actions">
-            <button type="button" class="ck-btn primary" style="flex:1;justify-content:center;" onclick="window.SCONT_FWD.submit('${esc(doc)}')">
-              ${canAuto ? `Encaminhar para ${esc(activeLabel)}` : `Copiar e abrir SILOMS ↗`}
+            <button type="button" class="ck-btn primary" style="flex:1;justify-content:center;" ${forwarding ? "disabled" : ""} onclick="window.SCONT_FWD.submit('${esc(doc)}')">
+              ${forwarding ? "Encaminhando…" : (canAuto ? `Encaminhar para ${esc(activeLabel)}` : `Copiar e abrir SILOMS ↗`)}
             </button>
             <button type="button" class="ck-btn" onclick="window.SCONT_FWD.copyDespacho('${esc(doc)}')">Copiar despacho</button>
           </div>
+          ${forwarding ? `<div class="ck-dest-sub" style="margin-top:6px;color:var(--sg-blue,#007aff);font-weight:600;">Encaminhando para ${esc(forwardingLabel)}… acompanhe na barra superior.</div>` : ""}
         </div>
 
         ${!st.customPerfil && cur.id === "fiscal" ? `
@@ -5303,6 +5978,15 @@
     const st = hubFwdState[String(doc)];
     const el = document.getElementById(`hub-fwd-card-${doc}`);
     if (st && el) el.outerHTML = renderHubFwdCard(st.proc, st.isGestor);
+  }
+
+  function setHubForwarding(doc, forwarding, label = "") {
+    const st = hubFwdState[String(doc)];
+    if (!st) return;
+    st.forwarding = !!forwarding;
+    st.forwardingLabel = forwarding ? label : "";
+    st.forwardingSince = forwarding ? Date.now() : null;
+    rerenderHubCard(doc);
   }
 
   window.SCONT_FWD = {
@@ -5392,6 +6076,7 @@
       const cardTitle = String(st.proc?.nome || "").split(" — ")[0].trim() || String(doc);
       st.despacho = despacho;
       if (cs.authorized) {
+        setHubForwarding(doc, true, "Autuação no ePAG (ACI-2)");
         enqueueDirectDispatch(
           {
             doc_id: String(doc),
@@ -5406,10 +6091,13 @@
             toastTitle: `Encaminhando para autuação · #${doc}`,
             toastDetail: `${cardTitle} — “${despacho}”`,
           }
-        );
+        ).then((res) => {
+          if (!res) setHubForwarding(doc, false);
+          else setTimeout(() => setHubForwarding(doc, false), 2500);
+        });
       } else {
         copyText(despacho, `Despacho “${despacho}” copiado — cole no SILOMS`);
-        const url = st.proc?.silomsDetailUrl || st.proc?.silomsUrl || st.proc?.siloms_url || st.proc?.link || `https://mac2.siloms.intraer/siloms_mac/servlet/aqs01093w?${encodeURIComponent(doc)}`;
+        const url = buildSilomsDetailUrl(doc, st.proc);
         window.open(url, "_blank", "noopener,noreferrer");
       }
     },
@@ -5424,6 +6112,7 @@
       const cardTitle = String(st.proc?.nome || "").split(" — ")[0].trim() || String(doc);
       if (!despacho) return toast("Escreva o despacho antes de encaminhar.");
       if (cs.authorized) {
+        setHubForwarding(doc, true, labelDestino);
         enqueueDirectDispatch(
           {
             doc_id: String(doc),
@@ -5438,10 +6127,13 @@
             toastTitle: `Encaminhando #${doc} · ${cardTitle}`,
             toastDetail: `Enviando para ${labelDestino} no SILOMS…`,
           }
-        );
+        ).then((res) => {
+          if (!res) setHubForwarding(doc, false);
+          else setTimeout(() => setHubForwarding(doc, false), 2500);
+        });
       } else {
         copyText(despacho, `Despacho para ${labelDestino} copiado — cole no SILOMS`);
-        const url = st.proc?.silomsDetailUrl || st.proc?.silomsUrl || st.proc?.siloms_url || st.proc?.link || `https://mac2.siloms.intraer/siloms_mac/servlet/aqs01093w?${encodeURIComponent(doc)}`;
+        const url = buildSilomsDetailUrl(doc, st.proc);
         window.open(url, "_blank", "noopener,noreferrer");
       }
     },
@@ -8363,7 +9055,7 @@
   };
 
   window.SCONT_COCKPIT = {
-    init, teardown, refresh, ensureTabMounted, render, afterRender, openCmd,
+    init, teardown, refresh, ensureTabMounted, render, afterRender, openCmd, closeCmd, toggleCmd,
     openDrawer: () => openSheet({ type: "station" }),
     resetToHome() {
       closeSheet();
