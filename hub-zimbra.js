@@ -474,8 +474,8 @@
 
   function ensureEmailParagraphBreaks(text) {
     let out = String(text || "");
-    // Saudação no início: garante parágrafo próprio e linha em branco após o cumprimento.
-    out = out.replace(/^(Prezad[oa]s?(?:\s+[^\n,]{0,80})?[,!]?)[ \t]+(?=\S)/gmi, "$1\n\n");
+    // Saudação no início: garante parágrafo próprio e linha em branco após o cumprimento (sem quebrar nomes quando a linha já termina após a vírgula).
+    out = out.replace(/^(Prezad[oa]s?(?:\s+[^\n,!]{1,80})?[,!])[ \t]+(?=\S)/gmi, "$1\n\n");
     out = out.replace(/^(Bom dia|Boa tarde|Boa noite|Ol[aá]|Oi)([,!]?)[ \t]+(?=\S)/gmi, "$1$2\n\n");
     // Despedida no meio do texto corrido: separa em parágrafo próprio.
     out = out.replace(

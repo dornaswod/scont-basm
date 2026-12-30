@@ -1,18 +1,18 @@
 # Estrutura de Views e Front-end (`scont-basm`)
 
-## Navegação principal e módulos
-A barra lateral no desktop (`#scont-tabbar`, recolhida em `70px` e expansível ao passar o mouse ou fixar) e a barra inferior no mobile (`<= 1023px`, com `.racs-tab-btn` oculta para evitar quebra de rótulos) organizam as views definidas por `TAB_ORDER` em `index.html` e `SIDEBAR_GROUPS` em `motion.js`:
+## Navegação principal e módulos (Sidebar reorganizada pós-v2)
+A barra lateral no desktop (`#scont-tabbar`, recolhida em `70px` e expansível por hover ou fixação via `#sidebar-toggle-btn`, com transição sóbria `cubic-bezier(0.2, 0, 0, 1)` de `200ms` sem overshoot) e a barra inferior no mobile (`<= 1023px`, com `.racs-tab-btn` oculta para evitar quebra de rótulos) organizam as views definidas por `TAB_ORDER` / `DESKTOP_TAB_TITLES` em `index.html` e `SIDEBAR_GROUPS` / `SIDEBAR_TOOLTIPS` em `motion.js`:
 
-| Ordem | `data-tab` | Rótulo | Origem | Função |
-|---|---|---|---|---|
-| 1 | `overview` | Visão Geral | `index.html` | Central de Decisão do Gestor, atalho executivo RACS, KPIs, alertas, fila do dia e movimentações |
-| 2 | `kanban` | SILOMS / Quadro | `index.html` | Colunas Na SCONT, Na BASM, Externos e bloco colapsável Radar Pré-Contratual ("A chegar") |
-| 3 | `siloms_hub` | Contratos | `hub-siloms.js` | 3 subabas enxutas (`Contratos` com Dossiê 360°, `Financeiro` unificado, `Ritos & Diligências`) |
-| 4 | `racs_hub` | RACS | `hub-racs.js` | Snapshot semanal, Assistente de Preparação, Mesa de Conferência (`dry_run` + RPC) e Histórico (atalho 1 toque no mobile pela Visão Geral) |
-| 5 | `sigadaer_hub` | SIGADAER | `hub-sigadaer.js` | Caixa de entrada, síntese + ação direta, leitor PDF/Texto e detalhes secundários colapsáveis |
-| 6 | `zimbra_hub` | E-mail | `hub-zimbra.js` | Leitura segura HTML/texto, etiquetas e vinculação de mensagens |
-| 7 | `pdf` | PAG · PDF | `index.html` | Shell embutido do editor de PDFs do PAG |
-| 8 | `cockpit` | Cabine | `cockpit.js` | Estação SILOMS, caixa de entrada de conferência e execuções em andamento |
+| Grupo | Ordem | `data-tab` | Rótulo | Origem | Função |
+|---|---|---|---|---|---|
+| **Operação** | 1 | `overview` | Visão Geral | `index.html` | Central de Decisão do Gestor, atalho executivo RACS, KPIs, alertas, fila do dia e movimentações |
+| **Operação** | 2 | `siloms_hub` | Contratos | `hub-siloms.js` | 3 subabas enxutas (`Contratos` com Dossiê 360° e encerramento em 5 etapas, `Financeiro` unificado, `Ritos & Diligências`) |
+| **Operação** | 3 | `racs_hub` | RACS | `hub-racs.js` | Snapshot semanal, Assistente de Preparação, Mesa de Conferência (`dry_run` + RPC), download do último PPTX gerado e Histórico |
+| **Sistemas** | 4 | `kanban` | SILOMS | `index.html` | Colunas Na SCONT, Na BASM, Externos, despacho direto com janela de Desfazer e bloco colapsável Radar Pré-Contratual |
+| **Sistemas** | 5 | `sigadaer_hub` | SIGADAER | `hub-sigadaer.js` | Caixa de entrada, síntese + ação direta, leitor PDF/Texto, detalhes colapsáveis e acionamento do login SIGADAER embutido |
+| **Sistemas** | 6 | `zimbra_hub` | Zimbra | `hub-zimbra.js` | Leitura segura HTML/texto com preservação de `<ol>`, saudação militar (Posto + Nome de Guerra), compositor com drag & drop e `Ajustar com IA` |
+| **Ferramentas** | 7 | `pdf` | PAG · PDF | `index.html` | Shell embutido do editor de PDFs do PAG |
+| **Ferramentas** | 8 | `cockpit` | Cabine | `cockpit.js` | Estação, preferências, caixa de conferência dinâmica, fila persistente e acompanhamento de onda multiusuário |
 
 A antiga aba exclusiva **Movimentações** foi suprimida. Chamadas legadas `switchTab('movements')` redirecionam para `overview` com a seção de movimentações expandida.
 
@@ -29,38 +29,53 @@ A antiga aba exclusiva **Movimentações** foi suprimida. Chamadas legadas `swit
   - `.sheet-prio-trigger`: bolinha dinâmica com micro-popover compacto para definir `Normal`, `Alta` ou `Urgente` e motivo opcional.
   - `.sheet-cat-trigger`: pílula discreta ao lado para catalogação do **Tipo de demanda** (`updateProcessCategory`) via micro-popover, removendo o bloco antigo de prioridade do menu `...`.
 
-## Botão `+ Novo` no cabeçalho
+## Botão `+ Novo` no cabeçalho e Modal de Empenho Simplificado
 - `#hub-new-subproc-btn` exibe **+ Novo** e aciona `#hub-new-menu` (`window.SCONT_NEW_MENU`), posicionado fora do `backdrop-filter` do cabeçalho (`position: fixed`, ancorado com margem segura de viewport):
   - **Subprocesso:** abre o fluxo `window.SCONT_NEW_SUBPROCESS.open()` com o campo **Responsável (Unidade do ePAG)** em combobox de busca inteligente com `flipping chevron` (`.mo-chev`), pré-selecionado com `1T Int Dornas` (`3770023927` / `DORNAS`), atalhos rápidos da equipe (`1T Int Dornas`, `Sgt Pompeo`, `Sgt Aguiar`) e pesquisa por nome/nome de guerra no catálogo de pessoas do SILOMS (`siloms_people` + busca sob demanda `search_people`), sem exigir código numérico manual.
-  - **Empenho:** abre a gaveta `#empenho-backdrop` (`window.SCONT_NEW_EMPENHO.open()`) com alternância entre **Empenho**, **Reforço** e **Anulação** (`ease-out resize`), seletor pesquisável dos 108 contratos com `flipping chevron` (`.mo-chev`), pré-preenchimento inteligente com base na última solicitação do contrato mantendo o campo **Valor** sempre em branco e com foco automático, rótulo obrigatório **Crédito Disponível**, acompanhamento em tempo real via `reasoning scroll` (`ScontMotion.reasoningMount`), conferência em modo teste (`--dry-run`) com captura do SILOMS e `stacking banner` (`ScontMotion.pushBanner`) ao concluir.
+  - **Empenho:** abre a gaveta `#empenho-backdrop` (`window.SCONT_NEW_EMPENHO.open()`) com layout simplificado (sem caixas aninhadas, divisores sutis, faixa compacta `.emp-meta-strip` para NE/ID/IL/PI/PTRES e nota única `.emp-inline-note` para crédito zerado), alternância entre **Empenho**, **Reforço** e **Anulação** (`ease-out resize`), seletor pesquisável dos contratos com `.mo-chev`, pré-preenchimento inteligente mantendo **Valor** em branco com foco automático, validação semântica ampliada de subelemento (`empEvaluateSubelementoCompatibility`, incluindo obras/reforma/engenharia como `91 - OBRAS EM ANDAMENTO`), acompanhamento via `reasoning scroll` (`ScontMotion.reasoningMount`) e conferência em `--dry-run`.
 
-## Aba Contratos (SILOMS-First, 3 Subabas, Dossiê 360° e Crédito Disponível)
+## Aba Contratos (SILOMS-First, 3 Subabas, Dossiê 360° e Encerramento em 5 Etapas)
 - Consome exclusivamente contratos consolidados do **SILOMS** e views 360° no Supabase (`v_contrato_financeiro_360`, `v_empenho_pipeline_pendente`, `v_empenhos_credito_disponivel`).
 - Organizada em **3 subabas** (`Contratos`, `Financeiro` com lentes Empenhos / Liquidação / Créditos & Lotação, e `Ritos & Diligências`).
-- Toolbar da aba Contratos (`#sh-ctt-tipo-dd`) inclui filtro dropdown **Tipo de contrato** com `flipping chevron` (`.mo-chev` + `ScontMotion.menuOpen`/`menuClose`), contendo os 11 tipos oficiais da CCO e integrado à busca textual e aos filtros de status.
-- O painel de detalhe do contrato apresenta o **Dossiê 360°** em seções colapsáveis (`ScontMotion.flipAccordion`), vínculo estrito de **Subprocessos em Tramitação** apenas quando o PAG normalizado coincide exatamente, e renderização completa da **Comissão de Fiscalização** vinda do SILOMS (`AQS08014W`: nome, função, portaria/boletim e vigência).
-- **Consulta de Contratos por Militar:** clicar no card do militar expande o próprio card no lugar (`ScontMotion.flipAccordion` + `ease-out resize` + `.mo-chev`), revelando os contratos vinculados sem duplicação.
-- **Crédito Disponível (`N`):** exibe no indicador da subaba somente a contagem filtrada pelo recorte ativo e destaca visualmente em verde discreto estilo Apple quando houver saldo livre maior que zero.
+- **Vigência real e 5 etapas de encerramento:** `getContractVigenciaInfo` calcula dias corridos por `data_final` (usando `prazo_vigencia_dias` apenas como fallback para nunca exibir `"Vence hoje"` em contrato vencido), exibe `"Vencido há X dias"` (ou meses e dias acima de 60 dias) e `evaluateContractClosureStage` aponta a etapa pendente entre as 5 etapas do encerramento contratual.
+- Toolbar da aba Contratos (`#sh-ctt-tipo-dd`) inclui filtro dropdown **Tipo de contrato** com `.mo-chev` (`ScontMotion.menuOpen`/`menuClose`), contendo os 11 tipos oficiais da CCO e integrado à busca textual e aos filtros de status.
+- O painel de detalhe apresenta o **Dossiê 360°** em seções colapsáveis (`ScontMotion.flipAccordion`), vínculo estrito de **Subprocessos em Tramitação** apenas quando o PAG normalizado coincide exatamente, e renderização completa da **Comissão de Fiscalização** vinda do SILOMS (`AQS08014W`).
+- **Consulta de Contratos por Militar:** clicar no card do militar expande o próprio card no lugar (`ScontMotion.flipAccordion` + `ease-out resize` + `.mo-chev`).
+- **Crédito Disponível (`N`):** exibe no indicador da subaba somente a contagem filtrada pelo recorte ativo e destaca saldo livre positivo em verde discreto.
+
+## Cabine, Fluxo Único SILOMS + Desfazer e Banner Atualizar Hub
+- **Cabine (`cockpit.js`):**
+  - Aba e painel legados **E-mail Fiscal** foram removidos; permanecem `Anexos`, `Encaminhar`, `Devolver` e `Arquivar`.
+  - **Seleção unificada (`cs.selectedItem = { kind: "alert" | "ready", jobId, id }`):** clicar em qualquer item de *Prontos para encaminhar* (`[data-open-ready]`, fora do checkbox) abre imediatamente o detalhe completo à direita (`renderReadyDetail`) com destaque `.is-selected` e botão individual **Encaminhar este** (`[data-ck-approve-one]`).
+  - **Fila persistente (`preserveRemainingQueue`):** após aprovar 1 item ou subconjunto, recria/preserva os itens restantes (ex.: `19` de `20`) em `PRONTOS PARA ENCAMINHAR`.
+  - **Atalhos (`⌘`):** botão `[data-ck-act="cmd"]` abre a paleta de comandos `#ck-cmd-backdrop` sem conflito com o listener global de click-outside.
+  - **Fluxo único no SILOMS + Desfazer (`enqueueDirectDispatch`):** encaminhamento direto no SILOMS com janela de **Desfazer** de 6s no `.scont-toast-stack` e opção **Cancelar envio** após enfileirar, registrando apenas o resultado na Cabine.
+- **Banner Atualizar Hub e Onda Multiusuário (`renderBanner`, `renderWaveSheet`, `cancelWaveJobs`):**
+  - Botão **Detalhes** (`[data-open-wave]` / `[data-open-job]`) abre o modal de acompanhamento em desktop e mobile.
+  - Botão **Interromper** (`[data-ck-cancel-wave]` / `#ck-wave-stop-btn`) cancela exclusivamente os jobs ativos pertencentes ao usuário/onda da sessão atual (`getCancellableWaveJobs`), preservando atualizações de outros integrantes da Subseção de Contratos.
+- **Mensagens de erro amigáveis (`diagnoseError`):** traduz erros de allowlist, plugin/ação desconhecida (como `vpn_set_mode` ou `racs` em estação antiga), conexão e credenciais sem vazar listas internas no texto principal, mantendo detalhes técnicos no bloco expansível com botão *Copiar erro técnico*.
+
+## Login SIGADAER Embutido por Usuário e Estação
+- **Modal embutido (`openSigadaerAuthModal` / `#sg-auth-backdrop`):** formulário sobreposto direto no Hub (`#sg-auth-form`) acionado pelo banner do SIGADAER, menus, diagnósticos, paleta de comandos e *Estação e Preferências* (`Renovar SIGADAER` ao lado de `Renovar SILOMS`).
+- Envia `plugin: "sigadaer"`, `action: "auth"` com `auth_mode: "credentials"` e `user_id` explícito do usuário Supabase atual; limpa a senha da tela imediatamente após o envio, acompanha a confirmação em tempo real e exibe confirmação nominal com Posto/Grad e Nome de Guerra.
+- **Toggle Ping ao vivo INTRAER SILOMS (`vpn_set_mode`):** aplica atualização otimista sem flicker, sincroniza com a resposta do `scont-agent` e faz rollback apenas em falha real.
+
+## Zimbra (`hub-zimbra.js`)
+- **Listas numeradas (`sanitizeEmailHtml`):** preserva `start` e `value` em `<ol>`/`<li>` e continua a contagem entre blocos `<ol>` adjacentes quebrados pelo Zimbra, com CSS `counter-reset: none` no `srcdoc` do leitor.
+- **Tratamento militar (`extractMilitaryAddressee` / `applyMilitaryGreeting`):** cruza `From`, e-mail `@fab.mil.br`, assinatura e diretório para saudar sempre por **Posto/Graduação + Nome de Guerra** (nunca o primeiro nome), reforçado nas instruções enviadas a `cockpit-ai`.
+- **Ajustar com IA (`extractAiTextPayload` + `sanitizeAiEmailText`):** trata `Blob`, `Response` e strings JSON com segurança (impedindo `[native code]` ou `function ...`), preserva saudação em linha própria e mantém o texto original em caso de falha.
+- **Drag and drop de anexos:** eventos globais no card `#zm-composer-card` exibem zona de soltura (*"Solte aqui para anexar"*) e reutilizam `handleComposerFileSelect`.
 
 ## Coordenador de Overlays, Competência SCONT (4 Buckets) e RACS
-- **Coordenador único (`window.SCONT_OVERLAYS`):** centraliza `Escape` em capture phase respeitando a escala documentada de `z-index`, fecha sheets antes de abrir a busca global (`Cmd+K`), mantém `#hub-notif-backdrop` restrito ao mobile (`<= 640px`, abaixo do cabeçalho via `top: var(--ck-header-h)`, permitindo alternância direta para `+ Novo` ou busca no desktop) e limpa portais/locks (`sg-modal-lock`) ao trocar de aba.
-- **Competência SCONT (`window.SCONT_TEAM_INTEL.classifyScontScope`):** classifica subprocessos em 4 buckets (`na_caixa`, `acompanhamento`, `radar_pre_contrato` e `fora_escopo`). Processos pré-contratuais fora da Subseção de Contratos (ex.: `1 - SLC 1 - Pré CJU` em `SETOR SOLICITANTE`) não geram alertas nem entram nos KPIs, aparecendo apenas no bloco recolhido *"A chegar · Radar Pré-Contratual"* no Quadro.
-- **RACS (`window.SCONT_RACS_HUB`):** gera prévia (`racs_prepare` em `dry_run`), edita providências e exceções (`racs_excecoes`) e confirma a geração via RPC `racs_approve_and_enqueue_generate` com assinatura temporária de PPTX/XLSX no bucket `racs-files`. No mobile, o acesso ocorre em 1 toque pela Visão Geral (`.decision-racs-btn` na Central de Decisão e `.rc-ov-pill` em Indicadores).
+- **Coordenador único (`window.SCONT_OVERLAYS`):** centraliza `Escape` em capture phase respeitando a escala documentada de `z-index`, fecha sheets antes de abrir a busca global (`Cmd+K`), mantém `#hub-notif-backdrop` restrito ao mobile (`<= 640px`, abaixo do cabeçalho via `top: var(--ck-header-h)`) e limpa portais/locks (`sg-modal-lock`) ao trocar de aba.
+- **Competência SCONT (`window.SCONT_TEAM_INTEL.classifyScontScope`):** classifica subprocessos em 4 buckets (`na_caixa`, `acompanhamento`, `radar_pre_contrato` e `fora_escopo`). Empenhos/Conferências de NE (`SLC 2 - Conferência de Nota de Empenho` de ARP/PR como `#898882`) só entram no Hub com vínculo objetivo com a Subseção de Contratos (CCO/SCONT no setor/fluxo/histórico, número de contrato ou PAG coincidente). Processos pré-contratuais fora da Subseção de Contratos não geram alertas nem entram nos KPIs, aparecendo apenas no bloco recolhido *"A chegar · Radar Pré-Contratual"* no Quadro.
+- **RACS (`window.SCONT_RACS_HUB`):** gera prévia (`racs_prepare` em `dry_run`), edita providências e exceções (`racs_excecoes`), exibe status real da atualização, data/hora da última geração e falhas recentes sanitizadas, confirma geração via RPC `racs_approve_and_enqueue_generate` e força download do novo PPTX gerado (`Content-Disposition: attachment`). Possui ramo dedicado em `diagnoseError` para nunca exibir mensagens do SILOMS.
 
 ## Supabase Realtime e Fluxo ao Vivo
-- `startScontRealtime` em `cockpit.js` assina `movements`, `processes`, `cockpit_inbox`, `siloms_subprocess_docs` e `settings`, disparando `window.ScontMotion.pushBanner` (stacking banners), `window.ScontMotion.popBadge` (diagonal badge pop no sininho `[data-bell-badge]`) e atualizando as views em tela sem recarregar a página.
-- Clique no banner de movimentação abre diretamente o processo via `window.openProcessByNrDoc`.
-- **Fluxo do Subprocesso (SILOMS ao vivo):** normaliza aliases de chaves JSON, filtra linhas fantasmas vazias, exibe fallbacks legíveis e recorre ao histórico do processo quando o raspador retornar etapas vazias.
-
-## Inteligência de Equipe e Escalonamento
-- **Sugestão de Responsável (`window.SCONT_TEAM_INTEL`):** cards sem responsável no Quadro exibem pílula de aplicação em 1 clique e a gaveta de detalhes exibe o cartão completo (Sgt Pompeo para demandas jurídicas/CJU/aditivos/apostilamentos/sanções; Sgt Aguiar para rotina operacional) com botão **Justificar com IA** renderizado via `reasoning scroll` (`ScontMotion.reasoningMount`).
-- **Escalonamento e Distribuição da equipe:** exclui explicitamente `1T Int Dornas` (chefia/gestor) de alertas de sobrecarga, balanceamento na redistribuição e rankings de volume, com nota discreta no painel.
+- `startScontRealtime` em `cockpit.js` assina `movements`, `processes`, `cockpit_inbox`, `siloms_subprocess_docs` e `settings`, disparando `window.ScontMotion.pushBanner`, `window.ScontMotion.popBadge` e atualizando as views em tela sem recarregar a página.
 
 ## Layout mobile (375px a 430px) e notificações
-- **Cabeçalho compacto (`<= 600px`):** usa rótulo compacto `SCONT` (mantendo `aria-label="Subseção de Contratos"`), brasão de `34px`, botões compactos e avatar circular sem texto de nome no botão de perfil para evitar quebra ou colisão.
-- **Central de Notificações (`#hub-notif-popover` + `#hub-notif-backdrop`):** montada fora de `.top-header` para escapar do contexto de empilhamento do `backdrop-filter`; usa `e.composedPath()` no click-outside para alternar entre `Avisos` e `Erros do sistema` sem fechar ao re-renderizar. No mobile (`<= 640px`), abre como sheet centralizado com margens laterais fixas de `12px`, fundo opaco `#FFFFFF` e backdrop escuro translúcido.
-- **Leitor SIGADAER mobile (`.sg-modal-body`):** filhos diretos usam `flex-shrink: 0` para impedir que o `iframe` PDF sobreponha `details.sg-secondary-details` (*Metadados & Trâmite Completo*).
-- **Barra inferior (`<= 1023px`):** `updateTabbarIndicator()` ignora `.racs-tab-btn` (oculta no dock mobile para evitar quebra/sobreposição de rótulos); espaçamento ajustado com `safe-area-inset-bottom`, fonte `9.5px`, ícones `19px` e `text-overflow: ellipsis`. Acesso ao RACS em 1 toque via `.decision-racs-btn` (Central de Decisão) ou `.rc-ov-pill` (Indicadores).
-
-## Fila e busca
-O Quadro alterna entre colunas e [fila de acompanhamento](critica-ux-e-kanban.md). Cmd+K inclui resultados dos módulos carregados e mantém os atalhos da Cabine.
+- **Cabeçalho compacto (`<= 600px`):** usa rótulo compacto `SCONT` (mantendo `aria-label="Subseção de Contratos"`), brasão de `34px`, botões compactos e avatar circular sem texto de nome no botão de perfil.
+- **Central de Notificações (`#hub-notif-popover` + `#hub-notif-backdrop`):** montada fora de `.top-header`; usa `e.composedPath()` no click-outside; no mobile (`<= 640px`), abre como sheet centralizado.
+- **Leitor SIGADAER mobile (`.sg-modal-body`):** filhos diretos usam `flex-shrink: 0` para impedir sobreposição do `iframe` PDF sobre `details.sg-secondary-details`.
+- **Barra inferior (`<= 1023px`):** `updateTabbarIndicator()` ignora `.racs-tab-btn` (oculta no dock mobile); acesso ao RACS em 1 toque via `.decision-racs-btn` ou `.rc-ov-pill`.
