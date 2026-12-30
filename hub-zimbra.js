@@ -13,6 +13,7 @@
   const HIDE_PERSONAL_STORAGE_KEY = "scont_zimbra_hide_personal";
   const READ_MAP_STORAGE_KEY = "scont_zimbra_read_ids_v1";
   const LABELS_MAP_STORAGE_KEY = "scont_zimbra_labels_v1";
+  const FLAGGED_MAP_STORAGE_KEY = "scont_zimbra_flagged_ids_v1";
 
   const STATUS_LABELS = {
     pending_filter: "Caixa de Entrada",
@@ -102,6 +103,7 @@
     mobileDetailOpen: false,
     mobileListScroll: 0,
     readIds: readJsonMap(READ_MAP_STORAGE_KEY), // id -> true (lido) / false (nao lido)
+    flaggedIds: readJsonMap(FLAGGED_MAP_STORAGE_KEY), // id -> true (sinalizado)
     labelsById: readJsonMap(LABELS_MAP_STORAGE_KEY), // id -> [labelKey, ...]
     labelPickerOpenFor: "",
     moveMenuOpenFor: "",
@@ -672,6 +674,11 @@
     if (typeof zm.readIds[id] === "boolean") return zm.readIds[id];
     const st = String(msg.triage_status || "").toLowerCase();
     return st === "done" || st === "ignored" || st === "draft_created";
+  }
+
+  function isMessageFlagged(msgOrId) {
+    const id = String(typeof msgOrId === "object" && msgOrId ? msgOrId.id : msgOrId || "");
+    return Boolean(id && zm.flaggedIds[id]);
   }
 
   function getMessageLabels(msgId) {
@@ -2437,6 +2444,423 @@
     rerender();
   }
 
+  function setReadStateMany(ids, readVal) {
+    const list = (ids || []).map((id) => String(id)).filter(Boolean);
+    if (!list.length) return;
+    const nextRead = Boolean(readVal);
+    list.forEach((id) => {
+      zm.readIds[id] = nextRead;
+      if (list.length > 1) delete zm.selectedIds[id];
+    });
+    saveJsonMap(READ_MAP_STORAGE_KEY, zm.readIds);
+    updateTabBadge();
+    toast(
+      list.length > 1
+        ? `${list.length} e-mail(s) marcado(s) como ${nextRead ? "lido(s)" : "não lido(s)"}.`
+        : (nextRead ? "Marcado como lido." : "Marcado como não lido.")
+    );
+    rerender();
+    if (sb() && zm.agentOnline) {
+      list.forEach((id) => {
+        enqueueZimbraJob("mark_read", { message_uuid: id, read: nextRead }, { mode: "read_only" }).catch(() => {});
+      });
+    }
+  }
+
+  function setFlaggedMany(ids, flagged) {
+    const list = (ids || []).map((id) => String(id)).filter(Boolean);
+    if (!list.length) return;
+    const nextFlag = Boolean(flagged);
+    list.forEach((id) => {
+      if (nextFlag) zm.flaggedIds[id] = true;
+      else delete zm.flaggedIds[id];
+      if (list.length > 1) delete zm.selectedIds[id];
+    });
+    saveJsonMap(FLAGGED_MAP_STORAGE_KEY, zm.flaggedIds);
+    toast(
+      list.length > 1
+        ? `${list.length} e-mail(s) ${nextFlag ? "sinalizado(s)" : "com sinalização removida"}.`
+        : (nextFlag ? "E-mail sinalizado." : "Sinalização removida.")
+    );
+    rerender();
+  }
+
+  async function applyArchiveOrDeleteMany(ids, action) {
+    const act = action === "delete" ? "delete" : "archive";
+    const nextStatus = act === "delete" ? "ignored" : "done";
+    const list = (ids || [])
+      .map((id) => String(id))
+      .map((id) => zm.messages.find((m) => String(m.id) === id))
+      .filter(Boolean);
+    if (!list.length) return false;
+    if (list.length === 1) return archiveOrDeleteMessage(list[0].id, act);
+    if (zm.batchBusy) return false;
+
+    zm.batchBusy = true;
+    const prevMap = new Map();
+    const listIds = list.map((m) => {
+      prevMap.set(String(m.id), m.triage_status);
+      m.triage_status = nextStatus;
+      delete zm.selectedIds[String(m.id)];
+      return String(m.id);
+    });
+    updateTabBadge();
+    rerender();
+
+    let ok = true;
+    try {
+      if (sb()) {
+        const { error } = await sb()
+          .from("zimbra_messages")
+          .update({ triage_status: nextStatus })
+          .in("id", listIds);
+        if (error) throw error;
+      }
+    } catch (err) {
+      ok = false;
+      list.forEach((m) => {
+        const prev = prevMap.get(String(m.id));
+        if (prev !== undefined) m.triage_status = prev;
+      });
+      toast(diagnoseSyncError(`SUPABASE_ERROR: ${err?.code || ""} ${err?.message || err}`));
+      console.error("[hub-zimbra] applyArchiveOrDeleteMany:", err);
+    } finally {
+      zm.batchBusy = false;
+      rerender();
+    }
+
+    if (!ok) return false;
+    toast(
+      act === "delete"
+        ? `${list.length} e-mail(s) movido(s) para a Lixeira.`
+        : `${list.length} e-mail(s) arquivado(s).`
+    );
+    if (sb() && zm.agentOnline) {
+      listIds.forEach(async (id) => {
+        zm.busyIds[id] = act;
+        const job = await enqueueZimbraJob(act, { message_uuid: id }, { mode: "read_only" });
+        if (job) watchJob(job.id, { type: "move_msg", msgId: id, action: act });
+        else delete zm.busyIds[id];
+      });
+    }
+    return true;
+  }
+
+  // ---- MENU DE CONTEXTO ESTILO APPLE MAIL (BOTAO DIREITO) ----
+
+  let ctxMenuState = null;
+
+  const CTX_MENU_ICONS = {
+    reply: '<path d="M9 17 4 12l5-5"/><path d="M4 12h9.5a5.5 5.5 0 0 1 5.5 5.5V19"/>',
+    reply_all: '<path d="m7 17-5-5 5-5"/><path d="m12 17-5-5 5-5"/><path d="M7 12h8.5a5.5 5.5 0 0 1 5.5 5.5V19"/>',
+    forward: '<path d="m15 17 5-5-5-5"/><path d="M20 12h-9.5A5.5 5.5 0 0 0 5 17.5V19"/>',
+    mark_unread: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3.5 7 8.5 6 8.5-6"/><circle cx="19" cy="6" r="2.6" fill="currentColor" stroke="none"/>',
+    mark_read: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3.5 7 8.5 6 8.5-6"/><path d="m8 16 2.2 1.6L15 12"/>',
+    flag: '<path d="M5 4v17"/><path d="M5 5h11l-2 4.5L16 14H5"/>',
+    archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+    trash: '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    sender: '<circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+  };
+
+  function ctxMenuSvg(body, size = 16) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  }
+
+  function getContextMenuTargets(clickedId) {
+    const id = String(clickedId || "");
+    const selected = getSelectedMessages();
+    const selectedIds = selected.map((m) => String(m.id));
+    if (selectedIds.length > 1 && selectedIds.includes(id)) return selected;
+    const msg = zm.messages.find((m) => String(m.id) === id);
+    return msg ? [msg] : [];
+  }
+
+  function ensureContextPortal() {
+    let el = document.getElementById("zm-context-portal");
+    if (!el && document.body) {
+      el = document.createElement("div");
+      el.id = "zm-context-portal";
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+
+  function getCtxMenuEl() {
+    return document.querySelector("#zm-context-portal .zm-ctx-menu");
+  }
+
+  function closeContextMenu(restoreFocus = false) {
+    const state = ctxMenuState;
+    const portal = document.getElementById("zm-context-portal");
+    if (portal) portal.innerHTML = "";
+    document.removeEventListener("pointerdown", onCtxDocPointerDown, true);
+    document.removeEventListener("keydown", onCtxKeydown, true);
+    window.removeEventListener("scroll", onCtxWindowScroll, true);
+    window.removeEventListener("resize", onCtxWindowResize, true);
+    ctxMenuState = null;
+    if (restoreFocus && state?.returnFocus?.focus) {
+      try { state.returnFocus.focus({ preventScroll: true }); } catch (_) {}
+    }
+  }
+
+  function onCtxDocPointerDown(event) {
+    const menuEl = getCtxMenuEl();
+    if (menuEl && menuEl.contains(event.target)) return;
+    closeContextMenu(false);
+  }
+
+  function onCtxWindowScroll(event) {
+    const menuEl = getCtxMenuEl();
+    if (event?.target && menuEl && event.target instanceof Node && menuEl.contains(event.target)) return;
+    closeContextMenu(false);
+  }
+
+  function onCtxWindowResize() {
+    closeContextMenu(false);
+  }
+
+  function onCtxKeydown(event) {
+    if (!ctxMenuState) return;
+    const menuEl = getCtxMenuEl();
+    if (!menuEl) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeContextMenu(true);
+      return;
+    }
+    const items = Array.from(menuEl.querySelectorAll(".zm-ctx-item:not(:disabled)"));
+    if (!items.length) return;
+    const active = document.activeElement;
+    const idx = items.indexOf(active);
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      event.stopPropagation();
+      items[(idx + 1) % items.length].focus();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      event.stopPropagation();
+      items[idx < 0 ? items.length - 1 : (idx - 1 + items.length) % items.length].focus();
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      event.stopPropagation();
+      items[0].focus();
+    } else if (event.key === "End") {
+      event.preventDefault();
+      event.stopPropagation();
+      items[items.length - 1].focus();
+    } else if (event.key === "Enter" || event.key === " ") {
+      if (idx >= 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        items[idx].click();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        event.stopPropagation();
+        items[0].click();
+      }
+    } else if (event.key === "Tab") {
+      closeContextMenu(false);
+    }
+  }
+
+  function positionContextMenu(menuEl, clientX, clientY) {
+    const margin = 8;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const rect = menuEl.getBoundingClientRect();
+    const w = rect.width;
+    const h = rect.height;
+    let x = clientX;
+    let y = clientY;
+    if (x + w + margin > vw) x = clientX - w;
+    if (x < margin) x = margin;
+    if (x + w + margin > vw) x = Math.max(margin, vw - w - margin);
+    if (y + h + margin > vh) y = clientY - h;
+    if (y < margin) y = margin;
+    if (y + h + margin > vh) y = Math.max(margin, vh - h - margin);
+    menuEl.style.left = `${Math.round(x)}px`;
+    menuEl.style.top = `${Math.round(y)}px`;
+    menuEl.style.transformOrigin = `${clientX > x + w / 2 ? "right" : "left"} ${clientY > y + h / 2 ? "bottom" : "top"}`;
+  }
+
+  function renderContextMenuHTML(targets, primary) {
+    const ids = targets.map((m) => String(m.id));
+    const multi = targets.length > 1;
+    const allRead = targets.every((m) => isMessageRead(m));
+    const allFlagged = targets.every((m) => isMessageFlagged(m));
+    const item = (action, label, icon, opts = {}) => `
+      <button
+        type="button"
+        class="zm-ctx-item ${opts.danger ? "is-danger" : ""}"
+        role="menuitem"
+        tabindex="-1"
+        data-zm-ctx-action="${action}"
+        ${opts.disabled ? "disabled" : ""}
+      >
+        <span class="zm-ctx-ico" aria-hidden="true">${ctxMenuSvg(CTX_MENU_ICONS[icon] || CTX_MENU_ICONS.copy)}</span>
+        <span class="zm-ctx-label">${label}</span>
+      </button>`;
+    return `
+      <div class="zm-ctx-menu" role="menu" aria-label="Ações do e-mail" tabindex="-1">
+        ${item("reply", "Responder", "reply", { disabled: multi })}
+        ${item("reply_all", "Responder a todos", "reply_all", { disabled: multi })}
+        ${item("forward", "Encaminhar", "forward", { disabled: multi })}
+        <div class="zm-ctx-sep" role="separator"></div>
+        ${item("toggle_read", allRead ? "Marcar como não lido" : "Marcar como lido", allRead ? "mark_unread" : "mark_read")}
+        ${item("toggle_flag", allFlagged ? "Remover sinalização" : "Sinalizar", "flag")}
+        ${item("archive", "Arquivar", "archive")}
+        ${item("delete", "Mover para Lixeira", "trash", { danger: true })}
+        <div class="zm-ctx-sep" role="separator"></div>
+        ${item("copy_subject", "Copiar assunto", "copy")}
+        ${item("copy_sender", "Copiar e-mail do remetente", "sender")}
+      </div>`;
+  }
+
+  function onCtxMenuClick(event) {
+    const btn = event.target?.closest?.("[data-zm-ctx-action]");
+    if (!btn || btn.disabled) return;
+    const action = btn.getAttribute("data-zm-ctx-action");
+    const state = ctxMenuState;
+    closeContextMenu(false);
+    if (state) handleContextMenuAction(action, state);
+  }
+
+  function handleContextMenuAction(action, state) {
+    const primary = zm.messages.find((m) => String(m.id) === state.primaryId)
+      || zm.messages.find((m) => state.ids.includes(String(m.id)));
+    if (!primary) return;
+    const ids = state.ids.slice();
+    const targetMsgs = ids.map((id) => zm.messages.find((m) => String(m.id) === id)).filter(Boolean);
+    switch (action) {
+      case "reply":
+        openComposer(primary.id, "reply");
+        break;
+      case "reply_all":
+        openComposer(primary.id, "reply_all");
+        break;
+      case "forward":
+        openComposer(primary.id, "forward");
+        break;
+      case "toggle_read": {
+        const nextRead = !targetMsgs.every((m) => isMessageRead(m));
+        setReadStateMany(ids, nextRead);
+        break;
+      }
+      case "toggle_flag": {
+        const nextFlag = !targetMsgs.every((m) => isMessageFlagged(m));
+        setFlaggedMany(ids, nextFlag);
+        break;
+      }
+      case "archive":
+        applyArchiveOrDeleteMany(ids, "archive");
+        break;
+      case "delete":
+        applyArchiveOrDeleteMany(ids, "delete");
+        break;
+      case "copy_subject":
+        copyTextToClipboard(primary.subject || "").then((ok) => {
+          toast(ok ? "Assunto copiado." : "Não foi possível copiar o assunto.");
+        });
+        break;
+      case "copy_sender":
+        copyTextToClipboard(primary.from_email || "").then((ok) => {
+          toast(ok ? "E-mail do remetente copiado." : "Não foi possível copiar o e-mail do remetente.");
+        });
+        break;
+      default:
+        break;
+    }
+  }
+
+  async function copyTextToClipboard(text) {
+    const value = String(text ?? "");
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(value);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = value;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, ta.value.length);
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function openContextMenu(event, msgId) {
+    const ev = event || window.event;
+    if (!ev) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const id = String(msgId || "");
+    const clicked = zm.messages.find((m) => String(m.id) === id);
+    if (!clicked) return;
+
+    const selectedBefore = getSelectedMessages().map((m) => String(m.id));
+    const inSelection = selectedBefore.includes(id);
+    const row = (ev.currentTarget && ev.currentTarget.closest && ev.currentTarget.closest("[data-zm-id]"))
+      || Array.from(document.querySelectorAll(".zm-mail-row[data-zm-id]")).find((el) => el.getAttribute("data-zm-id") === id)
+      || null;
+    let x = Number(ev.clientX) || 0;
+    let y = Number(ev.clientY) || 0;
+    if ((!x || !y) && row) {
+      const r = row.getBoundingClientRect();
+      x = r.left + Math.min(28, r.width / 2);
+      y = r.top + Math.min(22, r.height / 2);
+    }
+    if (!x || !y) {
+      x = Math.max(8, (window.innerWidth || 0) / 2);
+      y = Math.max(8, (window.innerHeight || 0) / 3);
+    }
+
+    if (!inSelection && selectedBefore.length) {
+      zm.selectedIds = {};
+      rerender();
+    }
+    const targets = inSelection && selectedBefore.length > 1
+      ? getContextMenuTargets(id)
+      : [clicked];
+    if (!targets.length) return;
+
+    closeContextMenu(false);
+    ctxMenuState = {
+      msgId: id,
+      primaryId: id,
+      ids: targets.map((m) => String(m.id)),
+      returnFocus: row && row.isConnected ? row : document.querySelector(`.zm-mail-row[data-zm-id="${id}"]`),
+    };
+    const portal = ensureContextPortal();
+    if (!portal) return;
+    portal.innerHTML = renderContextMenuHTML(targets, clicked);
+    const menuEl = getCtxMenuEl();
+    if (!menuEl) {
+      ctxMenuState = null;
+      return;
+    }
+    menuEl.style.visibility = "hidden";
+    positionContextMenu(menuEl, x, y);
+    menuEl.style.visibility = "visible";
+    menuEl.addEventListener("click", onCtxMenuClick);
+    document.addEventListener("pointerdown", onCtxDocPointerDown, true);
+    document.addEventListener("keydown", onCtxKeydown, true);
+    window.addEventListener("scroll", onCtxWindowScroll, true);
+    window.addEventListener("resize", onCtxWindowResize, true);
+    try { menuEl.focus({ preventScroll: true }); } catch (_) {}
+  }
+
   // ---- SINCRONIZACAO AGORA (COM DIAGNOSTICO ESPECIFICO) ----
 
   async function triggerSyncNow() {
@@ -2688,6 +3112,7 @@
     const id = String(msg.id);
     const badge = getAccountBadge(msg);
     const read = isMessageRead(msg);
+    const flagged = isMessageFlagged(msg);
     const isChecked = Boolean(zm.selectedIds[id]);
     const relTime = formatRelativeTime(msg.received_at);
     const snippet = String(msg.ai_summary || msg.body_snippet || "").trim();
@@ -2705,9 +3130,10 @@
 
     return `
       <div
-        class="zm-mail-row ${isActive ? "is-active" : ""} ${!read ? "is-unread" : ""} ${isChecked ? "is-checked" : ""}"
+        class="zm-mail-row ${isActive ? "is-active" : ""} ${!read ? "is-unread" : ""} ${isChecked ? "is-checked" : ""} ${flagged ? "is-flagged" : ""}"
         data-zm-id="${esc(id)}"
         onclick="window.SCONT_ZIMBRA_HUB.selectMessage('${esc(id)}')"
+        oncontextmenu="window.SCONT_ZIMBRA_HUB.openContextMenu(event, '${esc(id)}')"
       >
         <div class="zm-mail-row-gutter" onclick="event.stopPropagation()">
           <span class="zm-unread-dot ${!read ? "is-visible" : ""}" aria-hidden="true"></span>
@@ -2731,6 +3157,7 @@
           ${snippet ? `<div class="zm-mail-snippet">${mailInline(snippet, false)}</div>` : ""}
           <div class="zm-mail-row-tags">
             <span class="zm-acct-badge ${badge.cls}" title="${esc(badge.title)}">${esc(badge.label)}</span>
+            ${flagged ? `<span class="zm-flag-mark" title="Sinalizado" aria-label="Sinalizado">${ic("flag", 12)}</span>` : ""}
             ${rowQuickTags.join("")}
           </div>
         </div>
@@ -3742,6 +4169,9 @@
     zm.selectedIds = {};
     const portal = document.getElementById("zm-batch-portal");
     if (portal) portal.innerHTML = "";
+    closeContextMenu(false);
+    const ctxPortal = document.getElementById("zm-context-portal");
+    if (ctxPortal) ctxPortal.innerHTML = "";
   }
 
   function toggleInlineAttachment(msgId, index) {
@@ -3841,6 +4271,8 @@
       rerender();
     },
     toggleReadState,
+    openContextMenu,
+    closeContextMenu,
     toggleLabelPicker,
     toggleMoveMenu,
     toggleMessageLabel,
