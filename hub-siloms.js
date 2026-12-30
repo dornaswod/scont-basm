@@ -743,7 +743,7 @@
         return raw;
       } catch (err) {
         console.warn("hub-siloms ensureContratoRaw:", err);
-        return {};
+        return null;
       } finally {
         delete hs.contratoRawPending[num];
       }
