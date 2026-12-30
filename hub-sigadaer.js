@@ -1426,6 +1426,7 @@
         sg.loginBusy = false;
         sg.loginJobId = "";
       }
+      const modalOwnsAuth = Boolean(window.SCONT_COCKPIT && typeof window.SCONT_COCKPIT.isSigadaerAuthModalOpen === "function" && window.SCONT_COCKPIT.isSigadaerAuthModalOpen());
       if (ok) {
         sg.sessionHealth = {
           ...(sg.sessionHealth || {}),
@@ -1436,13 +1437,17 @@
             ? summary.registrar_ciencia_auto
             : sg.sessionHealth?.registrar_ciencia_auto,
         };
-        toast("Login no SIGADAER concluído. Atualizando os expedientes…");
         rerender();
-        window.setTimeout(() => window.SCONT_SIGADAER_HUB?.triggerSync?.("fast"), 250);
+        if (!modalOwnsAuth) {
+          toast("Sessão SIGADAER renovada. Atualizando os expedientes…");
+          window.setTimeout(() => window.SCONT_SIGADAER_HUB?.triggerSync?.("fast"), 250);
+        }
       } else {
-        toast(st === "cancelled"
-          ? "Login no SIGADAER cancelado."
-          : "Não foi possível concluir o login no SIGADAER. Tente novamente.");
+        if (!modalOwnsAuth) {
+          toast(st === "cancelled"
+            ? "Login no SIGADAER cancelado."
+            : "Não foi possível concluir o login no SIGADAER. Tente novamente.");
+        }
         rerender();
       }
       return;
@@ -1822,15 +1827,14 @@
 
   function renderSessionBannerHTML() {
     if (!isSigadaerSessionUnavailable()) return "";
-    const busy = Boolean(sg.loginBusy);
     return `
       <div class="sg-session-alert sg-session-banner" role="alert">
         <div class="sg-session-banner-copy">
           <strong>Sua sessão do SIGADAER precisa ser renovada.</strong>
-          <span>Entre com suas credenciais na janela que abrir. Assim que o login for concluído, a sincronização continua automaticamente.</span>
+          <span>Entre com suas credenciais no formulário do Hub para renovar sua sessão individual. Após confirmar, a sincronização continua automaticamente.</span>
         </div>
-        <button type="button" class="sg-primary-btn sm sg-session-login-btn" ${busy ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.triggerSigadaerLogin()">
-          ${busy ? "Aguardando login…" : "Fazer login no SIGADAER"}
+        <button type="button" class="sg-primary-btn sm sg-session-login-btn" onclick="window.SCONT_SIGADAER_HUB.triggerSigadaerLogin()">
+          Fazer login no SIGADAER
         </button>
       </div>`;
   }
@@ -1852,6 +1856,9 @@
 
     const desktopPopover = sg.overflowOpen && !isMobileViewport() ? `
       <div class="sg-popover" role="menu" aria-label="Mais ações SIGADAER">
+        <button type="button" class="sg-popover-item" role="menuitem" onclick="window.SCONT_SIGADAER_HUB.triggerSigadaerLogin()">
+          <span>Renovar sessão</span>
+        </button>
         <button type="button" class="sg-popover-item" role="menuitem" onclick="window.SCONT_SIGADAER_HUB.openPatternsModal()">
           <span>Padrões e Frases</span>
         </button>
@@ -3219,6 +3226,9 @@
         <div class="sg-action-sheet" role="dialog" aria-modal="true" aria-label="Mais ações SIGADAER">
           <div class="sg-action-sheet-group">
             <div class="sg-action-sheet-header">SIGADAER</div>
+            <button type="button" class="sg-action-sheet-btn" onclick="window.SCONT_SIGADAER_HUB.triggerSigadaerLogin()">
+              Renovar sessão
+            </button>
             <button type="button" class="sg-action-sheet-btn" onclick="window.SCONT_SIGADAER_HUB.openPatternsModal()">
               Padrões e Frases
             </button>
@@ -4631,25 +4641,34 @@
         rerender();
       }
     },
+    applyAuthSuccess(summary, opts = {}) {
+      sg.loginBusy = false;
+      sg.loginJobId = "";
+      sg.sessionHealth = {
+        ...(sg.sessionHealth || {}),
+        ok: true,
+        reason: null,
+        funcao_ativa: summary?.funcao_ativa || sg.sessionHealth?.funcao_ativa || "",
+        registrar_ciencia_auto: typeof summary?.registrar_ciencia_auto === "boolean"
+          ? summary.registrar_ciencia_auto
+          : sg.sessionHealth?.registrar_ciencia_auto,
+      };
+      rerender();
+      if (opts.autoSync) {
+        window.setTimeout(() => window.SCONT_SIGADAER_HUB?.triggerSync?.("fast"), 300);
+      }
+    },
     async triggerSigadaerLogin() {
-      if (sg.loginBusy) return;
-      sg.loginBusy = true;
       sg.overflowOpen = false;
       rerender();
-      await detectLocalAgentForSigadaer(true);
-      const job = await enqueueSigadaer("auth", {}, {
-        toastTitle: "Login no SIGADAER",
-        toastDetail: "Faça login na janela aberta neste computador. A sincronização continua automaticamente.",
-      });
-      if (job && job.id) {
-        sg.loginJobId = job.id;
-        watchJob(job.id, { type: "login" });
-      } else {
-        sg.loginBusy = false;
-        sg.loginJobId = "";
-        rerender();
-        toast("Não foi possível abrir a janela de login do SIGADAER.");
+      if (window.SCONT_COCKPIT && typeof window.SCONT_COCKPIT.openSigadaerAuthModal === "function") {
+        window.SCONT_COCKPIT.openSigadaerAuthModal({
+          source: "sigadaer_tab",
+          autoSync: true,
+        });
+        return;
       }
+      toast("Aguarde o carregamento da Cabine para abrir o login do SIGADAER.");
     },
     async triggerSync(scope = "fast") {
       sg.overflowOpen = false;

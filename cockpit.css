@@ -11952,6 +11952,63 @@ textarea,
 .zm-body-text li { display: list-item; }
 .zm-composer-card { position: relative; }
 .zm-composer-card.is-dropping { outline: 2px dashed #007aff; outline-offset: -4px; }
+.ck-st-tile.span-2 { grid-column: span 2; flex-direction: row; align-items: center; gap: 11px; }
+.ck-st-tile.span-2 .ck-st-ico { margin-bottom: 0; flex-shrink: 0; }
+.ck-st-tile.span-2 .ck-st-tile-sub { margin-left: auto; text-align: right; }
+.ck-switch.is-busy { opacity: 0.65; pointer-events: none; }
+.ck-debug-copy-row { display: flex; justify-content: flex-end; }
+@media (max-width: 480px) {
+  .ck-st-tile.span-2 { flex-direction: column; align-items: flex-start; gap: 3px; }
+  .ck-st-tile.span-2 .ck-st-tile-sub { margin-left: 0; text-align: left; }
+}
+
+/* Modal de acompanhamento da onda de atualização (Atualizar Hub) */
+.ck-wave-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.ck-wave-note { padding: 10px 12px; border-radius: 12px; background: rgba(var(--accent-rgb), 0.06); border: 1px solid rgba(var(--accent-rgb), 0.14); font-size: 12px; color: var(--text-body); line-height: 1.42; margin-bottom: 12px; }
+.ck-wave-list { display: flex; flex-direction: column; gap: 8px; }
+.ck-wave-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 13px; border-radius: 14px; border: 1px solid var(--hairline); background: #fff; text-align: left; cursor: pointer; transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease; }
+.ck-wave-row:hover { border-color: rgba(var(--accent-rgb), 0.28); box-shadow: 0 4px 12px rgba(10, 35, 70, 0.06); }
+.ck-wave-row.is-error { border-color: rgba(184, 50, 39, 0.24); background: #fff9f8; }
+.ck-wave-row.is-done { border-color: rgba(24, 128, 56, 0.2); background: #f8fcf9; }
+.ck-wave-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ck-wave-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ck-wave-row-top strong { font-size: 13px; font-weight: 600; color: var(--text-title); }
+.ck-wave-badge { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: rgba(11, 42, 82, 0.07); color: var(--text-meta); }
+.ck-wave-badge.is-done { background: rgba(24, 128, 56, 0.12); color: #13682e; }
+.ck-wave-badge.is-running { background: rgba(var(--accent-rgb), 0.12); color: var(--accent-text); }
+.ck-wave-badge.is-error { background: var(--red-soft); color: var(--red); }
+.ck-wave-row-sub { font-size: 12px; color: var(--text-body); line-height: 1.38; }
+.ck-wave-row-meta { font-size: 11px; color: var(--text-subtle); }
+
+/* S07: Modal sobreposto embutido de login SIGADAER por usuário */
+#ck-sigadaer-auth-portal { position: relative; z-index: 1020; }
+.sg-auth-backdrop { z-index: 1020; }
+.sg-auth-sheet { width: min(440px, 100%); max-height: 90dvh; }
+.sg-auth-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.sg-auth-notice { display: flex; align-items: flex-start; gap: 9px; padding: 11px 12px; border-radius: 12px; background: rgba(0, 122, 255, 0.07); border: 1px solid rgba(0, 122, 255, 0.16); color: #1e3a5f; font-size: 12px; line-height: 1.44; }
+.sg-auth-notice svg { flex-shrink: 0; margin-top: 1px; color: #007aff; }
+.sg-auth-form { display: flex; flex-direction: column; gap: 12px; }
+.sg-auth-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: #1f2937; }
+.sg-auth-field .ck-input { width: 100%; height: 40px; font-size: 14px; font-weight: 400; box-sizing: border-box; }
+.sg-auth-pass-wrap { position: relative; display: flex; align-items: center; }
+.sg-auth-pass-wrap .ck-input { padding-right: 42px; }
+.sg-auth-eye { position: absolute; right: 6px; width: 32px; height: 32px; border: none; border-radius: 8px; background: transparent; color: #4b5563; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.sg-auth-eye:hover:not(:disabled) { background: rgba(15, 23, 42, 0.06); color: #111827; }
+.sg-auth-eye:disabled { opacity: 0.45; cursor: not-allowed; }
+.sg-auth-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.sg-auth-actions .ck-btn { min-height: 36px; padding: 0 15px; }
+.sg-auth-status { display: flex; align-items: center; gap: 11px; padding: 11px 12px; border-radius: 12px; background: #f3f7ff; border: 1px solid rgba(0, 122, 255, 0.16); font-size: 12px; color: #1f2937; }
+.sg-auth-status strong { display: block; font-size: 12.5px; color: #0f172a; margin-bottom: 1px; }
+.sg-auth-spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(0, 122, 255, 0.22); border-top-color: #007aff; flex-shrink: 0; animation: sgAuthSpin 0.8s linear infinite; }
+@keyframes sgAuthSpin { to { transform: rotate(360deg); } }
+.sg-auth-err { display: flex; flex-direction: column; gap: 4px; padding: 11px 12px; border-radius: 12px; background: #fff6f5; border: 1px solid rgba(184, 50, 39, 0.24); color: #7f1d1d; font-size: 12.5px; line-height: 1.4; }
+.sg-auth-err strong { font-size: 12.5px; color: #991b1b; }
+.sg-auth-debug { margin-top: 6px; }
+.sg-auth-success { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 18px 10px 10px; }
+.sg-auth-success-ico { width: 48px; height: 48px; border-radius: 50%; background: rgba(24, 128, 56, 0.12); color: #13682e; display: inline-flex; align-items: center; justify-content: center; }
+.sg-auth-success strong { font-size: 15px; color: #111827; line-height: 1.35; }
+.sg-auth-success span { font-size: 12.5px; color: #4b5563; line-height: 1.4; }
+
 .zm-composer-card.is-dropping::after {
   content: "Solte aqui para anexar";
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;

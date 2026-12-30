@@ -30,6 +30,11 @@
     toasts: [],
     verifyWaveAt: 0,
     verifyWaveJobIds: [],
+    verifyWaveId: null,
+    verifyWaveOwnerId: null,
+    vpnModePending: null,
+    vpnModeSyncAt: 0,
+    vpnModeSyncedValue: null,
     slotCache: { topbar: "", banner: "", toolbar: "", bg: "", body: "" },
   };
 
@@ -1017,89 +1022,243 @@
     return "Operação na estação local";
   }
 
+  function getCurrentUserLabel() {
+    const h = host();
+    const prof = (typeof h.getActiveProfile === "function" ? h.getActiveProfile() : null) || h.state?.userProfile || null;
+    const raw = String(prof?.shortName || prof?.name || "").trim();
+    if (raw) return raw;
+    return "sua conta";
+  }
+
+  function isJobOwnedByCurrentUser(job) {
+    if (!job || !cs.userId) return false;
+    const me = String(cs.userId);
+    const owner = String(job.requested_by || job.created_by || job.params?.user_id || "");
+    if (owner && owner === me) return true;
+    if (!owner && cs.verifyWaveOwnerId && String(cs.verifyWaveOwnerId) === me) {
+      return new Set((cs.verifyWaveJobIds || []).map(String)).has(String(job.id));
+    }
+    return false;
+  }
+
+  function getCancellableWaveJobs(jobs) {
+    const list = Array.isArray(jobs) ? jobs : [];
+    const me = String(cs.userId || "");
+    if (!me) return [];
+    const waveId = cs.verifyWaveId && cs.verifyWaveOwnerId === me ? String(cs.verifyWaveId) : "";
+    return list.filter((j) => {
+      if (!j || !["pending", "claimed", "running"].includes(j.status)) return false;
+      if (!isJobOwnedByCurrentUser(j)) return false;
+      if (waveId && j.params?.wave_id && String(j.params.wave_id) !== waveId) return false;
+      return true;
+    });
+  }
+
+  function stripTechnicalNoise(raw) {
+    return String(raw || "")
+      .replace(/Permitidas?:\s*[^.\n]+/gi, "")
+      .replace(/Ações?\s+permitidas?:\s*[^.\n]+/gi, "")
+      .replace(/\(código\s*\d+\)\.?/gi, "")
+      .replace(/\ballowlist\b/gi, "lista de ações autorizadas")
+      .replace(/\bChrome CDP\b/gi, "navegador")
+      .replace(/\bCDP\b/gi, "")
+      .replace(/\bJSESSIONID\b/gi, "sessão")
+      .replace(/\bscont-agent\b/gi, "estação local")
+      .replace(/\bECONNREFUSED\b/gi, "conexão recusada")
+      .replace(/\bETIMEDOUT\b/gi, "tempo esgotado")
+      .replace(/\bENOTFOUND\b/gi, "endereço não localizado")
+      .replace(/\bECONNRESET\b/gi, "conexão interrompida")
+      .replace(/\bINTRAER\b/gi, "rede interna")
+      .replace(/\s*[—–]\s*/g, ". ")
+      .replace(/\s*&\s*/g, " e ")
+      .replace(/\s{2,}/g, " ")
+      .replace(/\.(\s*\.)+/g, ".")
+      .trim();
+  }
+
   function diagnoseError(raw, job = null) {
     const t = String(raw || "").trim(), low = t.toLowerCase();
     if (!t) return null;
     const plugin = String(job?.plugin || "").trim().toLowerCase();
+    const action = String(job?.action || "").trim().toLowerCase();
+
+    // Erros transversais de compatibilidade / permissão / rede (nunca expõem allowlist ou listas internas)
+    if (
+      low.includes("allowlist")
+      || low.includes("permitidas:")
+      || low.includes("ação não permitida")
+      || low.includes("acao nao permitida")
+      || low.includes("not allowed")
+    ) {
+      return {
+        level: "warn",
+        title: "Comando indisponível nesta versão da estação",
+        text: "A estação local não autorizou este comando. Atualize a estação local e tente novamente.",
+        primary: { id: "station", label: "Ver estação" },
+        secondary: { id: "copy_error", label: "Copiar erro técnico" },
+      };
+    }
+    if (
+      low.includes("plugin desconhecido")
+      || low.includes("unknown plugin")
+      || /plugin\s+[a-z0-9_-]+\s+(não encontrado|nao encontrado|indisponível|indisponivel)/i.test(t)
+    ) {
+      return {
+        level: "warn",
+        title: "Recurso ainda não instalado na estação",
+        text: "A estação local está em uma versão anterior à do Hub. Atualize a estação local e tente novamente.",
+        primary: { id: "station", label: "Ver estação" },
+        secondary: { id: "copy_error", label: "Copiar erro técnico" },
+      };
+    }
+    if (
+      /a[çc][ãa]o\s+.*desconhecida/i.test(t)
+      || low.includes("unknown action")
+      || low.includes("modo vpn inválido")
+      || low.includes("modo vpn invalido")
+    ) {
+      const isVpnCmd = action.startsWith("vpn_") || low.includes("vpn_set_mode") || low.includes("system desconhecida");
+      return {
+        level: "warn",
+        title: isVpnCmd ? "Atualize a estação para usar este controle" : "Comando não reconhecido pela estação",
+        text: isVpnCmd
+          ? "A estação local está em uma versão anterior e ainda não aceita este ajuste de VPN. Atualize a estação e tente novamente."
+          : "A estação local precisa ser atualizada para executar esta ação. Atualize o agente e tente novamente.",
+        primary: { id: "station", label: "Ver estação" },
+        secondary: { id: "copy_error", label: "Copiar erro técnico" },
+      };
+    }
+    if (
+      low.includes("econnrefused")
+      || low.includes("connection refused")
+      || low.includes("conexão recusada")
+      || low.includes("conexao recusada")
+      || low.includes("econnreset")
+      || low.includes("enotfound")
+      || low.includes("network is unreachable")
+      || low.includes("failed to fetch")
+    ) {
+      return {
+        level: "warn",
+        title: "Sem conexão com o serviço",
+        text: "Não foi possível falar com a estação ou com o sistema na rede interna. Verifique se o computador e a VPN estão ativos e tente novamente.",
+        primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : { id: "ping", label: "Verificar conexão" },
+        secondary: { id: "copy_error", label: "Copiar erro técnico" },
+      };
+    }
 
     // Separação rigorosa por origem: SIGADAER nunca exibe mensagens do SILOMS
     if (plugin === "sigadaer") {
-      const cleanMsg = t.replace(/\(código\s*\d+\)\.?/gi, "").trim();
+      if (low.includes("credentials_required") || (low.includes("informe seu usuário") && low.includes("senha"))) {
+        return {
+          level: "warn",
+          title: "Login necessário no SIGADAER",
+          text: "Informe seu usuário e senha no formulário do Hub para iniciar sua sessão individual.",
+          primary: { id: "sigadaer_auth", label: "Entrar no SIGADAER" },
+          secondary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+        };
+      }
+      if (low.includes("invalid_credentials") || low.includes("usuário ou senha recusados") || low.includes("credenciais recusadas")) {
+        return {
+          level: "warn",
+          title: "Usuário ou senha recusados no SIGADAER",
+          text: "Confira seu CPF ou usuário e sua senha do SIGADAER e tente novamente.",
+          primary: { id: "sigadaer_auth", label: "Tentar login novamente" },
+          secondary: { id: "copy_error", label: "Copiar erro técnico" },
+        };
+      }
       if (low.includes("fase 2") || low.includes("plugin sigadaer")) {
         return {
           level: "warn",
           title: "Integração do SIGADAER desatualizada",
-          text: "Atualize o agente local neste computador e tente novamente.",
+          text: "Atualize a estação local neste computador e tente novamente.",
           primary: { id: "station", label: "Ver estação" },
           secondary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
         };
       }
-      if (low.includes("session_expired") || low.includes("jsessionid") || low.includes("cdp") || (low.includes("sess") && (low.includes("expir") || low.includes("indispon") || low.includes("login")))) {
+      if (low.includes("session_expired") || low.includes("session_check_failed") || low.includes("jsessionid") || low.includes("cdp") || (low.includes("sess") && (low.includes("expir") || low.includes("indispon") || low.includes("login") || low.includes("válida")))) {
         return {
           level: "warn",
           title: "Sessão do SIGADAER expirada",
-          text: "Sua sessão do SIGADAER expirou ou precisa ser renovada. Clique em Fazer login no SIGADAER e entre com suas credenciais; a sincronização continua automaticamente.",
+          text: "Renove sua sessão individual pelo formulário do Hub; após confirmar, a sincronização continua automaticamente.",
           primary: { id: "sigadaer_auth", label: "Fazer login no SIGADAER" },
           secondary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+        };
+      }
+      if (low.includes("timeout") || low.includes("timed out") || low.includes("etimedout") || low.includes("tempo esgotado")) {
+        return {
+          level: "warn",
+          title: "Tempo de resposta esgotado no SIGADAER",
+          text: "O SIGADAER demorou mais do que o esperado para responder. Aguarde alguns segundos e tente novamente.",
+          primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+          secondary: { id: "copy_error", label: "Copiar erro técnico" },
         };
       }
       if (low.includes("hard-block") || low.includes("bloqueada permanentemente")) {
         return {
           level: "warn",
           title: "Ação protegida no SIGADAER",
-          text: cleanMsg,
+          text: stripTechnicalNoise(t) || "Esta ação exige confirmação manual diretamente no SIGADAER.",
           primary: null,
-          secondary: { id: "copy_error", label: "Copiar detalhes" },
+          secondary: { id: "copy_error", label: "Copiar erro técnico" },
         };
       }
       if (low.includes("local_ai") || low.includes("ollama") || low.includes("ia local")) {
         return {
           level: "warn",
           title: "IA local indisponível para o SIGADAER",
-          text: cleanMsg,
+          text: stripTechnicalNoise(t) || "Verifique se o serviço de IA local está ativo neste computador.",
           primary: null,
           secondary: { id: "station", label: "Ver estação" },
         };
       }
-      const friendlyMsg = cleanMsg
-        .replace(/Chrome CDP/gi, "navegador")
-        .replace(/\bCDP\b/gi, "")
-        .replace(/JSESSIONID/gi, "sessão")
-        .replace(/scont-agent/gi, "agente local")
-        .replace(/INTRAER/gi, "rede interna")
-        .replace(/\s{2,}/g, " ")
-        .trim();
+      const friendlyMsg = stripTechnicalNoise(t);
       return {
         level: "error",
         title: "Não foi possível concluir a ação no SIGADAER",
-        text: friendlyMsg || "O SIGADAER não respondeu como esperado.",
+        text: friendlyMsg || "O SIGADAER não respondeu como esperado. Tente novamente em instantes.",
         primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
-        secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : { id: "copy_error", label: "Copiar detalhes" },
+        secondary: { id: "copy_error", label: "Copiar erro técnico" },
       };
     }
 
     // Separação rigorosa por origem: Zimbra
     if (plugin === "zimbra") {
-      const cleanMsg = t.replace(/\(código\s*\d+\)\.?/gi, "").trim();
+      if (low.includes("timeout") || low.includes("timed out") || low.includes("etimedout") || low.includes("tempo esgotado")) {
+        return {
+          level: "warn",
+          title: "Tempo de resposta esgotado no Zimbra",
+          text: "O servidor de e-mail demorou além do esperado para responder. Tente novamente em instantes.",
+          primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+          secondary: { id: "copy_error", label: "Copiar erro técnico" },
+        };
+      }
+      if (low.includes("sess") && (low.includes("expir") || low.includes("ausente") || low.includes("login") || low.includes("inval"))) {
+        return {
+          level: "warn",
+          title: "Sessão do Zimbra expirada",
+          text: "Renove o acesso do Zimbra na estação local e tente novamente.",
+          primary: { id: "station", label: "Ver estação" },
+          secondary: { id: "copy_error", label: "Copiar erro técnico" },
+        };
+      }
+      const friendlyMsg = stripTechnicalNoise(t);
       return {
         level: "error",
         title: "Não foi possível concluir a ação no Zimbra",
-        text: cleanMsg || "O servidor Zimbra não respondeu como esperado.",
+        text: friendlyMsg || "O servidor Zimbra não respondeu como esperado. Tente novamente em instantes.",
         primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
-        secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : { id: "copy_error", label: "Copiar detalhes" },
+        secondary: { id: "copy_error", label: "Copiar erro técnico" },
       };
     }
 
     // Separação rigorosa por origem: RACS nunca exibe mensagens do SILOMS
     if (plugin === "racs") {
-      const cleanMsg = t.replace(/\(código\s*\d+\)\.?/gi, "").trim();
-      const friendlyMsg = cleanMsg
-        .replace(/scont-agent/gi, "agente local")
+      const friendlyMsg = stripTechnicalNoise(t)
         .replace(/siloms_cli\.py\s+auth/gi, "renovação de login do SILOMS")
         .replace(/siloms_cli\.py/gi, "coleta do SILOMS")
         .replace(/no coleta do SILOMS/gi, "na coleta do SILOMS")
         .replace(/awaiting_approval/gi, "aguardando aprovação")
-        .replace(/\bINTRAER\b/gi, "rede interna")
         .replace(/\bPPTX\b/gi, "apresentação PPTX")
         .replace(/\bRPC\b/gi, "confirmação")
         .replace(/apresentação apresentação/gi, "apresentação")
@@ -1213,22 +1372,29 @@
       || low.includes("parou de responder")
       || low.includes("demorou além do esperado")
       || low.includes("page.goto: timeout")
+      || low.includes("etimedout")
+      || low.includes("timed out")
+      || low.includes("tempo esgotado")
+      || low.includes("timeout")
     ) {
       return {
         level: "warn",
-        title: "Falha de conexão com o SILOMS na INTRAER",
-        text: "Os servidores do SILOMS (mac1/mac2) não responderam na rede da INTRAER. Aguarde alguns segundos e clique em 'Tentar novamente'.",
+        title: plugin === "system" ? "Tempo de resposta esgotado na estação" : "Falha de conexão com o SILOMS na rede interna",
+        text: plugin === "system"
+          ? "A estação local demorou além do esperado para responder. Aguarde alguns segundos e tente novamente."
+          : "Os servidores do SILOMS (mac1/mac2) não responderam na rede interna. Aguarde alguns segundos e clique em Tentar novamente.",
         primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : { id: "verify", label: "Verificar novamente" },
-        secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : null,
+        secondary: { id: "copy_error", label: "Copiar erro técnico" },
       };
     }
     if (low.includes("perfil") || low.includes("etapa") || low.includes("caixa de destino")) {
+      const cleaned = stripTechnicalNoise(t);
       return {
         level: "error",
         title: "Caixa de destino não localizada no SILOMS",
-        text: t.length > 25 ? t : "O SILOMS não encontrou a caixa de destino escolhida. Clique em 'Sincronizar' na lista de perfis e tente novamente.",
+        text: cleaned.length > 25 ? cleaned : "O SILOMS não encontrou a caixa de destino escolhida. Sincronize os perfis e tente novamente.",
         primary: job ? { id: "retry_job", label: "Repetir preparação", jobId: job.id } : null,
-        secondary: { id: "copy_error", label: "Copiar detalhes" },
+        secondary: { id: "copy_error", label: "Copiar erro técnico" },
       };
     }
     if (low.includes("object not found") || low.includes("404") || low.includes("expirou da fila")) {
@@ -1240,15 +1406,15 @@
         secondary: null,
       };
     }
-    const cleanMsg = t.replace(/\(código\s*\d+\)\.?/gi, "").trim();
+    const cleanMsg = stripTechnicalNoise(t);
     return {
       level: "error",
-      title: "Não foi possível concluir a ação no SILOMS",
+      title: plugin === "system" ? "Não foi possível concluir o ajuste na estação" : "Não foi possível concluir a ação no SILOMS",
       text: cleanMsg && cleanMsg.length > 12
         ? cleanMsg
-        : "O SILOMS não respondeu como esperado. Aguarde alguns segundos e clique em 'Tentar novamente'.",
+        : "O sistema não respondeu como esperado. Aguarde alguns segundos e clique em Tentar novamente.",
       primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
-      secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : null,
+      secondary: { id: "copy_error", label: "Copiar erro técnico" },
     };
   }
 
@@ -1290,9 +1456,12 @@
     const lead = active[0];
     if (lead && VERIFY_KEYS.has(`${lead.plugin}:${lead.action}`)) {
       const leadTs = new Date(lead.created_at).getTime();
+      const leadOwner = String(lead.requested_by || lead.created_by || "");
       const siblings = cs.jobs.filter((j) => {
         if (isBackgroundJob(j)) return false;
         if (!VERIFY_KEYS.has(`${j.plugin}:${j.action}`)) return false;
+        const jOwner = String(j.requested_by || j.created_by || "");
+        if (leadOwner && jOwner && jOwner !== leadOwner) return false;
         const ts = new Date(j.created_at).getTime();
         return Math.abs(ts - leadTs) <= 15000;
       });
@@ -1478,7 +1647,7 @@
     } else if (isSigadaerAuth) {
       stageKey = "auth";
       stepIdx = 1;
-      subtitle = "Aguardando confirmação de login no SIGADAER…";
+      subtitle = "Validando credenciais no SIGADAER…";
     } else if (isSigadaer) {
       stageKey = "scan";
       stepIdx = 1;
@@ -1853,7 +2022,19 @@
           actionLabel: "Resumo",
           onAction: () => openSheet({ type: "job", data: j }),
         });
-      } else if (j.status === "failed") {
+      } else if (j.status === "completed") {
+        if (j.plugin === "system" && j.action === "vpn_set_mode") handleVpnModeJobUpdate(j);
+        if (j.plugin === "sigadaer" && j.action === "auth") handleSigAuthJobUpdate(j);
+      } else if (j.status === "failed" || j.status === "cancelled" || j.status === "expired") {
+        if (j.plugin === "system" && j.action === "vpn_set_mode") {
+          handleVpnModeJobUpdate(j);
+          return;
+        }
+        if (j.plugin === "sigadaer" && j.action === "auth") {
+          const handled = handleSigAuthJobUpdate(j);
+          if (handled) return;
+        }
+        if (j.status !== "failed") return;
         if ((j.action === "request_empenho" || j.action === "lookup_subelemento") && window.SCONT_NEW_EMPENHO && typeof window.SCONT_NEW_EMPENHO.onJobUpdate === "function") {
           window.SCONT_NEW_EMPENHO.onJobUpdate(j);
         }
@@ -1864,9 +2045,10 @@
           level: "error",
           title: d?.title || "Operação não concluída",
           detail: d?.text || jobTitle(j),
-          actionLabel: d?.primary?.id === "siloms_auth" ? "Login" : "Ver",
+          actionLabel: d?.primary?.id === "siloms_auth" ? "Login" : (d?.primary?.id === "sigadaer_auth" ? "Entrar" : "Ver"),
           onAction: () => {
             if (d?.primary?.id === "siloms_auth") enqueueJob("siloms", "auth", "read_only", {});
+            else if (d?.primary?.id === "sigadaer_auth") openSigadaerAuthModal({ source: "job_failed_toast" });
             else openSheet({ type: "job", data: j });
           },
         });
@@ -2177,6 +2359,7 @@
       { type: "acao", icon: "plus", title: "Novo Subprocesso no SILOMS", tag: "SILOMS", run: () => window.SCONT_NEW_SUBPROCESS?.open() },
       { type: "acao", icon: "refresh", title: "Atualizar painel da seção agora", tag: "Painel", run: () => enqueueJob("collector", "sync", "read_only", {}) },
       { type: "acao", icon: "clipboard-list", title: "Conferir Portarias pendentes no SIGADAER", tag: "SIGADAER", run: () => enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, { toastTitle: "Conferindo Portarias no SIGADAER", toastDetail: "Validando cabeçalho, preâmbulo, alíneas, militares e assinatura…" }) },
+      { type: "acao", icon: "lock", title: "Renovar sessão do SIGADAER", tag: "SIGADAER", run: () => openSigadaerAuthModal({ source: "command_palette" }) },
       { type: "acao", icon: "activity", title: "Verificar caixa completa do SILOMS", tag: "SILOMS", run: () => enqueueJob("siloms", "run", "dry_run", { rotina: "todas", all_flows: true, headless: cs.form.headless }) },
       { type: "acao", icon: "building", title: "Abrir Estação e Preferências", tag: "Sistema", run: () => openSheet({ type: "station" }) },
     ];
@@ -3010,7 +3193,7 @@
 
   function runDiagAction(actionId, job = null) {
     if (actionId === "siloms_auth") return enqueueJob("siloms", "auth", "read_only", {});
-    if (actionId === "sigadaer_auth") return enqueueJob("sigadaer", "auth", "read_only", {});
+    if (actionId === "sigadaer_auth") return openSigadaerAuthModal({ source: "diag_action" });
     if (actionId === "ping") return enqueueJob("system", "ping", "read_only", {});
     if (actionId === "station") return openSheet({ type: "station" });
     if (actionId === "open_job") {
@@ -3348,10 +3531,10 @@
         </div>` : ""}
 
       ${(jobLogs.length || job.error_message) ? `
-        <details class="ck-debug-box" ${job.status === "failed" ? "open" : ""}>
-          <summary>Detalhes da execução (${jobLogs.length} registro${jobLogs.length === 1 ? "" : "s"})</summary>
+        <details class="ck-debug-box">
+          <summary>Detalhes técnicos (${jobLogs.length} registro${jobLogs.length === 1 ? "" : "s"})</summary>
           <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
-            ${job.error_message ? `<div class="ck-log-line error"><div class="ck-log-meta"><span>ERRO BRUTO</span></div><div class="ck-log-msg">${esc(job.error_message)}</div></div>` : ""}
+            ${job.error_message ? `<div class="ck-debug-copy-row"><button type="button" class="ck-btn quiet" data-diag-act="copy_error">Copiar erro técnico</button></div><div class="ck-log-line error"><div class="ck-log-meta"><span>ERRO BRUTO</span></div><div class="ck-log-msg">${esc(job.error_message)}</div></div>` : ""}
             ${jobLogs.map((l) => `<div class="ck-log-line ${esc(l.level)}"><div class="ck-log-meta"><span>${esc((l.plugin || "").toUpperCase())}</span><span class="tabular">${esc(fmtDate(l.created_at))}</span></div><div class="ck-log-msg">${esc(l.message)}</div></div>`).join("")}
           </div>
         </details>` : ""}
@@ -3369,14 +3552,21 @@
     const cleanLogs = cs.logs.slice(0, 12);
     const canControlVpn = Boolean(st.isMacBook && isGestorUser());
     const vpn = st.vpn || getVpnState(a);
-    const vpnCountdown = (vpn.connected && vpn.mode !== "always_on" && vpn.idleDisconnectAt)
+    const vpnPending = cs.vpnModePending;
+    const effectiveVpnMode = vpnPending ? vpnPending.targetMode : vpn.mode;
+    const vpnCountdown = (vpn.connected && effectiveVpnMode !== "always_on" && vpn.idleDisconnectAt)
       ? fmtVpnCountdown(vpn.idleDisconnectAt)
       : "";
     const vpnStatusLine = vpn.connected
-      ? (vpn.mode === "always_on"
-        ? "Conectada · Plantão INTRAER ativo"
+      ? (effectiveVpnMode === "always_on"
+        ? "Conectada · Plantão ativo na rede interna"
         : (vpnCountdown ? `Conectada · auto-desconexão em ${vpnCountdown}` : "Conectada · auto-desconexão ociosa (5 min)"))
       : "Desconectada · sobe automaticamente sob demanda";
+    const vpnSwitchSub = vpnPending
+      ? (vpnPending.targetMode === "always_on"
+        ? "Ativando ping ao vivo na estação local…"
+        : "Voltando ao modo sob demanda na estação local…")
+      : "Mantém a VPN ativa para ping ao vivo do SILOMS e SIGADAER; ao desligar, desconecta após ociosidade";
 
     return `
       <div class="ck-st-hero">
@@ -3403,11 +3593,11 @@
           </button>
           <div class="ck-st-row ck-vpn-plantao">
             <div>
-              <div class="ck-st-row-title">Ping ao vivo INTRAER (Plantão)</div>
-              <div class="ck-st-row-sub">Mantém a VPN ativa no MacBook para ping SILOMS/SIGADAER; ao desligar, volta à auto-desconexão ociosa</div>
+              <div class="ck-st-row-title">Ping ao vivo INTRAER SILOMS</div>
+              <div class="ck-st-row-sub" data-vpn-mode-sub>${esc(vpnSwitchSub)}</div>
             </div>
-            <label class="ck-switch">
-              <input id="ck-sh-vpn-plantao" type="checkbox" ${vpn.mode === "always_on" ? "checked" : ""} />
+            <label class="ck-switch ${vpnPending ? "is-busy" : ""}">
+              <input id="ck-sh-vpn-plantao" type="checkbox" ${effectiveVpnMode === "always_on" ? "checked" : ""} ${vpnPending ? "disabled" : ""} />
               <span class="ck-switch-track"></span>
             </label>
           </div>
@@ -3422,6 +3612,11 @@
             <span class="ck-st-tile-title">Renovar SILOMS</span>
             <span class="ck-st-tile-sub">Login manual na estação</span>
           </button>
+          <button type="button" class="ck-st-tile primary" data-st-act="sigadaer_auth">
+            <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="11" r="2.2"/><path d="M9.5 16a3 3 0 0 1 5 0"/></svg></span>
+            <span class="ck-st-tile-title">Renovar SIGADAER</span>
+            <span class="ck-st-tile-sub">Login individual no Hub</span>
+          </button>
           <button type="button" class="ck-st-tile" data-st-act="collector_sync">
             <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></span>
             <span class="ck-st-tile-title">Atualizar SCONT</span>
@@ -3432,10 +3627,10 @@
             <span class="ck-st-tile-title">Verificar conexão</span>
             <span class="ck-st-tile-sub">Verificar resposta</span>
           </button>
-          <button type="button" class="ck-st-tile" data-st-act="self_update">
+          <button type="button" class="ck-st-tile span-2" data-st-act="self_update">
             <span class="ck-st-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></span>
             <span class="ck-st-tile-title">Atualizar agente</span>
-            <span class="ck-st-tile-sub">Baixar última versão</span>
+            <span class="ck-st-tile-sub">Baixar última versão da estação local</span>
           </button>
         </div>
       </div>
@@ -3655,6 +3850,18 @@
         };
       });
 
+    } else if (cs.sheet.type === "wave") {
+      titleEl.textContent = "Acompanhamento da atualização";
+      bodyEl.innerHTML = renderWaveSheet(cs.sheet.data || {});
+      const stopWaveBtn = bodyEl.querySelector("#ck-wave-stop-btn");
+      if (stopWaveBtn) stopWaveBtn.onclick = () => cancelWaveJobs(stopWaveBtn);
+      bodyEl.querySelectorAll("[data-wave-open-job]").forEach((el) => {
+        el.onclick = () => {
+          const j = cs.jobs.find((x) => String(x.id) === String(el.dataset.waveOpenJob));
+          if (j) openSheet({ type: "job", data: j });
+        };
+      });
+
     } else if (cs.sheet.type === "station") {
       titleEl.textContent = "Estação e Preferências";
       bodyEl.innerHTML = renderStationSheet();
@@ -3666,20 +3873,33 @@
       if (hd) hd.onchange = () => (cs.form.headless = hd.checked);
       const vp = bodyEl.querySelector("#ck-sh-vpn-plantao");
       if (vp) {
-        vp.onchange = () => {
+        vp.onchange = async () => {
           const nextMode = vp.checked ? "always_on" : "on_demand";
-          enqueueJob("system", "vpn_set_mode", "read_only", { mode: nextMode }, {
-            toastTitle: nextMode === "always_on" ? "Modo Plantão INTRAER ativado" : "VPN em modo sob demanda",
-            toastDetail: nextMode === "always_on"
-              ? "Mantendo VPN Intraer ativa no MacBook para ping ao vivo."
-              : "VPN voltará a desconectar após 5 min de ociosidade.",
+          const prevMode = nextMode === "always_on" ? "on_demand" : "always_on";
+          cs.vpnModePending = { jobId: null, targetMode: nextMode, prevMode, startedAt: Date.now() };
+          renderSheet();
+          const created = await enqueueJob("system", "vpn_set_mode", "read_only", { mode: nextMode }, {
+            silentToast: true,
+            allowConcurrent: true,
           });
+          if (!created || !created.id) {
+            cs.vpnModePending = null;
+            if (cs.sheet?.type === "station") renderSheet();
+            return;
+          }
+          if (cs.vpnModePending && !cs.vpnModePending.jobId) {
+            cs.vpnModePending.jobId = String(created.id);
+          }
+          if (created.status === "completed" || created.status === "failed" || created.status === "cancelled") {
+            handleVpnModeJobUpdate(created);
+          }
         };
       }
       bodyEl.querySelectorAll("[data-st-act]").forEach((b) => {
         b.onclick = () => {
           const k = b.dataset.stAct;
           if (k === "siloms_auth") enqueueJob("siloms", "auth", "read_only", {});
+          else if (k === "sigadaer_auth") openSigadaerAuthModal({ source: "station" });
           else if (k === "collector_sync") enqueueJob("collector", "sync", "read_only", {});
           else if (k === "ping") enqueueJob("system", "ping", "read_only", {});
           else if (k === "self_update") enqueueJob("system", "self_update", "read_only", {});
@@ -3711,7 +3931,8 @@
       if (!cs.authorized) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); cs.cmdOpen ? closeCmd() : openCmd(); }
       else if (e.key === "Escape" && !window.SCONT_OVERLAYS) {
-        if (cs.verifyMenuOpen) { cs.verifyMenuOpen = false; rerender(); }
+        if (sigAuthModal.open) closeSigadaerAuthModal();
+        else if (cs.verifyMenuOpen) { cs.verifyMenuOpen = false; rerender(); }
         else if (cs.cmdOpen) closeCmd();
         else if (cs.sheet) closeSheet();
       }
@@ -3802,9 +4023,24 @@
           const isAlive = (ag) => ag && ag.last_heartbeat_at && ((Date.now() - new Date(ag.last_heartbeat_at).getTime()) / 1000 <= STALE_SEC);
           const localRec = localId ? allAgents.find((x) => x.agent_id === localId) : null;
           const firstAlive = allAgents.find(isAlive);
-          cs.agent = (localRec && isAlive(localRec)) ? localRec : (firstAlive || localRec || allAgents[0] || null);
+          const nextAgent = (localRec && isAlive(localRec)) ? localRec : (firstAlive || localRec || allAgents[0] || null);
+          if (nextAgent && cs.vpnModeSyncAt && (Date.now() - cs.vpnModeSyncAt) < 12000 && cs.vpnModeSyncedValue) {
+            const hbMs = nextAgent.last_heartbeat_at ? new Date(nextAgent.last_heartbeat_at).getTime() : 0;
+            if (!hbMs || hbMs < cs.vpnModeSyncAt) {
+              nextAgent.vpn_mode = cs.vpnModeSyncedValue;
+            }
+          }
+          cs.agent = nextAgent;
         }
-        if (!j.error) cs.jobs = j.data || [];
+        if (!j.error) {
+          cs.jobs = j.data || [];
+          if (cs.vpnModePending?.jobId) {
+            const pj = cs.jobs.find((x) => String(x.id) === String(cs.vpnModePending.jobId));
+            if (pj && ["completed", "failed", "cancelled", "expired"].includes(pj.status)) {
+              handleVpnModeJobUpdate(pj);
+            }
+          }
+        }
         if (!l.error) cs.logs = l.data || [];
         if (!i.error) cs.inbox = i.data || [];
         if (!profilesState.loaded && !profilesState.loading && typeof loadProfilesCatalog === "function") {
@@ -3974,6 +4210,8 @@
     const multiJobs = getMultiSourceBannerJobs();
     if (banner.dataset.multiMode === "1") {
       if (multiJobs.length < 2) return false;
+      const cancellableNow = getCancellableWaveJobs(multiJobs);
+      if (String(banner.dataset.cancelCount || "0") !== String(cancellableNow.length)) return false;
       const listEl = banner.querySelector(".ck-multi-progress");
       if (listEl) listEl.innerHTML = renderMultiProgressItemsHtml(multiJobs);
       const runningCount = multiJobs.filter((j) => ["pending", "claimed", "running"].includes(j.status)).length;
@@ -4762,6 +5000,12 @@
         if ((payload?.new?.action === "request_empenho" || payload?.new?.action === "lookup_subelemento") && window.SCONT_NEW_EMPENHO?.onJobUpdate) {
           window.SCONT_NEW_EMPENHO.onJobUpdate(payload.new);
         }
+        if (payload?.new?.plugin === "system" && payload?.new?.action === "vpn_set_mode") {
+          handleVpnModeJobUpdate(payload.new);
+        }
+        if (payload?.new?.plugin === "sigadaer" && payload?.new?.action === "auth") {
+          handleSigAuthJobUpdate(payload.new);
+        }
         if (payload?.new?.plugin === "sigadaer" && window.SCONT_SIGADAER_HUB?.onJobUpdate) {
           window.SCONT_SIGADAER_HUB.onJobUpdate(payload.new);
         }
@@ -4990,18 +5234,220 @@
     </div>`;
   }
 
+  function resolveWaveJobsFromData(waveData) {
+    const idSet = new Set((waveData?.jobIds || []).map(String));
+    const matched = idSet.size ? cs.jobs.filter((j) => idSet.has(String(j.id))) : [];
+    return matched.length ? matched : getMultiSourceBannerJobs();
+  }
+
+  function renderWaveSheet(waveData) {
+    const jobs = resolveWaveJobsFromData(waveData);
+    const order = { sigadaer: 1, siloms: 2, zimbra: 3, collector: 4, system: 5 };
+    const sorted = [...jobs].sort((a, b) => {
+      const oa = order[String(a.plugin || "").toLowerCase()] || 9;
+      const ob = order[String(b.plugin || "").toLowerCase()] || 9;
+      if (oa !== ob) return oa - ob;
+      return String(a.action || "").localeCompare(String(b.action || ""));
+    });
+    const activeCount = sorted.filter((j) => ["pending", "claimed", "running"].includes(j.status)).length;
+    const doneCount = sorted.length - activeCount;
+    const cancellable = getCancellableWaveJobs(sorted);
+    const othersActive = activeCount - cancellable.length;
+
+    return `
+      <div class="ck-wave-head">
+        <div>
+          <div style="font-size:16px;font-weight:600;color:var(--text-title);">Atualização do Hub</div>
+          <div style="font-size:12px;color:var(--text-meta);margin-top:2px;" class="tabular">${doneCount} de ${sorted.length} fontes concluídas${activeCount ? ` · ${activeCount} em andamento` : ""}</div>
+        </div>
+        ${cancellable.length ? `<button type="button" class="ck-btn danger" id="ck-wave-stop-btn">Interromper</button>` : ""}
+      </div>
+      ${othersActive > 0 ? `<div class="ck-wave-note">Há atualização iniciada por outro integrante da Subseção de Contratos em andamento. Ao interromper, apenas os envios da sua sessão serão cancelados.</div>` : ""}
+      <div class="ck-wave-list">
+        ${sorted.map((j) => {
+          const jLogs = cs.logs.filter((l) => l.job_id === j.id);
+          const m = getMissionModel(j, jLogs);
+          const st = j.status;
+          const isDone = st === "completed" || st === "awaiting_approval" || st === "approved";
+          const isFail = st === "failed" || st === "cancelled" || st === "expired";
+          const isMine = isJobOwnedByCurrentUser(j);
+          const diag = j.status === "failed" && j.error_message ? diagnoseError(j.error_message, j) : null;
+          const tone = isDone ? "is-done" : (isFail ? "is-error" : (st === "pending" ? "is-pending" : "is-running"));
+          const sub = diag ? diag.title : (isDone ? `Concluído · ${fmtJobDurationShort(j, m)}` : (st === "cancelled" ? "Interrompido pelo usuário" : m.subtitle));
+          return `
+            <button type="button" class="ck-wave-row ${tone}" data-wave-open-job="${esc(j.id)}">
+              <div class="ck-wave-row-main">
+                <div class="ck-wave-row-top">
+                  <strong>${esc(multiSourceLabel(j))}</strong>
+                  <span class="ck-wave-badge ${tone}">${esc(stLabel(st))}</span>
+                </div>
+                <div class="ck-wave-row-sub">${esc(sub)}</div>
+                <div class="ck-wave-row-meta">${isMine ? "Sua sessão" : "Outro integrante"} · ${esc(relAge(j.created_at))}</div>
+              </div>
+              <span class="ck-chevron" aria-hidden="true">›</span>
+            </button>`;
+        }).join("") || `<div class="ck-empty-sub">Nenhuma fonte encontrada nesta atualização.</div>`}
+      </div>
+    `;
+  }
+
+  async function cancelWaveJobs(btnEl = null) {
+    if (!cs.authorized || cs.busy) return;
+    const multiJobs = cs.sheet?.type === "wave"
+      ? resolveWaveJobsFromData(cs.sheet.data || {})
+      : getMultiSourceBannerJobs();
+    const targets = getCancellableWaveJobs(multiJobs);
+    if (!targets.length) {
+      pushToast({
+        group: "wave_stop_none",
+        title: "Nada para interromper na sua sessão",
+        detail: "Os envios ativos pertencem a outro integrante da Subseção de Contratos.",
+        level: "info",
+        ttl: 3600,
+      });
+      return;
+    }
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = "Interrompendo…";
+    }
+    cs.busy = true;
+    try {
+      const results = await Promise.allSettled(
+        targets.map((j) => sb().rpc("cockpit_cancel_job", { p_job_id: j.id }))
+      );
+      let okCount = 0;
+      let errMsg = "";
+      results.forEach((res, idx) => {
+        const failed = res.status === "rejected" || res.value?.error;
+        if (!failed) {
+          okCount += 1;
+          targets[idx].status = "cancelled";
+        } else if (!errMsg) {
+          errMsg = String(res.status === "rejected" ? res.reason?.message || res.reason : res.value.error?.message || res.value.error);
+        }
+      });
+      const stillOwnActive = getCancellableWaveJobs(multiJobs).length;
+      if (!stillOwnActive && cs.verifyWaveOwnerId === String(cs.userId || "")) {
+        cs.verifyWaveJobIds = [];
+        cs.verifyWaveId = null;
+        cs.verifyWaveOwnerId = null;
+        cs.verifyWaveAt = 0;
+      }
+      rerender();
+      if (cs.sheet?.type === "wave") renderSheet();
+      if (okCount > 0) {
+        pushToast({
+          group: "stop_wave",
+          title: "Atualização interrompida",
+          detail: okCount === 1
+            ? "1 fonte da sua sessão foi interrompida."
+            : `${okCount} fontes da sua sessão foram interrompidas sem afetar outros integrantes.`,
+          level: "warn",
+          ttl: 4200,
+        });
+      }
+      if (errMsg && okCount === 0) {
+        pushToast({
+          group: "stop_err",
+          title: "Não foi possível interromper",
+          detail: diagnoseError(errMsg)?.text || "Tente novamente em instantes.",
+          level: "error",
+        });
+      }
+      await refresh(true);
+    } finally {
+      cs.busy = false;
+      if (btnEl && btnEl.isConnected) {
+        btnEl.disabled = false;
+        btnEl.textContent = "Interromper";
+      }
+    }
+  }
+
+  function applyConfirmedVpnState(ret, fallbackMode) {
+    const modeRaw = String(ret?.vpn_mode || ret?.mode || fallbackMode || "on_demand").trim().toLowerCase();
+    const finalMode = modeRaw === "always_on" || modeRaw === "plantao" ? "always_on" : "on_demand";
+    cs.vpnModeSyncAt = Date.now();
+    cs.vpnModeSyncedValue = finalMode;
+    if (cs.agent && typeof cs.agent === "object") {
+      cs.agent.vpn_mode = finalMode;
+      if (typeof ret?.vpn_connected === "boolean" || typeof ret?.connected === "boolean") {
+        cs.agent.vpn_connected = typeof ret.vpn_connected === "boolean" ? ret.vpn_connected : ret.connected;
+      }
+      if (ret && "vpn_idle_disconnect_at" in ret) {
+        cs.agent.vpn_idle_disconnect_at = ret.vpn_idle_disconnect_at || null;
+      }
+      if (cs.agent.session_health && typeof cs.agent.session_health === "object") {
+        cs.agent.session_health.vpn = {
+          ...(cs.agent.session_health.vpn || {}),
+          vpn_mode: finalMode,
+          ...(typeof ret?.vpn_connected === "boolean" || typeof ret?.connected === "boolean"
+            ? { vpn_connected: typeof ret.vpn_connected === "boolean" ? ret.vpn_connected : ret.connected }
+            : {}),
+          ...(ret && "vpn_idle_disconnect_at" in ret
+            ? { vpn_idle_disconnect_at: ret.vpn_idle_disconnect_at || null }
+            : {}),
+        };
+      }
+    }
+    return finalMode;
+  }
+
+  function handleVpnModeJobUpdate(job) {
+    if (!job || job.plugin !== "system" || job.action !== "vpn_set_mode") return;
+    const pend = cs.vpnModePending;
+    if (!pend || (pend.jobId && String(pend.jobId) !== String(job.id))) return;
+    const st = String(job.status || "").toLowerCase();
+    if (!["completed", "failed", "cancelled", "expired"].includes(st)) return;
+
+    const targetMode = pend.targetMode || job.params?.mode || "on_demand";
+    const summary = job.result_summary || job.preview_summary || {};
+    cs.vpnModePending = null;
+
+    if (st === "completed" && summary.ok !== false) {
+      const confirmedMode = applyConfirmedVpnState(summary, targetMode);
+      pushToast({
+        group: "vpn_mode_done",
+        title: confirmedMode === "always_on" ? "Ping ao vivo ativado" : "VPN em modo sob demanda",
+        detail: confirmedMode === "always_on"
+          ? "A VPN permanecerá ativa para monitoramento contínuo na rede interna."
+          : "A VPN voltará a desconectar automaticamente após ociosidade.",
+        level: "ok",
+        ttl: 4000,
+      });
+    } else {
+      const rawErr = String(job.error_message || summary.error || "");
+      const lowErr = rawErr.toLowerCase();
+      const outdated = lowErr.includes("desconhecida") || lowErr.includes("unknown") || lowErr.includes("allowlist") || lowErr.includes("vpn_set_mode");
+      const detail = outdated
+        ? "A estação local está em uma versão anterior e ainda não aceita este ajuste. Atualize a estação e tente novamente."
+        : (diagnoseError(rawErr, job)?.text || "Não foi possível alterar o modo da VPN. A opção foi restaurada.");
+      pushToast({
+        group: "vpn_mode_err",
+        title: outdated ? "Estação local precisa ser atualizada" : "Não foi possível alterar o modo da VPN",
+        detail,
+        level: "error",
+        ttl: 5600,
+      });
+    }
+    updateTabDot();
+    if (cs.sheet?.type === "station") renderSheet();
+  }
+
   function renderBanner(st) {
     const multiJobs = getMultiSourceBannerJobs();
     if (multiJobs.length >= 2) {
       const runningCount = multiJobs.filter((j) => ["pending", "claimed", "running"].includes(j.status)).length;
       const doneCount = multiJobs.length - runningCount;
+      const cancellable = getCancellableWaveJobs(multiJobs);
       const activeFirst = multiJobs.find((j) => j.status === "running") || multiJobs.find((j) => ["claimed", "pending"].includes(j.status)) || multiJobs[0];
       const activeModel = activeFirst ? getMissionModel(activeFirst, cs.logs.filter((l) => l.job_id === activeFirst.id)) : null;
       const wavePct = Math.round((doneCount / multiJobs.length) * 100);
       const subTxt = activeModel
         ? `${multiSourceLabel(activeFirst)}: ${activeModel.subtitle}`
         : `${doneCount} de ${multiJobs.length} fontes concluídas`;
-      return `<div class="ck-banner mission" id="ck-mission-banner" data-multi-mode="1" data-job-id="${esc(activeFirst?.id || "")}">
+      return `<div class="ck-banner mission" id="ck-mission-banner" data-multi-mode="1" data-cancel-count="${cancellable.length}" data-job-id="${esc(activeFirst?.id || "")}">
         <div class="ck-mission-head">
           <div class="ck-mission-lead">
             <div class="ck-stage-icon" data-m-icon data-stage="scan">${stageIconHtml("scan")}</div>
@@ -5011,7 +5457,8 @@
             </div>
           </div>
           <div class="ck-banner-actions">
-            ${activeFirst ? `<button type="button" class="ck-btn" data-open-job="${esc(activeFirst.id)}">Detalhes</button>` : ""}
+            <button type="button" class="ck-btn" data-open-wave="1">Detalhes</button>
+            ${cancellable.length ? `<button type="button" class="ck-btn danger" data-ck-cancel-wave="1">Interromper</button>` : ""}
           </div>
         </div>
         <div class="ck-multi-progress" aria-label="Progresso por fonte">
@@ -5867,20 +6314,23 @@
         if (k === "verify_all") {
           cs.verifyMenuOpen = false;
           rerender();
-          const pSil = { rotina: cs.form.rotina, all_flows: cs.form.allFlows, headless: cs.form.headless };
+          const waveId = `wave-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          const pSil = { rotina: cs.form.rotina, all_flows: cs.form.allFlows, headless: cs.form.headless, wave_id: waveId };
           if (cs.form.limit) pSil.limit = Number(cs.form.limit);
           if (cs.form.despacho.trim()) pSil.despacho = cs.form.despacho.trim();
           const batchOpts = { silentToast: true, allowConcurrent: true, skipRefresh: true };
           Promise.all([
-            enqueueJob("sigadaer", "sync", "read_only", { scope: "fast" }, batchOpts),
-            enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, batchOpts),
+            enqueueJob("sigadaer", "sync", "read_only", { scope: "fast", wave_id: waveId }, batchOpts),
+            enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20, wave_id: waveId }, batchOpts),
             enqueueJob("siloms", "run", "dry_run", pSil, batchOpts),
-            enqueueJob("zimbra", "sync_zimbra_now", "read_only", { run_triage: true }, batchOpts),
+            enqueueJob("zimbra", "sync_zimbra_now", "read_only", { run_triage: true, wave_id: waveId }, batchOpts),
           ]).then((created) => {
             const ids = created.filter(Boolean).map((j) => String(j.id));
             if (ids.length >= 2) {
               cs.verifyWaveAt = Date.now();
               cs.verifyWaveJobIds = ids;
+              cs.verifyWaveId = waveId;
+              cs.verifyWaveOwnerId = String(cs.userId || "");
             }
             refresh(true);
             pushToast({
@@ -5923,17 +6373,20 @@
         if (k === "verify_routine") {
           cs.verifyMenuOpen = false;
           rerender();
-          const pRot = { rotina: "todas", all_flows: false, headless: cs.form.headless };
+          const waveId = `wave-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          const pRot = { rotina: "todas", all_flows: false, headless: cs.form.headless, wave_id: waveId };
           if (cs.form.limit) pRot.limit = Number(cs.form.limit);
           const batchOpts = { silentToast: true, allowConcurrent: true, skipRefresh: true };
           Promise.all([
             enqueueJob("siloms", "run", "dry_run", pRot, batchOpts),
-            enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, batchOpts),
+            enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20, wave_id: waveId }, batchOpts),
           ]).then((created) => {
             const ids = created.filter(Boolean).map((j) => String(j.id));
             if (ids.length >= 2) {
               cs.verifyWaveAt = Date.now();
               cs.verifyWaveJobIds = ids;
+              cs.verifyWaveId = waveId;
+              cs.verifyWaveOwnerId = String(cs.userId || "");
             }
             refresh(true);
             pushToast({
@@ -5989,11 +6442,33 @@
         return;
       }
 
+      const waveBtn = e.target.closest("[data-open-wave]");
+      if (waveBtn) {
+        e.stopPropagation();
+        const waveJobs = getMultiSourceBannerJobs();
+        return openSheet({
+          type: "wave",
+          data: {
+            jobIds: waveJobs.map((j) => String(j.id)),
+            createdAt: waveJobs[0]?.created_at || null,
+          },
+        });
+      }
+
+      const stopWaveBtn = e.target.closest("[data-ck-cancel-wave]");
+      if (stopWaveBtn) {
+        e.stopPropagation();
+        return cancelWaveJobs(stopWaveBtn);
+      }
+
       const jobRow = e.target.closest("[data-open-job]");
       if (jobRow) {
-        const job = cs.jobs.find((x) => x.id === jobRow.dataset.openJob);
+        e.stopPropagation();
+        const job = cs.jobs.find((x) => String(x.id) === String(jobRow.dataset.openJob));
         if (job) {
-          if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+          const fromBanner = Boolean(jobRow.closest("#ck-slot-banner, #ck-slot-bg, #ck-mission-banner"));
+          const desktopInboxBusy = cs.view === "inbox" && (cs.selectedItem?.kind === "ready" || getActiveAlerts().length > 0);
+          if (!fromBanner && !desktopInboxBusy && typeof window !== "undefined" && window.innerWidth >= 1024) {
             cs.selectedJobId = job.id;
             return rerender();
           }
@@ -6120,7 +6595,7 @@
     if (cs.pollTimer) { clearInterval(cs.pollTimer); cs.pollTimer = null; }
     if (cs.tickTimer) { clearInterval(cs.tickTimer); cs.tickTimer = null; }
     if (cs.missionTimer) { clearInterval(cs.missionTimer); cs.missionTimer = null; }
-    closeCmd(); closeSheet();
+    closeCmd(); closeSheet(); closeSigadaerAuthModal();
     const stack = document.getElementById("ck-toast-stack"); if (stack) stack.remove();
     const b = document.querySelector('.tab-btn[data-tab="cockpit"]'); if (b) b.remove();
     const inner = document.querySelector(".tab-bar-inner"); if (inner) inner.classList.remove("has-cockpit");
@@ -9706,8 +10181,396 @@
     },
   };
 
+  /* ==========================================================================
+     MODAL SOBREPOSTO EMBUTIDO: LOGIN SIGADAER INDIVIDUAL POR USUÁRIO
+     ========================================================================== */
+  const sigAuthModal = {
+    open: false,
+    phase: "form", // form | submitting | waiting | success | error
+    source: "",
+    autoSync: false,
+    username: "",
+    showPassword: false,
+    jobId: "",
+    errorText: "",
+    rawError: "",
+    funcaoAtiva: "",
+    userLabel: "",
+    pollTimer: null,
+    pollCount: 0,
+    autoCloseTimer: null,
+    onSuccess: null,
+  };
+
+  function clearSigAuthTimers() {
+    if (sigAuthModal.pollTimer) { clearTimeout(sigAuthModal.pollTimer); sigAuthModal.pollTimer = null; }
+    if (sigAuthModal.autoCloseTimer) { clearTimeout(sigAuthModal.autoCloseTimer); sigAuthModal.autoCloseTimer = null; }
+  }
+
+  function ensureSigAuthPortal() {
+    let portal = document.getElementById("ck-sigadaer-auth-portal");
+    if (!portal) {
+      portal = document.createElement("div");
+      portal.id = "ck-sigadaer-auth-portal";
+      document.body.appendChild(portal);
+    }
+    return portal;
+  }
+
+  function syncSigAuthBodyLock() {
+    if (window.SCONT_OVERLAYS?.syncLocks) {
+      window.SCONT_OVERLAYS.syncLocks();
+    } else {
+      document.body.style.overflow = sigAuthModal.open ? "hidden" : "";
+    }
+  }
+
+  function closeSigadaerAuthModal() {
+    clearSigAuthTimers();
+    const passEl = document.getElementById("sg-auth-pass");
+    if (passEl) passEl.value = "";
+    sigAuthModal.open = false;
+    sigAuthModal.phase = "form";
+    sigAuthModal.showPassword = false;
+    sigAuthModal.jobId = "";
+    sigAuthModal.errorText = "";
+    sigAuthModal.rawError = "";
+    sigAuthModal.pollCount = 0;
+    const portal = document.getElementById("ck-sigadaer-auth-portal");
+    if (portal) portal.innerHTML = "";
+    syncSigAuthBodyLock();
+  }
+
+  function openSigadaerAuthModal(opts = {}) {
+    clearSigAuthTimers();
+    sigAuthModal.open = true;
+    sigAuthModal.phase = "form";
+    sigAuthModal.source = String(opts.source || "");
+    sigAuthModal.autoSync = Boolean(opts.autoSync);
+    sigAuthModal.showPassword = false;
+    sigAuthModal.jobId = "";
+    sigAuthModal.errorText = "";
+    sigAuthModal.rawError = "";
+    sigAuthModal.funcaoAtiva = "";
+    sigAuthModal.userLabel = getCurrentUserLabel();
+    sigAuthModal.onSuccess = typeof opts.onSuccess === "function" ? opts.onSuccess : null;
+    if (typeof opts.username === "string") sigAuthModal.username = opts.username;
+    renderSigAuthModal();
+    syncSigAuthBodyLock();
+    window.setTimeout(() => {
+      const targetId = sigAuthModal.username ? "sg-auth-pass" : "sg-auth-user";
+      const el = document.getElementById(targetId);
+      if (el && typeof el.focus === "function") el.focus();
+    }, 60);
+  }
+
+  function mapSigAuthFailure(summary, rawErr) {
+    const reason = String(summary?.reason || "").toLowerCase();
+    const low = String(rawErr || "").toLowerCase();
+    if (reason === "invalid_credentials" || low.includes("recusados")) {
+      return "Usuário ou senha recusados pelo SIGADAER. Confira suas credenciais e tente novamente.";
+    }
+    if (reason === "credentials_required") {
+      return "Informe seu CPF ou usuário e sua senha do SIGADAER.";
+    }
+    if (reason === "session_check_failed") {
+      return "O acesso foi enviado, mas o SIGADAER não liberou uma sessão válida. Tente novamente.";
+    }
+    if (reason === "auth_error") {
+      return "Não foi possível concluir o login no SIGADAER. Verifique a rede interna e tente novamente.";
+    }
+    return diagnoseError(rawErr, { plugin: "sigadaer", action: "auth" })?.text
+      || "Não foi possível renovar sua sessão no SIGADAER. Tente novamente.";
+  }
+
+  function handleSigAuthJobUpdate(job) {
+    if (!job || job.plugin !== "sigadaer" || job.action !== "auth") return false;
+    if (!sigAuthModal.open || !sigAuthModal.jobId || String(job.id) !== String(sigAuthModal.jobId)) {
+      return false;
+    }
+    const st = String(job.status || "").toLowerCase();
+    const summary = job.result_summary || job.preview_summary || {};
+    if (st === "pending" || st === "claimed" || st === "running") {
+      sigAuthModal.phase = "waiting";
+      renderSigAuthModal();
+      return true;
+    }
+    clearSigAuthTimers();
+    if (st === "completed" && summary.ok !== false) {
+      sigAuthModal.phase = "success";
+      sigAuthModal.funcaoAtiva = String(summary.funcao_ativa || "");
+      const label = sigAuthModal.userLabel || getCurrentUserLabel();
+      sigAuthModal.errorText = "";
+      sigAuthModal.rawError = "";
+      if (cs.agent && cs.agent.session_health && typeof cs.agent.session_health === "object") {
+        cs.agent.session_health.sigadaer = {
+          ...(cs.agent.session_health.sigadaer || {}),
+          ok: true,
+          reason: null,
+          funcao_ativa: sigAuthModal.funcaoAtiva || cs.agent.session_health.sigadaer?.funcao_ativa || "",
+        };
+      }
+      renderSigAuthModal();
+      pushToast({
+        group: "sigadaer_auth_ok",
+        title: `Sessão SIGADAER renovada para ${label}`,
+        detail: sigAuthModal.funcaoAtiva ? `Perfil ativo: ${sigAuthModal.funcaoAtiva}` : "Pronto para sincronizar seus expedientes.",
+        level: "ok",
+        ttl: 4200,
+      });
+      if (window.SCONT_SIGADAER_HUB && typeof window.SCONT_SIGADAER_HUB.applyAuthSuccess === "function") {
+        window.SCONT_SIGADAER_HUB.applyAuthSuccess(summary, { autoSync: sigAuthModal.autoSync });
+      }
+      if (typeof sigAuthModal.onSuccess === "function") {
+        try { sigAuthModal.onSuccess(summary); } catch {}
+      }
+      sigAuthModal.autoCloseTimer = setTimeout(() => {
+        if (sigAuthModal.open && sigAuthModal.phase === "success") closeSigadaerAuthModal();
+      }, 1700);
+      return true;
+    }
+    if (st === "cancelled") {
+      sigAuthModal.phase = "error";
+      sigAuthModal.jobId = "";
+      sigAuthModal.errorText = "Login cancelado antes da confirmação.";
+      sigAuthModal.rawError = "";
+      renderSigAuthModal();
+      return true;
+    }
+    if (st === "failed" || st === "expired" || summary.ok === false) {
+      sigAuthModal.phase = "error";
+      sigAuthModal.jobId = "";
+      sigAuthModal.rawError = String(job.error_message || summary.reason || "");
+      sigAuthModal.errorText = mapSigAuthFailure(summary, job.error_message);
+      renderSigAuthModal();
+      return true;
+    }
+    return false;
+  }
+
+  function scheduleSigAuthPoll(jobId) {
+    if (!sigAuthModal.open || !jobId || String(sigAuthModal.jobId) !== String(jobId) || !sb()) return;
+    sigAuthModal.pollCount += 1;
+    if (sigAuthModal.pollCount > 75) {
+      sigAuthModal.phase = "error";
+      sigAuthModal.jobId = "";
+      sigAuthModal.errorText = "A estação local demorou além do esperado para confirmar o login. Tente novamente.";
+      sigAuthModal.rawError = "";
+      renderSigAuthModal();
+      return;
+    }
+    const delay = sigAuthModal.pollCount <= 10 ? 1100 : 2000;
+    sigAuthModal.pollTimer = setTimeout(async () => {
+      if (!sigAuthModal.open || String(sigAuthModal.jobId) !== String(jobId)) return;
+      try {
+        const { data, error } = await sb().from("cockpit_jobs").select("*").eq("id", jobId).single();
+        if (!error && data) {
+          handleSigAuthJobUpdate(data);
+          if (["completed", "failed", "cancelled", "expired"].includes(String(data.status || "").toLowerCase())) {
+            return;
+          }
+        }
+      } catch {}
+      scheduleSigAuthPoll(jobId);
+    }, delay);
+  }
+
+  async function submitSigAuthForm(e) {
+    if (e) e.preventDefault();
+    if (!sigAuthModal.open || sigAuthModal.phase === "submitting" || sigAuthModal.phase === "waiting") return;
+    const userEl = document.getElementById("sg-auth-user");
+    const passEl = document.getElementById("sg-auth-pass");
+    const username = String(userEl?.value || sigAuthModal.username || "").trim();
+    let password = String(passEl?.value || "");
+    sigAuthModal.username = username;
+
+    if (!username || !password) {
+      sigAuthModal.phase = "error";
+      sigAuthModal.errorText = "Preencha seu CPF ou usuário e sua senha do SIGADAER.";
+      sigAuthModal.rawError = "";
+      renderSigAuthModal();
+      return;
+    }
+    if (!cs.authorized || !cs.userId || !sb()) {
+      password = "";
+      if (passEl) passEl.value = "";
+      sigAuthModal.phase = "error";
+      sigAuthModal.errorText = "Sua sessão do Hub precisa estar ativa para autenticar no SIGADAER.";
+      sigAuthModal.rawError = "";
+      renderSigAuthModal();
+      return;
+    }
+
+    // Limpa o campo de senha imediatamente para nunca manter o valor exposto em tela
+    if (passEl) passEl.value = "";
+    sigAuthModal.phase = "submitting";
+    sigAuthModal.errorText = "";
+    sigAuthModal.rawError = "";
+    sigAuthModal.pollCount = 0;
+    renderSigAuthModal();
+
+    try {
+      const localId = await detectLocalAgent(true);
+      const authParams = {
+        auth_mode: "credentials",
+        user_id: cs.userId,
+        username,
+        password,
+      };
+      if (localId) authParams.preferred_agent_id = localId;
+      password = "";
+      const { data, error } = await sb()
+        .from("cockpit_jobs")
+        .insert({
+          created_by: cs.userId,
+          plugin: "sigadaer",
+          action: "auth",
+          mode: "read_only",
+          params: authParams,
+        })
+        .select("id,status,plugin,action,created_by,created_at,result_summary,preview_summary,error_message")
+        .single();
+      authParams.password = "";
+      if (error) throw error;
+      if (!data?.id) throw new Error("Solicitação de login não registrada.");
+      sigAuthModal.jobId = String(data.id);
+      sigAuthModal.phase = "waiting";
+      renderSigAuthModal();
+      scheduleSigAuthPoll(sigAuthModal.jobId);
+    } catch (err) {
+      password = "";
+      sigAuthModal.phase = "error";
+      sigAuthModal.jobId = "";
+      sigAuthModal.rawError = String(err?.message || err || "");
+      sigAuthModal.errorText = diagnoseError(sigAuthModal.rawError, { plugin: "sigadaer", action: "auth" })?.text
+        || "Não foi possível enviar o login para a estação local. Tente novamente.";
+      renderSigAuthModal();
+    }
+  }
+
+  function renderSigAuthModal() {
+    if (!sigAuthModal.open) return;
+    const portal = ensureSigAuthPortal();
+    const isBusy = sigAuthModal.phase === "submitting" || sigAuthModal.phase === "waiting";
+    const isSuccess = sigAuthModal.phase === "success";
+    const isError = sigAuthModal.phase === "error";
+    const userLabel = sigAuthModal.userLabel || getCurrentUserLabel();
+    const eyeIcon = sigAuthModal.showPassword
+      ? `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`
+      : `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+
+    portal.innerHTML = `
+      <div class="sg-modal-backdrop sg-auth-backdrop" id="sg-auth-backdrop">
+        <div class="sg-modal-sheet sg-auth-sheet" role="dialog" aria-modal="true" aria-labelledby="sg-auth-title">
+          <div class="sg-modal-topbar">
+            <div class="sg-modal-title-group">
+              <h3 class="sg-modal-title" id="sg-auth-title">Login SIGADAER</h3>
+              <span class="sg-modal-sub">Sessão individual · Subseção de Contratos</span>
+            </div>
+            <button type="button" class="sg-close-btn" id="sg-auth-close" aria-label="Fechar">×</button>
+          </div>
+          <div class="sg-modal-body sg-auth-body">
+            ${isSuccess ? `
+              <div class="sg-auth-success" role="status">
+                <div class="sg-auth-success-ico" aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </div>
+                <strong>Sessão SIGADAER renovada para ${esc(userLabel)}</strong>
+                <span>${sigAuthModal.funcaoAtiva ? `Perfil ativo: ${esc(sigAuthModal.funcaoAtiva)}` : "Credenciais validadas com sucesso. A sincronização continuará automaticamente."}</span>
+                <button type="button" class="ck-btn primary" id="sg-auth-done-btn" style="margin-top:8px;">Concluir</button>
+              </div>
+            ` : `
+              <div class="sg-auth-notice">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                <span>Suas credenciais são usadas apenas neste momento para autenticar a sessão individual de <strong>${esc(userLabel)}</strong> e nunca ficam salvas em tela ou no navegador.</span>
+              </div>
+
+              ${isError ? `
+                <div class="sg-auth-err" role="alert">
+                  <strong>Não foi possível entrar no SIGADAER</strong>
+                  <span>${esc(sigAuthModal.errorText)}</span>
+                  ${sigAuthModal.rawError ? `
+                    <details class="ck-debug-box sg-auth-debug">
+                      <summary>Erro técnico</summary>
+                      <div class="ck-log-line error" style="margin-top:6px;">
+                        <div class="ck-log-msg">${esc(sigAuthModal.rawError)}</div>
+                      </div>
+                      <button type="button" class="ck-btn quiet" id="sg-auth-copy-raw" style="margin-top:6px;">Copiar erro técnico</button>
+                    </details>
+                  ` : ""}
+                </div>
+              ` : ""}
+
+              ${isBusy ? `
+                <div class="sg-auth-status" role="status">
+                  <span class="sg-auth-spinner" aria-hidden="true"></span>
+                  <div>
+                    <strong>${sigAuthModal.phase === "submitting" ? "Enviando credenciais com segurança…" : "Validando sessão no SIGADAER…"}</strong>
+                    <span>Aguarde alguns segundos. Esta janela será fechada automaticamente após a confirmação.</span>
+                  </div>
+                </div>
+              ` : ""}
+
+              <form id="sg-auth-form" class="sg-auth-form" autocomplete="off">
+                <label class="sg-auth-field">
+                  <span>CPF ou usuário</span>
+                  <input id="sg-auth-user" class="ck-input" type="text" name="sigadaer_user" autocomplete="username" inputmode="text" placeholder="Digite seu CPF ou login do SIGADAER" value="${esc(sigAuthModal.username)}" ${isBusy ? "disabled" : ""} required />
+                </label>
+                <label class="sg-auth-field">
+                  <span>Senha</span>
+                  <div class="sg-auth-pass-wrap">
+                    <input id="sg-auth-pass" class="ck-input" type="${sigAuthModal.showPassword ? "text" : "password"}" name="sigadaer_password" autocomplete="current-password" placeholder="Digite sua senha do SIGADAER" ${isBusy ? "disabled" : ""} required />
+                    <button type="button" class="sg-auth-eye" id="sg-auth-eye-btn" aria-label="${sigAuthModal.showPassword ? "Ocultar senha" : "Mostrar senha"}" aria-pressed="${sigAuthModal.showPassword ? "true" : "false"}" ${isBusy ? "disabled" : ""}>${eyeIcon}</button>
+                  </div>
+                </label>
+                <div class="sg-auth-actions">
+                  <button type="button" class="ck-btn" id="sg-auth-cancel-btn">Cancelar</button>
+                  <button type="submit" class="ck-btn primary" id="sg-auth-submit-btn" ${isBusy ? "disabled" : ""}>${isBusy ? "Validando…" : (isError ? "Tentar novamente" : "Entrar no SIGADAER")}</button>
+                </div>
+              </form>
+            `}
+          </div>
+        </div>
+      </div>
+    `;
+
+    const backdrop = portal.querySelector("#sg-auth-backdrop");
+    if (backdrop) {
+      backdrop.onclick = (ev) => {
+        if (ev.target === backdrop) closeSigadaerAuthModal();
+      };
+    }
+    const closeBtn = portal.querySelector("#sg-auth-close");
+    if (closeBtn) closeBtn.onclick = closeSigadaerAuthModal;
+    const cancelBtn = portal.querySelector("#sg-auth-cancel-btn");
+    if (cancelBtn) cancelBtn.onclick = closeSigadaerAuthModal;
+    const doneBtn = portal.querySelector("#sg-auth-done-btn");
+    if (doneBtn) doneBtn.onclick = closeSigadaerAuthModal;
+    const copyRawBtn = portal.querySelector("#sg-auth-copy-raw");
+    if (copyRawBtn) copyRawBtn.onclick = () => copyText(sigAuthModal.rawError, "Erro técnico copiado");
+    const userInput = portal.querySelector("#sg-auth-user");
+    if (userInput) userInput.oninput = () => { sigAuthModal.username = userInput.value; };
+    const eyeBtn = portal.querySelector("#sg-auth-eye-btn");
+    if (eyeBtn) {
+      eyeBtn.onclick = () => {
+        sigAuthModal.showPassword = !sigAuthModal.showPassword;
+        const p = portal.querySelector("#sg-auth-pass");
+        if (p) p.type = sigAuthModal.showPassword ? "text" : "password";
+        eyeBtn.setAttribute("aria-pressed", sigAuthModal.showPassword ? "true" : "false");
+        eyeBtn.setAttribute("aria-label", sigAuthModal.showPassword ? "Ocultar senha" : "Mostrar senha");
+        eyeBtn.innerHTML = sigAuthModal.showPassword
+          ? `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`
+          : `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+      };
+    }
+    const form = portal.querySelector("#sg-auth-form");
+    if (form) form.onsubmit = submitSigAuthForm;
+  }
+
   window.SCONT_COCKPIT = {
     init, teardown, refresh, ensureTabMounted, render, afterRender, openCmd, closeCmd, toggleCmd, closeSheet,
+    openSigadaerAuthModal, closeSigadaerAuthModal,
+    isSigadaerAuthModalOpen: () => Boolean(sigAuthModal.open),
     openDrawer: () => openSheet({ type: "station" }),
     isVerifyMenuOpen: () => Boolean(cs.verifyMenuOpen),
     isCmdOpen: () => Boolean(cs.cmdOpen),

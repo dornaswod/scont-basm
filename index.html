@@ -9939,7 +9939,7 @@
         'cockpit_sheet', 'empenho', 'crop'
       ];
       const PRIORITY_DESC = [
-        'sg_modal', 'zm_ctx', 'new_menu', 'notif',
+        'sg_auth_modal', 'sg_modal', 'zm_ctx', 'new_menu', 'notif',
         'cockpit_sheet', 'crop', 'detail_popover',
         'empenho', 'suggestions', 'team', 'redist', 'profile', 'detail',
         'verify_menu', 'search', 'ctt_tipo_dd', 'sg_dest_ac', 'fanout',
@@ -9948,6 +9948,8 @@
 
       function isOpen(key) {
         switch (key) {
+          case 'sg_auth_modal':
+            return Boolean(window.SCONT_COCKPIT?.isSigadaerAuthModalOpen?.() || document.getElementById('sg-auth-backdrop'));
           case 'sg_modal':
             return Boolean(document.querySelector('#sg-modal-portal .sg-modal-backdrop'));
           case 'zm_ctx':
@@ -9999,6 +10001,9 @@
 
       function closeOne(key, restoreFocus = false) {
         switch (key) {
+          case 'sg_auth_modal':
+            window.SCONT_COCKPIT?.closeSigadaerAuthModal?.();
+            break;
           case 'sg_modal':
             if (window.SCONT_SIGADAER_HUB) {
               if (document.querySelector('#sg-modal-portal .sg-modal-backdrop.is-action-sheet')) {
@@ -10084,11 +10089,12 @@
         }
         const sgPortal = document.getElementById('sg-modal-portal');
         const hasSgModal = Boolean(sgPortal && sgPortal.querySelector('.sg-modal-backdrop'));
+        const hasSgAuthModal = Boolean(document.getElementById('sg-auth-backdrop'));
         if (!hasSgModal) {
           document.documentElement.classList.remove('sg-modal-lock');
           document.body.classList.remove('sg-modal-lock');
         }
-        const hasAnySheet = hasSgModal || SHEET_KEYS.some((k) => {
+        const hasAnySheet = hasSgModal || hasSgAuthModal || SHEET_KEYS.some((k) => {
           const el = k === 'cockpit_sheet'
             ? document.getElementById('ck-sheet-bg')
             : document.getElementById(`${k}-backdrop`);
@@ -10299,13 +10305,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=81';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=82';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=81';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=82';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -10344,7 +10350,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=81';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=82';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });
