@@ -120,6 +120,8 @@
     localAi: null,
     pendingJobs: {},
     jobPollTimers: {},
+    pendingOps: {}, // opKey -> { kind: 'send_email'|'draft', label, msgId, account, startedAt }
+    threadOpen: {}, // msgId -> boolean (expansão manual na cadeia de e-mails)
     channel: null,
     reloadTimer: null,
   };
@@ -196,18 +198,18 @@
       return `Destinatário recusado pelo servidor SMTP: ${s.slice(0, 180)}`;
     }
     if (/smtp_conn_error|smtp_error/i.test(low)) {
-      return `Falha de conexão SMTP (smtp.fab.mil.br:587): ${s.slice(0, 180)}`;
+      return "Não foi possível enviar pelo correio institucional. Verifique a conexão ou VPN.";
     }
     if (/imap_auth_error|authenticationfailed|login failed|invalid credentials|imap4\.error|credencial|password|senha|auth/i.test(low)) {
-      return "Falha de autenticação em imap.fab.mil.br:993. Verifique a senha de aplicativo hub-scont no Keychain.";
+      return "Sessão de e-mail recusada. Verifique suas credenciais do correio institucional.";
     }
     if (/imap_conn_error|timeout|timed out|eof|connection|socket|gaierror|ssl|network|offline|vpn|intraer|unreachable/i.test(low)) {
-      return "Falha de conexão com imap.fab.mil.br:993. Verifique a rede, firewall ou VPN.";
+      return "Não foi possível conectar ao correio institucional. Verifique a rede ou VPN.";
     }
     if (/supabase_error|42501|row-level security|permission denied|pgrst|postgrest|jwt|supabase/i.test(low)) {
-      return `Erro de permissão/RLS ou escrita no Supabase: ${s.slice(0, 160)}`;
+      return "Não foi possível salvar a atualização no momento. Tente novamente em instantes.";
     }
-    return `Erro na sincronização do Zimbra: ${s.slice(0, 180)}`;
+    return "Não foi possível concluir a atualização dos e-mails. Verifique o registro de erros no sininho.";
   }
 
   // ---- FORMATACAO E HELPERS DE DOMINIO ----
@@ -388,6 +390,268 @@
     }
     flush();
     return `<div class="zm-body-text">${out.join("")}</div>`;
+  }
+
+  // ---- DEDUPLICACAO DE MENSAGENS (LISTA, REALTIME E CARREGAMENTO) ----
+
+  function dedupeMessageList(list) {
+    const byId = new Map();
+    const idByMessageId = new Map();
+    (Array.isArray(list) ? list : []).forEach((m) => {
+      if (!m || !m.id) return;
+      const mid = String(m.message_id || "").trim().toLowerCase();
+      const canonical = mid && idByMessageId.has(mid) ? idByMessageId.get(mid) : String(m.id);
+      const id = canonical;
+      if (mid) idByMessageId.set(mid, id);
+      const prev = byId.get(id);
+      if (!prev) {
+        byId.set(id, m);
+        return;
+      }
+      const prevTs = Date.parse(prev.updated_at || prev.received_at || "") || 0;
+      const nextTs = Date.parse(m.updated_at || m.received_at || "") || 0;
+      const merged = nextTs >= prevTs ? { ...prev, ...m } : { ...m, ...prev };
+      merged.id = prev.id || m.id;
+      byId.set(id, merged);
+    });
+    return Array.from(byId.values());
+  }
+
+  // ---- LIMPEZA DE TEXTO AJUSTADO POR IA (CORPO PRONTO PARA ENVIO) ----
+
+  function decodeHtmlEntitiesLite(text) {
+    return String(text || "")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&#(\d+);/g, (_, n) => {
+        const code = Number(n);
+        return Number.isFinite(code) ? String.fromCharCode(code) : "";
+      });
+  }
+
+  function normalizeEmailSubjectKey(raw) {
+    return norm(
+      String(raw || "")
+        .replace(/^\s*(?:(?:re|res|aw|sv|enc|fwd|fw)\s*(?:\[\d+\])?\s*:\s*)+/i, "")
+        .replace(/\s+/g, " ")
+    );
+  }
+
+  function ensureEmailParagraphBreaks(text) {
+    let out = String(text || "");
+    // Saudação no início: garante parágrafo próprio e linha em branco após o cumprimento.
+    out = out.replace(/^(Prezad[oa]s?(?:\s+[^\n,]{0,80})?[,!]?)[ \t]+(?=\S)/gmi, "$1\n\n");
+    out = out.replace(/^(Bom dia|Boa tarde|Boa noite|Ol[aá]|Oi)([,!]?)[ \t]+(?=\S)/gmi, "$1$2\n\n");
+    // Despedida no meio do texto corrido: separa em parágrafo próprio.
+    out = out.replace(
+      /([^\n])\s+(Atenciosamente|Cordialmente|Respeitosamente|Abraços|Grande abraço|Att\.?)\s*[,，]?\s*/g,
+      "$1\n\n$2,\n"
+    );
+    const lines = out.replace(/\r\n?/g, "\n").split("\n");
+    const fixed = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i].replace(/[ \t]+$/g, "");
+      const prev = fixed.length ? fixed[fixed.length - 1] : "";
+      const isGreeting = /^(Prezad[oa]s?|Bom dia|Boa tarde|Boa noite|Ol[aá]|Oi)\b/i.test(line.trim());
+      const isClosing = /^(Atenciosamente|Cordialmente|Respeitosamente|Abraços|Grande abraço|Att\.?|Sem mais,?)\b/i.test(line.trim());
+      if ((isGreeting || isClosing) && prev.trim()) fixed.push("");
+      fixed.push(line);
+    }
+    return fixed.join("\n");
+  }
+
+  function sanitizeAiEmailText(raw) {
+    let text = String(raw ?? "").trim();
+    if (!text) return "";
+
+    // Alguns modelos devolvem JSON estruturado mesmo pedindo texto puro.
+    if (/^\{[\s\S]*\}$/.test(text)) {
+      try {
+        const obj = JSON.parse(text);
+        const candidate = obj?.text || obj?.result || obj?.reply || obj?.body || obj?.body_text || obj?.email;
+        if (typeof candidate === "string" && candidate.trim()) text = candidate;
+      } catch (_) {}
+    }
+
+    text = text.replace(/\r\n?/g, "\n");
+
+    // Blocos de código markdown: preserva apenas o conteúdo.
+    text = text.replace(/^```[a-zA-Z0-9_-]*\s*$/gm, "").replace(/```/g, "");
+
+    // Se o modelo devolver HTML, converte para texto limpo respeitando quebras.
+    if (/<(?:p|br|div|li|ul|ol|strong|b|em|i|h[1-6])\b/i.test(text)) {
+      text = text
+        .replace(/<\s*br\s*\/?\s*>/gi, "\n")
+        .replace(/<\s*\/\s*(?:p|div|li|h[1-6]|blockquote|tr)\s*>/gi, "\n")
+        .replace(/<\s*li[^>]*>/gi, "- ")
+        .replace(/<\s*\/?\s*(?:strong|b|em|i|u|span|a|blockquote|font|small|sub|sup)[^>]*>/gi, "")
+        .replace(/<[^>]+>/g, "");
+      text = decodeHtmlEntitiesLite(text);
+    }
+
+    // Remove preâmbulo/posfácio típicos de IA.
+    text = text.replace(
+      /^(?:(?:claro|com certeza|certamente)[,!.]?\s*)?(?:aqui (?:est[aá]|vai)|segue|abaixo(?: est[aá])?|texto ajustado|vers[aã]o (?:ajustada|revisada))[^\n]{0,140}:\s*\n*/i,
+      ""
+    );
+    text = text.replace(/\n*(?:espero que (?:isso )?ajude|qualquer d[uú]vida[^\n]*|se precisar de (?:mais )?ajustes?[^\n]*?)\.?\s*$/i, "");
+    text = text.replace(/^"(.*)"$/s, "$1");
+
+    // Markdown bruto: títulos, citações, negrito, itálico, código, links e réguas.
+    text = text.replace(/^\s{0,3}#{1,6}\s+(.+)$/gm, "\n$1\n");
+    text = text.replace(/^\s{0,3}>\s?/gm, "");
+    text = text.replace(/\*\*\*([^*\n]+)\*\*\*/g, "$1")
+      .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+      .replace(/__([^_\n]+)__/g, "$1");
+    text = text.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1$2");
+    text = text.replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:;]|$)/g, "$1$2");
+    text = text.replace(/`([^`\n]+)`/g, "$1");
+    text = text.replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, "");
+    text = text.replace(/^\s*[*•]\s+/gm, "- ");
+    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, "$1 ($2)");
+
+    // Padrão institucional e pontuação.
+    text = text.replace(/C[eé]lula\s+de\s+Contratos/gi, "Subseção de Contratos");
+    text = text.replace(/[—–]{2,}/g, "—");
+    text = text.replace(/\s*--+\s*/g, " - ");
+
+    // Espaços, linhas em branco e resíduos de markdown remanescentes.
+    text = text.replace(/[ \t]+$/gm, "").replace(/[ \t]{2,}/g, " ");
+    text = text.replace(/^\s*\*\*\s*/gm, "").replace(/\*\*/g, "");
+    text = text.replace(/^\s*#{1,6}\s*/gm, "");
+    text = text.replace(/\n{3,}/g, "\n\n");
+    text = ensureEmailParagraphBreaks(text);
+    text = text.replace(/\n{3,}/g, "\n\n").trim();
+    return text;
+  }
+
+  // ---- CADEIA COMPLETA DE E-MAILS (THREADS) ----
+
+  function getMessageHeaderIds(msg) {
+    const ids = new Set();
+    const addOne = (v) => {
+      if (v === null || v === undefined) return;
+      const s = String(v).trim().toLowerCase();
+      if (!s) return;
+      if (/\s/.test(s) && /<[^<>\s]+>/.test(s)) {
+        s.split(/\s+/).forEach((part) => addOne(part));
+        return;
+      }
+      ids.add(s);
+    };
+    addOne(msg?.message_id);
+    addOne(msg?.in_reply_to);
+    const refs = msg?.references ?? msg?.email_references ?? msg?.reference_ids;
+    if (Array.isArray(refs)) refs.forEach(addOne);
+    else if (typeof refs === "string") addOne(refs);
+    return ids;
+  }
+
+  function getThreadMessages(msg) {
+    if (!msg) return [];
+    const base = getVisibleBaseMessages();
+    const selectedIds = new Set([String(msg.id)]);
+    const threadIds = new Set();
+    const headerIds = new Set(getMessageHeaderIds(msg));
+    const msgThread = String(msg.thread_id || "").trim().toLowerCase();
+    if (msgThread) threadIds.add(msgThread);
+    const subjectKey = normalizeEmailSubjectKey(msg.subject);
+
+    let changed = true;
+    while (changed) {
+      changed = false;
+      base.forEach((candidate) => {
+        const cid = String(candidate.id);
+        if (selectedIds.has(cid)) return;
+        const cThread = String(candidate.thread_id || "").trim().toLowerCase();
+        const cHeaders = getMessageHeaderIds(candidate);
+        let linked = false;
+        if (cThread && threadIds.has(cThread)) linked = true;
+        if (!linked) {
+          for (const id of cHeaders) {
+            if (headerIds.has(id)) {
+              linked = true;
+              break;
+            }
+          }
+        }
+        if (!linked && subjectKey && subjectKey.length >= 3) {
+          if (normalizeEmailSubjectKey(candidate.subject) === subjectKey) linked = true;
+        }
+        if (!linked) return;
+        selectedIds.add(cid);
+        if (cThread) threadIds.add(cThread);
+        cHeaders.forEach((id) => headerIds.add(id));
+        changed = true;
+      });
+    }
+
+    return base
+      .filter((m) => selectedIds.has(String(m.id)))
+      .sort((a, b) => {
+        const ta = Date.parse(a.received_at || a.created_at || "") || 0;
+        const tb = Date.parse(b.received_at || b.created_at || "") || 0;
+        if (ta !== tb) return ta - tb;
+        return String(a.id).localeCompare(String(b.id));
+      });
+  }
+
+  function isOutboundMessage(msg) {
+    return String(msg?.direction || "").trim().toLowerCase() === "outbound";
+  }
+
+  function renderMessageBodyHTML(msg) {
+    const rawHtml = String(msg?.body_html || "").trim();
+    const bodyText = String(msg?.body_text || msg?.body_clean || msg?.body_snippet || "").trim();
+    if (rawHtml) {
+      return `<iframe class="zm-email-iframe" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" title="Corpo do e-mail" srcdoc="${esc(buildEmailSrcDoc(rawHtml))}" onload="window.SCONT_ZIMBRA_HUB.resizeEmailFrame(this)"></iframe>`;
+    }
+    return formatPlainEmailBodyHtml(bodyText);
+  }
+
+  function renderThreadSectionHTML(selectedMsg, thread) {
+    if (!thread || thread.length <= 1) return "";
+    const latestId = String(thread[thread.length - 1].id);
+    return `
+      <section class="zm-thread-section" aria-label="Cadeia completa de e-mails (${thread.length} mensagens)">
+        <div class="zm-thread-head">
+          <span>Cadeia de e-mails</span>
+          <span class="sg-sec-meta">${thread.length} mensagens · mais recente expandida</span>
+        </div>
+        <div class="zm-thread-list">
+          ${thread.map((m) => {
+            const mid = String(m.id);
+            const isLatest = mid === latestId;
+            const manual = zm.threadOpen[mid];
+            const isOpen = isLatest ? manual !== false : manual === true;
+            const outbound = isOutboundMessage(m);
+            const toStr = formatAddressList(m.to_list);
+            const ccStr = formatAddressList(m.cc_list);
+            return `
+              <details class="zm-thread-item ${outbound ? "is-outbound" : "is-inbound"} ${mid === String(selectedMsg.id) ? "is-selected" : ""}" data-zm-thread-id="${esc(mid)}" ${isOpen ? "open" : ""} ontoggle="window.SCONT_ZIMBRA_HUB.onThreadToggle('${esc(mid)}', this.open)">
+                <summary class="zm-thread-summary">
+                  <span class="zm-thread-dir">${outbound ? "Enviada" : "Recebida"}</span>
+                  <span class="zm-thread-from">${esc(formatSenderDisplay(m))}</span>
+                  <span class="zm-thread-date tabular">${esc(formatFullDateTime(m.received_at))}</span>
+                  <span class="zm-thread-subj">${esc(m.subject || "Sem assunto")}</span>
+                </summary>
+                <div class="zm-thread-body">
+                  <div class="zm-thread-meta">
+                    <span><strong>De:</strong> ${esc(formatSenderDisplay(m))}${m.from_email ? ` &lt;${esc(m.from_email)}&gt;` : ""}</span>
+                    ${toStr ? `<span><strong>Para:</strong> ${esc(toStr)}</span>` : ""}
+                    ${ccStr ? `<span><strong>Cc:</strong> ${esc(ccStr)}</span>` : ""}
+                  </div>
+                  <div class="zm-thread-body-card">${renderMessageBodyHTML(m)}</div>
+                </div>
+              </details>`;
+          }).join("")}
+        </div>
+      </section>
+    `;
   }
 
   function resizeEmailFrame(frame) {
@@ -743,7 +1007,8 @@
         zm.lastSyncDiagError = diagnoseSyncError(`SUPABASE_ERROR: ${msgRes.error.code || ""} ${msgRes.error.message || ""}`);
       } else if (Array.isArray(msgRes.data)) {
         const allowPers = isGestorUser();
-        zm.messages = allowPers ? msgRes.data : msgRes.data.filter((m) => !isPersonalOnly(m));
+        const uniqueRows = dedupeMessageList(msgRes.data);
+        zm.messages = allowPers ? uniqueRows : uniqueRows.filter((m) => !isPersonalOnly(m));
         const existing = new Set(zm.messages.map((m) => String(m.id)));
         Object.keys(zm.selectedIds).forEach((id) => {
           if (!existing.has(id)) delete zm.selectedIds[id];
@@ -786,19 +1051,29 @@
   function applyMail(rec, live = false) {
     if (!rec?.id) return;
     if (!isGestorUser() && isPersonalOnly(rec)) return;
-    const idx = zm.messages.findIndex(m => String(m.id) === String(rec.id));
+    const id = String(rec.id);
+    const idx = zm.messages.findIndex(m => String(m.id) === id);
     const prev = zm.messages[idx];
     if (prev && rec.updated_at && prev.updated_at && Date.parse(rec.updated_at) <= Date.parse(prev.updated_at)) return;
-    if (prev) zm.messages[idx] = {...prev, ...rec};
-    else zm.messages.unshift(rec);
-    if (!live || prev || isMessageRead(rec) || (shouldHidePersonal() && isPersonalOnly(rec))) return;
+    if (prev) {
+      zm.messages[idx] = {...prev, ...rec};
+      // Remove eventuais cópias duplicadas do mesmo id sem mudar a posição da linha.
+      zm.messages = zm.messages.filter((m, i) => i === idx || String(m.id) !== id);
+    } else {
+      zm.messages = zm.messages.filter((m) => String(m.id) !== id);
+      zm.messages.unshift(rec);
+    }
+    if (!live || prev || isMessageRead(rec) || isOutboundMessage(rec) || (shouldHidePersonal() && isPersonalOnly(rec))) return;
     const title = "Zimbra · Novo e-mail";
     const onClick = () => openUnread(rec.id);
-    window.ScontMotion?.pushBanner?.({id:"mail_"+rec.id, title, tone:"info", body:rec.subject || "Abrir mensagem", onClick, duration:6000});
-    window.SCONT_LIVE_NOTIFY?.notify({source:"zimbra", title, body:"Abra o Hub para ler.", tag:"mail_"+rec.id, onClick});
+    const sender = formatSenderDisplay(rec);
+    const body = `${sender ? sender + ": " : ""}${rec.subject || "Abrir mensagem"}`;
+    window.ScontMotion?.pushBanner?.({id:"mail_"+rec.id, title, tone:"info", body, onClick, duration:6000});
+    window.SCONT_LIVE_NOTIFY?.notify({source:"zimbra", title, body: body || "Abra o Hub para ler.", tag:"mail_"+rec.id, onClick});
   }
 
   function paintMail(silent = false) {
+    zm.messages = dedupeMessageList(zm.messages);
     zm.messages.sort((a,b) => String(b.received_at || "").localeCompare(String(a.received_at || "")));
     zm.messages.length = Math.min(zm.messages.length, 300);
     updateTabBadge();
@@ -855,14 +1130,14 @@
         }
         if (changed) rerender();
       });
-    window.scontWatch(zm, "channel", subscribeRealtime, {zimbra_messages: row => applyMail(row)}, () => paintMail(true));
+    window.scontWatch(zm, "channel", subscribeRealtime, {zimbra_messages: row => applyMail(row, true)}, () => paintMail(true));
   }
 
   // ---- FILTRAGEM E CONTADORES ----
 
   function getVisibleBaseMessages() {
     const hidePers = shouldHidePersonal();
-    return (zm.messages || []).filter((m) => {
+    return dedupeMessageList(zm.messages || []).filter((m) => {
       if (hidePers && isPersonalOnly(m)) return false;
       return true;
     });
@@ -1001,8 +1276,8 @@
           }
           if (st === "pending") {
             pendingPolls += 1;
-            // Se ficou > 15s em "pending", nenhum scont-agent ativo consumiu a fila
-            if (pendingPolls >= 12) {
+            // Se ficou ~15s em "pending", nenhum scont-agent ativo consumiu a fila
+            if (pendingPolls >= 18) {
               finishWatchedJob({
                 id: jobId,
                 status: "failed",
@@ -1016,7 +1291,7 @@
         }
       } catch (_) {}
       if (attempts < 70 && zm.pendingJobs[jobId]) {
-        zm.jobPollTimers[jobId] = setTimeout(poll, attempts < 10 ? 1200 : 2200);
+        zm.jobPollTimers[jobId] = setTimeout(poll, attempts < 8 ? 350 : (attempts < 20 ? 900 : 1800));
       } else if (zm.pendingJobs[jobId]) {
         finishWatchedJob({
           id: jobId,
@@ -1025,7 +1300,7 @@
         });
       }
     };
-    zm.jobPollTimers[jobId] = setTimeout(poll, 1000);
+    zm.jobPollTimers[jobId] = setTimeout(poll, 300);
   }
 
   function finishWatchedJob(job) {
@@ -1037,6 +1312,7 @@
     }
     const ok = String(job.status || "").toLowerCase() === "completed";
     if (!meta) return;
+    if (meta.opKey) delete zm.pendingOps[meta.opKey];
 
     if (meta.type === "sync") {
       zm.syncBusy = false;
@@ -1047,7 +1323,7 @@
         if (partialDiag) {
           toast(`Sincronização parcial: ${zm.lastSyncDiagError}`);
         } else {
-          toast("E-mails sincronizados com sucesso via imap.fab.mil.br:993.");
+          toast("Caixa de e-mail atualizada.");
         }
         loadAll(true);
       } else {
@@ -1061,14 +1337,28 @@
 
     if (meta.type === "draft") {
       if (meta.msgId) delete zm.busyIds[meta.msgId];
-      if (zm.composer) zm.composer.savingDraft = false;
+      if (zm.composer && zm.composer.savingDraft) zm.composer.savingDraft = false;
       if (ok) {
-        zm.composer = null;
+        if (meta.msgId) {
+          const doneMsg = zm.messages.find((m) => String(m.id) === String(meta.msgId));
+          if (doneMsg) doneMsg.triage_status = "draft_created";
+        }
+        if (zm.composer && meta.composerSnapshot && zm.composer === meta.composerSnapshot) zm.composer = null;
         toast(`Rascunho salvo em ${meta.targetLabel || "Zimbra"}.`);
         loadAll(true);
       } else {
         const diag = diagnoseSyncError(job.error_message) || "Não foi possível salvar o rascunho.";
-        if (zm.composer) zm.composer.error = diag;
+        if (meta.msgId && meta.prevStatus) {
+          const failMsg = zm.messages.find((m) => String(m.id) === String(meta.msgId));
+          if (failMsg) failMsg.triage_status = meta.prevStatus;
+        }
+        if (!zm.composer && meta.composerSnapshot) {
+          zm.composer = { ...meta.composerSnapshot, savingDraft: false, error: diag };
+        } else if (zm.composer && meta.composerSnapshot && zm.composer === meta.composerSnapshot) {
+          zm.composer.error = diag;
+        } else if (zm.composer && zm.composer.savingDraft) {
+          zm.composer.error = diag;
+        }
         toast(diag);
         rerender();
       }
@@ -1076,15 +1366,28 @@
     }
 
     if (meta.type === "send_email") {
-      if (zm.composer) zm.composer.sending = false;
+      if (meta.msgId) delete zm.busyIds[meta.msgId];
+      if (zm.composer && zm.composer.sending) zm.composer.sending = false;
       if (ok) {
         const toLbl = (job?.preview_summary?.to || job?.result_summary?.to || []).join(", ");
-        zm.composer = null;
+        if (zm.composer && meta.composerSnapshot && zm.composer === meta.composerSnapshot) zm.composer = null;
         toast(`E-mail enviado${toLbl ? ` para ${toLbl}` : ""} via ${meta.targetLabel || "Zimbra"}.`);
         loadAll(true);
       } else {
         const diag = diagnoseSyncError(job.error_message) || "Não foi possível enviar o e-mail pelo Zimbra.";
-        if (zm.composer) zm.composer.error = diag;
+        if (meta.suggestedSnapshot) {
+          const snap = meta.suggestedSnapshot;
+          const failMsg = zm.messages.find((m) => String(m.id) === String(snap.msgId));
+          if (failMsg) failMsg.ai_suggested_reply = snap.previousReply;
+          if (snap.prevSuggestedEdit !== undefined) zm.suggestedEdits[snap.msgId] = snap.prevSuggestedEdit;
+        }
+        if (!zm.composer && meta.composerSnapshot) {
+          zm.composer = { ...meta.composerSnapshot, sending: false, error: diag };
+        } else if (zm.composer && meta.composerSnapshot && zm.composer === meta.composerSnapshot) {
+          zm.composer.error = diag;
+        } else if (zm.composer && zm.composer.sending) {
+          zm.composer.error = diag;
+        }
         toast(diag);
         rerender();
       }
@@ -1127,6 +1430,7 @@
     zm.mobileDetailOpen = true;
     zm.labelPickerOpenFor = "";
     zm.moveMenuOpenFor = "";
+    if (zm.inlineAttachment && zm.inlineAttachment.msgId !== id) zm.inlineAttachment = null;
     if (zm.composer && zm.composer.msgId !== id) {
       zm.composer = null;
     }
@@ -1631,6 +1935,7 @@
 
   async function refineComposerWithAi() {
     if (!zm.composer || zm.composer.aiBusy) return;
+    const composerRef = zm.composer;
     const raw = String(zm.composer.body || "").trim();
     if (!raw) {
       zm.composer.error = "Escreva um rascunho inicial antes de pedir ajuste com IA.";
@@ -1648,38 +1953,74 @@
             mode: "refine_email",
             subject: zm.composer.subject || "",
             text: raw,
-            instructions: "Ajuste para português claro, cordial e objetivo no padrão da Subseção de Contratos da BASM, sem usar travessões duplos.",
+            instructions: "Ajuste para português claro, cordial e objetivo no padrão da Subseção de Contratos da BASM, sem usar travessões duplos. Devolva apenas o corpo do e-mail em texto puro, com parágrafos separados por uma linha em branco, saudação e despedida em linhas próprias, sem markdown, sem títulos, sem comentários e sem explicações.",
           },
         });
         const d = res?.data;
-        refined = String(d?.text || d?.result || d?.reply || "").trim();
+        refined = sanitizeAiEmailText(d?.text || d?.result || d?.reply || d?.body || d?.body_text || "");
       }
       if (!refined) {
-        refined = raw
-          .replace(/C[eé]lula\s+de\s+Contratos/gi, "Subseção de Contratos")
-          .replace(/[—–]{2,}/g, "—")
-          .replace(/--+/g, "-")
-          .replace(/[ \t]{2,}/g, " ")
-          .trim();
+        refined = sanitizeAiEmailText(raw);
       }
-      if (zm.composer) {
-        zm.composer.body = refined;
+      if (zm.composer && zm.composer === composerRef) {
+        zm.composer.body = refined || sanitizeAiEmailText(raw);
         toast("Texto ajustado.");
       }
     } catch (_) {
-      if (zm.composer) {
-        zm.composer.body = raw
-          .replace(/C[eé]lula\s+de\s+Contratos/gi, "Subseção de Contratos")
-          .replace(/[—–]{2,}/g, "—")
-          .replace(/--+/g, "-");
+      if (zm.composer && zm.composer === composerRef) {
+        zm.composer.body = sanitizeAiEmailText(raw);
         toast("Ajuste básico aplicado localmente.");
       }
     } finally {
-      if (zm.composer) {
+      if (zm.composer && zm.composer === composerRef) {
         zm.composer.aiBusy = false;
         rerender();
       }
     }
+  }
+
+  function snapshotComposer() {
+    if (!zm.composer) return null;
+    const c = zm.composer;
+    return {
+      ...c,
+      toChips: Array.isArray(c.toChips) ? c.toChips.slice() : [],
+      ccChips: Array.isArray(c.ccChips) ? c.ccChips.slice() : [],
+      bccChips: Array.isArray(c.bccChips) ? c.bccChips.slice() : [],
+      attachments: Array.isArray(c.attachments) ? c.attachments.slice() : [],
+      originalAttachments: Array.isArray(c.originalAttachments) ? c.originalAttachments.slice() : [],
+      sending: false,
+      savingDraft: false,
+      aiBusy: false,
+    };
+  }
+
+  function makeOpKey(prefix) {
+    return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  function buildReplyPayloadFromMessage(msg, bodyText) {
+    if (!msg) return null;
+    const id = String(msg.id || "");
+    const targetAccount = getTargetAccountForMsg(msg);
+    const cleanSubj = String(msg.subject || "Sem assunto").trim().replace(/^(?:(?:re|res|enc|fwd)\s*:\s*)+/i, "").trim() || "Sem assunto";
+    const refsParts = [String(msg.thread_id || "").trim(), String(msg.message_id || "").trim()].filter(Boolean);
+    return {
+      mode: "reply",
+      account: targetAccount,
+      to: parseEmailTokens(msg.from_email || ""),
+      cc: [],
+      bcc: [],
+      subject: `Re: ${cleanSubj}`,
+      body_text: String(bodyText || "").trim(),
+      in_reply_to: String(msg.message_id || "").trim(),
+      references: Array.from(new Set(refsParts)).join(" "),
+      message_uuid: id,
+      reply_to_uuid: id,
+      forward_source_uuid: "",
+      include_original_attachments: false,
+      attachments: [],
+    };
   }
 
   async function sendEmailFromComposer() {
@@ -1702,22 +2043,40 @@
       return false;
     }
 
-    zm.composer.sending = true;
+    const composerSnapshot = snapshotComposer();
+    const opKey = makeOpKey("send");
+    const acctShort = formatTargetAccountShort(payload.account);
     zm.composer.error = "";
+    zm.pendingOps[opKey] = {
+      kind: "send_email",
+      label: `Enviando e-mail para ${(payload.to || []).join(", ") || acctShort}…`,
+      msgId: payload.message_uuid,
+      account: payload.account,
+      startedAt: Date.now(),
+    };
+    zm.composer = null;
     rerender();
+    toast("Enviando e-mail…");
 
     const job = await enqueueZimbraJob("send_email", payload, { mode: "read_only" });
     if (!job) {
-      if (zm.composer) {
-        zm.composer.sending = false;
-        zm.composer.error = zm.lastSyncDiagError || "Não foi possível enfileirar o envio no agente local.";
-        rerender();
+      delete zm.pendingOps[opKey];
+      if (!zm.composer && composerSnapshot) {
+        zm.composer = {
+          ...composerSnapshot,
+          error: zm.lastSyncDiagError || "Não foi possível enfileirar o envio no agente local.",
+        };
       }
+      rerender();
       return false;
     }
-    const acctShort = formatTargetAccountShort(payload.account);
-    toast(`Enviando e-mail via ${acctShort}…`);
-    watchJob(job.id, { type: "send_email", msgId: payload.message_uuid, targetLabel: acctShort });
+    watchJob(job.id, {
+      type: "send_email",
+      msgId: payload.message_uuid,
+      targetLabel: acctShort,
+      opKey,
+      composerSnapshot,
+    });
     return true;
   }
 
@@ -1736,24 +2095,42 @@
       return false;
     }
 
-    zm.composer.savingDraft = true;
+    const composerSnapshot = snapshotComposer();
+    const opKey = makeOpKey("draft");
+    const acctShort = formatTargetAccountShort(payload.account);
     zm.composer.error = "";
     if (payload.message_uuid) zm.busyIds[payload.message_uuid] = "draft";
+    zm.pendingOps[opKey] = {
+      kind: "draft",
+      label: "Salvando rascunho…",
+      msgId: payload.message_uuid,
+      account: payload.account,
+      startedAt: Date.now(),
+    };
+    zm.composer = null;
     rerender();
+    toast(`Salvando rascunho em ${acctShort}…`);
 
     const job = await enqueueZimbraJob("save_draft", payload, { mode: "read_only" });
     if (!job) {
-      if (zm.composer) {
-        zm.composer.savingDraft = false;
-        zm.composer.error = zm.lastSyncDiagError || "Não foi possível enfileirar o rascunho no agente local.";
+      delete zm.pendingOps[opKey];
+      if (!zm.composer && composerSnapshot) {
+        zm.composer = {
+          ...composerSnapshot,
+          error: zm.lastSyncDiagError || "Não foi possível enfileirar o rascunho no agente local.",
+        };
       }
       if (payload.message_uuid) delete zm.busyIds[payload.message_uuid];
       rerender();
       return false;
     }
-    const acctShort = formatTargetAccountShort(payload.account);
-    toast(`Salvando rascunho em ${acctShort}…`);
-    watchJob(job.id, { type: "draft", msgId: payload.message_uuid, targetLabel: acctShort });
+    watchJob(job.id, {
+      type: "draft",
+      msgId: payload.message_uuid,
+      targetLabel: acctShort,
+      opKey,
+      composerSnapshot,
+    });
     return true;
   }
 
@@ -1794,16 +2171,21 @@
 
     const targetAccount = getTargetAccountForMsg(msg);
     const targetShort = formatTargetAccountShort(targetAccount);
-
+    const prevStatus = msg.triage_status;
+    const prevSuggested = msg.ai_suggested_reply;
+    const prevEdit = zm.suggestedEdits[id];
     msg.ai_suggested_reply = replyText;
-    if (sb()) {
-      try {
-        await sb().from("zimbra_messages").update({ ai_suggested_reply: replyText }).eq("id", id);
-      } catch (_) {}
-    }
-
+    msg.triage_status = "draft_created";
     zm.busyIds[id] = "draft";
     if (!opts.silent) rerender();
+
+    // Atualização remota do texto sugerido não bloqueia o salvamento do rascunho.
+    if (sb()) {
+      try {
+        sb().from("zimbra_messages").update({ ai_suggested_reply: replyText }).eq("id", id)
+          .then(() => {}, () => {});
+      } catch (_) {}
+    }
 
     const job = await enqueueZimbraJob(
       "create_zimbra_draft",
@@ -1817,6 +2199,9 @@
 
     if (!job) {
       delete zm.busyIds[id];
+      msg.triage_status = prevStatus;
+      msg.ai_suggested_reply = prevSuggested;
+      if (prevEdit !== undefined) zm.suggestedEdits[id] = prevEdit;
       if (!opts.silent) rerender();
       return false;
     }
@@ -1824,8 +2209,72 @@
     if (!opts.silent) {
       toast(`Salvando rascunho em ${targetShort}…`);
     }
-    watchJob(job.id, { type: "draft", msgId: id, targetLabel: targetShort });
+    watchJob(job.id, { type: "draft", msgId: id, targetLabel: targetShort, prevStatus });
     if (!opts.silent) rerender();
+    return true;
+  }
+
+  async function sendSuggestedDraft(msgId) {
+    const id = String(msgId || "");
+    const msg = zm.messages.find((m) => String(m.id) === id);
+    if (!msg) return false;
+    if (zm.busyIds[id] === "sending" || zm.busyIds[id] === "draft") return false;
+    const txt = String(
+      zm.suggestedEdits[id] !== undefined ? zm.suggestedEdits[id] : (msg.ai_suggested_reply || "")
+    ).trim();
+    if (!txt) {
+      openComposer(id, "reply");
+      toast("Escreva o texto da resposta antes de enviar.");
+      return false;
+    }
+    if (zm.agentChecked && !zm.agentOnline) {
+      toast("Agente local (scont-agent) offline neste Mac. Inicie o agente para enviar via correio institucional.");
+      return false;
+    }
+    const payload = buildReplyPayloadFromMessage(msg, txt);
+    if (!payload || !payload.to.length) {
+      openComposer(id, "reply");
+      toast("Revise o destinatário no editor antes de enviar.");
+      return false;
+    }
+
+    const targetShort = formatTargetAccountShort(payload.account);
+    const opKey = makeOpKey("send");
+    const suggestedSnapshot = {
+      msgId: id,
+      previousReply: msg.ai_suggested_reply,
+      prevSuggestedEdit: zm.suggestedEdits[id],
+    };
+    zm.busyIds[id] = "sending";
+    zm.suggestedEdits[id] = "";
+    msg.ai_suggested_reply = "";
+    zm.pendingOps[opKey] = {
+      kind: "send_email",
+      label: `Enviando e-mail para ${(payload.to || []).join(", ") || targetShort}…`,
+      msgId: id,
+      account: payload.account,
+      startedAt: Date.now(),
+    };
+    rerender();
+    toast("Enviando e-mail…");
+
+    const job = await enqueueZimbraJob("send_email", payload, { mode: "read_only" });
+    if (!job) {
+      delete zm.busyIds[id];
+      delete zm.pendingOps[opKey];
+      msg.ai_suggested_reply = suggestedSnapshot.previousReply;
+      if (suggestedSnapshot.prevSuggestedEdit !== undefined) zm.suggestedEdits[id] = suggestedSnapshot.prevSuggestedEdit;
+      else delete zm.suggestedEdits[id];
+      rerender();
+      return false;
+    }
+    watchJob(job.id, {
+      type: "send_email",
+      msgId: id,
+      targetLabel: targetShort,
+      opKey,
+      suggestedSnapshot,
+    });
     return true;
   }
 
@@ -1999,7 +2448,7 @@
     const tel = await refreshAgentHealth();
     if (zm.agentChecked && !tel.online) {
       zm.syncBusy = false;
-      zm.lastSyncDiagError = "Daemon local (scont-agent) offline neste Mac. Inicie ou reinicie o agente para sincronizar via imap.fab.mil.br:993.";
+      zm.lastSyncDiagError = "Agente local offline neste computador. Inicie o serviço para atualizar os e-mails.";
       toast(zm.lastSyncDiagError);
       rerender();
       return;
@@ -2012,7 +2461,7 @@
       return;
     }
     zm.syncJobId = job.id;
-    toast("Sincronização solicitada ao scont-agent (imap.fab.mil.br:993)…");
+    toast("Atualizando caixa de e-mail…");
     watchJob(job.id, { type: "sync" });
     rerender();
   }
@@ -2143,7 +2592,7 @@
     return `
       <div class="sg-topbar zm-desk-topbar">
         <div class="sg-topbar-left">
-          <span class="sg-sess-dot-pill ${pillCls}" title="Status do coletor IMAP (imap.fab.mil.br:993)">
+          <span class="sg-sess-dot-pill ${pillCls}" title="Status da conexão com o correio institucional">
             <span class="sg-dot" aria-hidden="true"></span>
             <span>${esc(pillText)}</span>
           </span>
@@ -2722,12 +3171,27 @@
     `;
   }
 
+  function renderPendingOpsHTML() {
+    const ops = Object.values(zm.pendingOps || {});
+    if (!ops.length) return "";
+    return `
+      <div class="zm-pending-ops" role="status" aria-live="polite">
+        ${ops.map((op) => `
+          <div class="zm-pending-op ${op.kind === "draft" ? "is-draft" : "is-send"}">
+            <span class="zm-pending-dot" aria-hidden="true"></span>
+            <span>${esc(op.label || (op.kind === "draft" ? "Salvando rascunho…" : "Enviando e-mail…"))}</span>
+          </div>`).join("")}
+      </div>
+    `;
+  }
+
   function renderDetailHTML(msg) {
     if (zm.composer && zm.composer.mode === "new") {
       return renderComposerHTML(null);
     }
     if (!msg) {
       return `
+        ${renderPendingOpsHTML()}
         <div class="zm-detail-empty">
           <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
           <div class="zm-empty-title">Selecione um e-mail para ler</div>
@@ -2749,6 +3213,8 @@
     const bodyText = String(msg.body_text || msg.body_clean || msg.body_snippet || "").trim();
     const useHtmlFrame = Boolean(rawHtml);
     const htmlSource = rawHtml;
+    const threadMessages = getThreadMessages(msg);
+    const hasThread = threadMessages.length > 1;
     const summaryText = String(msg.ai_summary || "").trim();
     const suggestedReply = String(
       zm.suggestedEdits[id] !== undefined ? zm.suggestedEdits[id] : (msg.ai_suggested_reply || "")
@@ -2769,6 +3235,7 @@
     const prioLabel = prioKey === "alta" ? "Prioridade alta" : (prioKey === "media" ? "Prioridade média" : "");
 
     return `
+      ${renderPendingOpsHTML()}
       <div class="zm-detail-toolbar">
         <div class="zm-detail-actions-primary">
           <button type="button" class="sg-primary-btn sm" title="Responder ao remetente" onclick="window.SCONT_ZIMBRA_HUB.openComposer('${esc(id)}','reply')">
@@ -2876,11 +3343,13 @@
 
         ${renderAttachmentsRowHTML(msg)}
 
-        <div class="zm-body-card">
-          ${useHtmlFrame
-            ? `<iframe class="zm-email-iframe" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" title="Corpo do e-mail" srcdoc="${esc(buildEmailSrcDoc(htmlSource))}" onload="window.SCONT_ZIMBRA_HUB.resizeEmailFrame(this)"></iframe>`
-            : formatPlainEmailBodyHtml(bodyText)}
-        </div>
+        ${hasThread
+          ? renderThreadSectionHTML(msg, threadMessages)
+          : `<div class="zm-body-card">
+              ${useHtmlFrame
+                ? `<iframe class="zm-email-iframe" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" title="Corpo do e-mail" srcdoc="${esc(buildEmailSrcDoc(htmlSource))}" onload="window.SCONT_ZIMBRA_HUB.resizeEmailFrame(this)"></iframe>`
+                : formatPlainEmailBodyHtml(bodyText)}
+            </div>`}
       </section>
 
       ${hasSuggested && (!zm.composer || zm.composer.msgId !== id) ? `
@@ -2897,13 +3366,16 @@
             oninput="window.SCONT_ZIMBRA_HUB.updateSuggestedDraft('${esc(id)}', this.value)"
           >${esc(suggestedReply)}</textarea>
           <div class="zm-inline-editor-actions">
-            <button type="button" class="sg-primary-btn sm" ${busy === "draft" ? "disabled" : ""} onclick="window.SCONT_ZIMBRA_HUB.saveSuggestedDraft('${esc(id)}')">
+            <button type="button" class="sg-primary-btn sm" ${busy === "sending" || busy === "draft" ? "disabled" : ""} onclick="window.SCONT_ZIMBRA_HUB.sendSuggestedDraft('${esc(id)}')">
+              ${busy === "sending" ? "Enviando…" : "Enviar direto"}
+            </button>
+            <button type="button" class="sg-secondary-btn sm" ${busy === "draft" || busy === "sending" ? "disabled" : ""} onclick="window.SCONT_ZIMBRA_HUB.saveSuggestedDraft('${esc(id)}')">
               ${busy === "draft" ? "Salvando rascunho…" : `Salvar rascunho (${esc(targetShort)})`}
             </button>
             <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_ZIMBRA_HUB.openComposer('${esc(id)}','reply')">
               Abrir no editor completo
             </button>
-            <span class="sg-composer-hint">Salva apenas em Rascunhos (sem envio automático).</span>
+            <span class="sg-composer-hint">Revise o texto: "Enviar direto" envia agora; salvar mantém apenas em Rascunhos.</span>
           </div>
         </section>` : ""}
 
@@ -3255,6 +3727,7 @@
     zm.entityLinks = []; zm.entityLinksAvailable = true;
     zm.channel?.stopWatch?.();
     zm.messages = []; zm.loaded = false; zm.composer = null; zm.selectedId = "";
+    zm.pendingOps = {}; zm.threadOpen = {};
     if (zm.channel && sb()) {
       try { sb().removeChannel(zm.channel); } catch (_) {}
       zm.channel = null;
@@ -3284,6 +3757,12 @@
 
   function updateSuggestedDraft(msgId, val) {
     zm.suggestedEdits[String(msgId)] = String(val || "");
+  }
+
+  function onThreadToggle(msgId, open) {
+    const id = String(msgId || "");
+    if (!id) return;
+    zm.threadOpen[id] = Boolean(open);
   }
 
   function saveSuggestedDraft(msgId) {
@@ -3403,8 +3882,12 @@
     toggleInlineAttachment,
     updateSuggestedDraft,
     saveSuggestedDraft,
+    sendSuggestedDraft,
+    onThreadToggle,
     formatSnippet: text => mailInline(text, false),
     resizeEmailFrame,
+    sanitizeAiEmailText,
+    getThreadMessages,
     syncBatchBarPortal,
     diagnoseSyncError,
     getHubContactSuggestions,
