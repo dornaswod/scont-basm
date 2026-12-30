@@ -253,9 +253,77 @@ if (scriptMatch) {
     { doc: '900071', nome: 'Demanda sem palavra-chave contratual', fluxo: 'Rotina', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: '', historicoSiloms: [], setorAtual: 'SCONT', ugAtual: 'BASM', coluna: 'scont' },
     team
   );
-  assert(inScopeBySector.inScope === true && inScopeBySector.memberId === 'u-aguiar', 'Subprocesso no setor SCONT permanece no escopo operacional');
+  assert(inScopeBySector.inScope === true && inScopeBySector.bucket === 'na_caixa' && inScopeBySector.memberId === 'u-aguiar', 'Subprocesso no setor SCONT permanece em na_caixa (escopo operacional)');
   assert(intel.isSubprocessInScontScope({ nome: 'Conferência de Empenho 2026NE001510' }) === true, 'Helper reconhece empenho como escopo da Subseção de Contratos');
   assert(intel.isSubprocessInScontScope({ nome: 'TERMO DE TRANSMISSÃO E ASSUNÇÃO DE CARGO - CMDGLOG' }) === false, 'Helper exclui assunção de cargo do escopo da Subseção de Contratos');
+
+  // Regra 4c: 4 buckets de competência (na_caixa, acompanhamento, radar_pre_contrato, fora_escopo)
+  const cc42 = {
+    doc: '888397',
+    pag: '67273.006621/2026-13',
+    nome: 'CC 42/2026 - AQUISIÇÃO E INSTALAÇÃO DOS ELEVADORES',
+    fluxo: '1 - SLC 1 - Pré CJU',
+    tipo: 'Rotina',
+    cjuStatus: 'nao_necessita',
+    setorAtual: 'SETOR SOLICITANTE',
+    ugAtual: 'BASM',
+    coluna: 'basm',
+    diasParado: 94,
+    historicoSiloms: [{ setor_ug: 'SLC-1', texto: 'Pré-CJU' }],
+  };
+  const cc42Scope = intel.classifyScontScope(cc42);
+  const cc42Sug = intel.suggestAssigneeForProcess(cc42, team);
+  assert(cc42Scope.bucket === 'radar_pre_contrato' && cc42Scope.inScope === false && cc42Scope.shouldAlert === false, 'CC 42/2026 (1 - SLC 1 - Pré CJU, SETOR SOLICITANTE) vai para radar_pre_contrato sem alerta');
+  assert(cc42Sug.memberId === null && cc42Sug.inScope === false && cc42Sug.isRadar === true, 'CC 42/2026 no Radar Pré-Contratual não sugere responsável mesmo citando CJU');
+
+  const pregoeiroScope = intel.classifyScontScope({
+    doc: '896701',
+    nome: 'PR13/2026 - AQUISIÇÃO DE INSTRUMENTOS MUSICAIS',
+    fluxo: 'SLC - Pregoeiro - Fase Externa Licitações + LV III',
+    setorAtual: 'PREGOEIROS',
+    coluna: 'basm',
+  });
+  assert(pregoeiroScope.bucket === 'radar_pre_contrato' && pregoeiroScope.shouldAlert === false, 'PREGOEIROS vai para radar_pre_contrato sem alerta');
+
+  const sregScope = intel.classifyScontScope({
+    doc: '899802',
+    nome: 'TERMO DE TRANSMISSÃO E ASSUNÇÃO DE CARGO - ETEC',
+    fluxo: 'SREG - COM DIRIGENTE MÁXIMO',
+    setorAtual: 'GESTORES - DOCS SREG',
+    coluna: 'basm',
+  });
+  assert(sregScope.bucket === 'fora_escopo' && sregScope.inScope === false, 'GESTORES - DOCS SREG fica em fora_escopo');
+
+  const suprScope = intel.classifyScontScope({
+    doc: '888904',
+    nome: 'SUPRIMENTO DE FUNDOS - PROJETO DE FALCOARIA',
+    fluxo: 'SUPRIMENTO DE FUNDOS',
+    setorAtual: 'SLC-2',
+    coluna: 'basm',
+  });
+  assert(suprScope.bucket === 'fora_escopo' && suprScope.inScope === false, 'SUPRIMENTO DE FUNDOS fica em fora_escopo');
+
+  const acompScope = intel.classifyScontScope({
+    doc: '890889',
+    nome: '1º APOSTILAMENTO CTT 030/BASM/2023',
+    fluxo: 'CCO - Alteração contratual',
+    setorAtual: 'FISCAL DE CONTRATO',
+    coluna: 'basm',
+    historicoSiloms: [{ setor_ug: 'Célula de Contratos', texto: 'Encaminhado ao fiscal.' }],
+  });
+  assert(acompScope.bucket === 'acompanhamento' && acompScope.inScope === true && acompScope.isActiveInbox === false, 'Processo já tramitado na SCONT vai para acompanhamento passivo');
+
+  const agriRadarScope = intel.classifyScontScope({
+    doc: '891263',
+    nome: 'AQUISIÇÃO DE GÊNEROS DA AGRICULTURA FAMILIAR',
+    fluxo: 'SLC 1 - Agricultura Familiar - Contrata + Brasil',
+    setorAtual: 'SETOR SOLICITANTE',
+    temContratoVigentePag: true,
+    coluna: 'basm',
+  });
+  assert(agriRadarScope.bucket === 'radar_pre_contrato' && agriRadarScope.inScope === false, 'Agricultura Familiar sem passagem pela SCONT permanece em radar_pre_contrato');
+
+  assert(idxHtml.includes('radar-pre-card') && idxHtml.includes('A chegar · Radar Pré-Contratual') && idxHtml.includes('ScontMotion.flipAccordion'), 'Quadro renderiza bloco colapsável "A chegar · Radar Pré-Contratual" com flipAccordion');
 
   assert(idxHtml.includes('ScontMotion.reasoningMount') && idxHtml.includes('team-escalation-note'), 'index.html usa reasoningMount (reasoning scroll) para IA e exibe nota discreta de escalonamento');
 }

@@ -10562,3 +10562,161 @@ textarea,
     justify-content: center;
   }
 }
+
+/* ==========================================================================
+   Radar Pré-Contratual ("A chegar") — bloco colapsável discreto no Quadro
+   ========================================================================== */
+.radar-pre-slot {
+  width: 100%;
+  flex-shrink: 0;
+  padding: 6px clamp(12px, 1.6vw, 24px) 10px;
+}
+.radar-pre-card {
+  width: 100%;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(11, 31, 58, 0.09);
+  box-shadow: 0 2px 10px rgba(11, 31, 58, 0.04);
+  overflow: hidden;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.radar-pre-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: #1F324B;
+  font-family: "Helvetica Neue", Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif;
+  transition: background 0.18s ease;
+}
+.radar-pre-head:hover {
+  background: rgba(11, 42, 82, 0.035);
+}
+.radar-pre-ico {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(86, 104, 126, 0.10);
+  color: #4B5F78;
+}
+.radar-pre-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.radar-pre-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1B2D45;
+  letter-spacing: -0.01em;
+}
+.radar-pre-count {
+  color: #56687E;
+  font-weight: 500;
+}
+.radar-pre-sub {
+  font-size: 11.5px;
+  color: #65768C;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.radar-pre-head .mo-chev {
+  flex: 0 0 auto;
+  color: #65768C;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.radar-pre-card.is-expanded .radar-pre-head .mo-chev {
+  transform: rotate(180deg);
+}
+.radar-pre-body {
+  border-top: 1px solid rgba(11, 31, 58, 0.07);
+  padding: 6px 10px 10px;
+  max-height: 36vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.radar-pre-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 6px;
+}
+.radar-pre-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(11, 31, 58, 0.06);
+  background: rgba(248, 250, 253, 0.9);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.radar-pre-row:hover {
+  background: #FFFFFF;
+  border-color: rgba(11, 42, 82, 0.14);
+}
+.radar-pre-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.radar-pre-row-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #1F324B;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.radar-pre-row-meta {
+  font-size: 11px;
+  color: #6B7C91;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.radar-pre-row-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.radar-pre-sector {
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(86, 104, 126, 0.09);
+  color: #4A5E75;
+  white-space: nowrap;
+}
+.radar-pre-days {
+  font-size: 10.5px;
+  color: #77879B;
+  white-space: nowrap;
+}
+@media (max-width: 767px) {
+  .radar-pre-slot { padding: 10px 0 18px; }
+  .radar-pre-body { max-height: none; }
+  .radar-pre-sub { white-space: normal; line-height: 1.3; }
+  .radar-pre-list { grid-template-columns: 1fr; }
+}

@@ -10,17 +10,17 @@
   <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: dark)" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=75" />
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=75" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=75" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=76" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=76" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=76" />
   <title>Subseção de Contratos</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
-  <script src="icons.js?v=75"></script>
+  <script src="icons.js?v=76"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=75"></script>
+  <script defer src="motion.js?v=76"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -3795,7 +3795,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="motion.css?v=75" />
+  <link rel="stylesheet" href="motion.css?v=76" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -4099,7 +4099,8 @@
       dispatchLogs: [],
       handoffsByProc: {},
       aiAssignCache: {},
-      processHistoryCache: {}
+      processHistoryCache: {},
+      competenciaByDoc: {}
     };
 
     const ui = {
@@ -4125,6 +4126,7 @@
       redistMemberId: null,
       chargeClosing: 'Atenciosamente',
       showPauseForm: false,
+      radarPreExpanded: false,
       ignoredSuggestions: new Set()
     };
 
@@ -4380,7 +4382,21 @@
         onLeave: false,
         completedDays: []
       };
-      state.processes = (payload.processesData || []).map(mapProcessRow);
+      const compMap = {};
+      if (Array.isArray(payload.competenciaData)) {
+        payload.competenciaData.forEach(c => {
+          const docKey = String(c?.nr_documento || '').trim();
+          if (docKey) compMap[docKey] = c;
+        });
+      } else if (payload.competenciaByDoc && typeof payload.competenciaByDoc === 'object') {
+        Object.assign(compMap, payload.competenciaByDoc);
+      }
+      state.competenciaByDoc = compMap;
+      state.processes = (payload.processesData || []).map(r => {
+        const docKey = String(r?.nr_documento || '').trim();
+        const comp = compMap[docKey];
+        return mapProcessRow(comp ? { ...r, ...comp } : r);
+      });
       state.movements = (payload.movementsData || []).map(mapMovementRow);
     }
 
@@ -4540,17 +4556,20 @@
           { data: profilesData },
           { data: processesData, error: procErr },
           { data: movementsData },
-          { data: logsData }
+          { data: logsData },
+          compRes
         ] = await Promise.all([
           sb.from('settings').select('*').eq('id', 1).maybeSingle(),
           sb.from('holidays').select('data'),
           sb.from('profiles').select('*').eq('ativo', true).order('posto_grad'),
           sb.from('processes').select(PROCESS_SELECT_COLS).or('coluna_kanban.neq.arquivado,cju_status.eq.enviado_cju,cju_confirmacao_pendente.eq.true,ultimo_despacho_texto.ilike.%CJU%,ultimo_despacho_texto.ilike.%consultoria jur%,ultimo_despacho_texto.ilike.%AGU%').order('dias_uteis_parado', { ascending: false }),
           sb.from('movements').select('*').order('detectado_em', { ascending: false }).limit(80),
-          sb.from('dispatch_logs').select('militar_id, dias_uteis').limit(400)
+          sb.from('dispatch_logs').select('militar_id, dias_uteis').limit(400),
+          sb.from('v_processos_competencia_scont').select('nr_documento,passou_pela_scont,tem_contrato_vigente_pag,competencia_scont').then(r => r, () => ({ data: null }))
         ]);
 
         if (procErr) throw procErr;
+        const competenciaData = compRes && Array.isArray(compRes.data) ? compRes.data : null;
 
         applyHydratedPayload({
           settingsData,
@@ -4558,7 +4577,8 @@
           profilesData,
           processesData,
           movementsData,
-          logsData
+          logsData,
+          competenciaData
         });
 
         try {
@@ -4569,7 +4589,8 @@
             profilesData,
             processesData,
             movementsData,
-            logsData
+            logsData,
+            competenciaData
           }));
         } catch {}
 
@@ -4630,6 +4651,9 @@
         arquivadoSiloms: Boolean(r.arquivado_siloms),
         cjuConfirmacaoPendente: Boolean(r.cju_confirmacao_pendente),
         naMinhaCaixa: [r.na_minha_caixa, r.in_my_inbox, r.meu_perfil, r.in_inbox].find(v => typeof v === 'boolean'),
+        passouPelaScont: typeof r.passou_pela_scont === 'boolean' ? r.passou_pela_scont : null,
+        temContratoVigentePag: typeof r.tem_contrato_vigente_pag === 'boolean' ? r.tem_contrato_vigente_pag : null,
+        competenciaDb: r.competencia_scont || null,
         ugAtual: r.ug_atual || 'BASM',
         setorAtual: r.setor_atual || 'SCONT',
         diasParado: Number(r.dias_uteis_parado ?? 0),
@@ -4992,9 +5016,28 @@
     }
 
     function getBaseProcesses() {
+      const workdesk = (state.processes || []).filter(p => {
+        const b = getProcessCompetencia(p);
+        return b === 'na_caixa' || b === 'acompanhamento';
+      });
       return ui.showEmpenhos
-        ? state.processes
-        : state.processes.filter(p => !isEmpenho(p));
+        ? workdesk
+        : workdesk.filter(p => !isEmpenho(p));
+    }
+
+    function getRadarPreContratoProcesses() {
+      const q = String(ui.kanbanSearch || '').trim().toLowerCase();
+      return (state.processes || [])
+        .filter(p => {
+          if (p.coluna === 'arquivado') return false;
+          if (getProcessCompetencia(p) !== 'radar_pre_contrato') return false;
+          if (q) {
+            const hay = `${p.doc || ''} ${p.pag || ''} ${p.nome || ''} ${p.setorAtual || ''} ${p.ugAtual || ''} ${p.fluxo || ''}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => Number(b.diasParado || 0) - Number(a.diasParado || 0) || String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
     }
 
     function getScopedProcesses() {
@@ -5547,11 +5590,25 @@
       if (isSnoozed(p)) {
         return { key: 'snoozed', label: `Pausado até ${fmtShortDateBR(p.pauseUntil)}`, color: '#56687E' };
       }
-      if (p.coluna === 'scont') {
+      const bucket = getProcessCompetencia(p);
+      if (bucket === 'radar_pre_contrato') {
+        return { key: 'radar', label: 'Pré-contratual', color: '#56687E' };
+      }
+      if (bucket === 'fora_escopo') {
+        return { key: 'out', label: 'Fora do escopo', color: '#8696AB' };
+      }
+      if (bucket === 'na_caixa' || p.coluna === 'scont') {
         const info = getProgressSlaInfo(p);
         if (info.overdue) return { key: 'overdue', label: `Sem andamento > ${info.windowDays}d`, color: '#B83227' };
         if (info.dueSoon || info.priorityOverride) return { key: 'attention', label: info.priorityOverride ? 'Prioridade máxima' : 'Atualizar em breve', color: '#A66308' };
         return { key: 'ontrack', label: 'Andamento em dia', color: '#1B7A50' };
+      }
+      // Acompanhamento passivo fora da caixa da Subseção de Contratos: não estoura SLA interno
+      if (bucket === 'acompanhamento') {
+        if (p.cjuStatus === 'enviado_cju') {
+          return { key: 'monitoring', label: 'Acompanhando na CJU', color: '#56687E' };
+        }
+        return { key: 'monitoring', label: 'Acompanhando fora', color: '#56687E' };
       }
       const sla = p.coluna === 'basm' ? Number(state.settings.sla_basm_dias || 5) : Number(state.settings.sla_externo_dias || 15);
       if (p.diasParado >= sla) return { key: 'overdue', label: 'Atrasado', color: '#B83227' };
@@ -5581,12 +5638,13 @@
 
     function getMemberStats(member) {
       const assignedAll = getBaseProcesses().filter(p => p.assigneeId === member.id);
-      const count = assignedAll.length;
-      const points = assignedAll.reduce((acc, p) => acc + (TYPE_META[p.tipo]?.weight || 1), 0);
+      const assignedInbox = assignedAll.filter(p => getProcessCompetencia(p) === 'na_caixa');
+      const count = assignedInbox.length;
+      const points = assignedInbox.reduce((acc, p) => acc + (TYPE_META[p.tipo]?.weight || 1), 0);
       const excluded = isExcludedFromEscalation(member);
       const overloaded = !excluded && (count > Number(state.settings.limite_processos || 3) || points > Number(state.settings.limite_pontos || 8));
       const leaveConflict = !excluded && Boolean(member.onLeave && count > 0);
-      const prioritizedQueue = assignedAll
+      const prioritizedQueue = assignedInbox
         .map(p => ({ p, sla: getProgressSlaInfo(p) }))
         .sort((a, b) => b.sla.urgencyScore - a.sla.urgencyScore || b.p.diasParado - a.p.diasParado);
       const staleCount = prioritizedQueue.filter(x => x.sla.overdue).length;
@@ -5702,63 +5760,178 @@
       return ops.find(m => rx.test(normAssignText(`${m.name || ''} ${m.shortName || ''}`))) || null;
     }
 
-    // Filtro de relevância: sugere atribuição à Subseção de Contratos somente para
-    // subprocessos contratuais/operacionais da própria Subseção; matérias administrativas alheias
-    // (transmissão/assunção de cargo, boletim, escala, férias etc.) ficam fora do escopo.
+    // Classificador definitivo em 4 buckets (espelha scont-agent/plugins/scont_relevance.py e v_processos_competencia_scont):
+    // - na_caixa: setor_atual pertence efetivamente à Subseção de Contratos
+    // - acompanhamento: fora da caixa agora, mas já tramitou na SCONT ou está ligado a contrato vigente em execução
+    // - radar_pre_contrato: pré-contratual (Pré-CJU, Pregoeiro, Dispensa, Agricultura Familiar, SLC 1 - Ajustes) — somente leitura
+    // - fora_escopo: matérias administrativas/alheias (SREG, Suprimento de Fundos, SFIN, boletim, escala, férias, cargo)
+    const SCONT_COMPETENCIA_BUCKETS = Object.freeze({
+      NA_CAIXA: 'na_caixa',
+      ACOMPANHAMENTO: 'acompanhamento',
+      RADAR_PRE_CONTRATO: 'radar_pre_contrato',
+      FORA_ESCOPO: 'fora_escopo'
+    });
+    const SCONT_SECTOR_RE = /\b(c[eé]lula de contratos|subse[cç][aã]o de contratos|gestor de contratos|s{1,2}cont|gsb-ei-slc)\b/i;
     const SCONT_OUT_OF_SCOPE_RULES = [
-      { label: 'Transmissão/assunção de cargo', re: /\b(transmissao|assuncao)\b.*\bcargo\b|\btermo de transmissao\b|\bassuncao de cargo\b/i },
+      { label: 'Transmissão/assunção de cargo', re: /\b(transmissao|assuncao)\b.*\bcargo\b|\btermo de transmissao\b|\bassuncao de cargo\b|\bpassagem de cargo\b|\bdesignacao de cargo\b/i },
+      { label: 'Suprimento de fundos', re: /\bsuprimento de fundos\b/i },
       { label: 'Boletim administrativo', re: /\bboletim\b(?!\s+de\s+medicao)/i },
       { label: 'Escala de serviço', re: /\bescala\b/i },
       { label: 'Férias', re: /\bferias\b/i },
       { label: 'Licença', re: /\blicenca\b/i },
+      { label: 'SREG / rotina administrativa', re: /\bsreg\b/i },
+      { label: 'SFIN / finanças', re: /\bfichas? de acesso\b.*\bgestor de financas\b/i },
       { label: 'Assunto administrativo de pessoal', re: /\b(promocao|transferencia|movimentacao de pessoal|lotacao|atestado medico|dispensa de servico|assuncao de funcao|curso de formacao|estagio|uniforme|rancho|alimentacao)\b/i }
     ];
-    const SCONT_SCOPE_RULES = [
-      { label: 'Contrato / licitação', re: /\b(contrato|contratual|contratacao|licitacao|pregao|ata de registro de precos|dispensa de licitacao|inexigibilidade|credenciamento)\b/i },
-      { label: 'Alteração contratual', re: /\b(aditivo|aditamento|apostilamento|apostila|reajuste|repactuacao|reequilibrio|prorrogacao|acrescimo|supressao)\b/i },
-      { label: 'Fiscalização / execução', re: /\b(fiscalizacao|fiscal|comissao fiscal|ateste|medicao|recebimento|execucao contratual|garantia contratual)\b/i },
-      { label: 'Empenho / pagamento', re: /\b(empenho|empenhos|nota de empenho|reforco|anulacao|liquidacao|pagamento|nota fiscal|comprovante|autuacao|epag)\b|\bne\b|\bnf\b/i },
-      { label: 'PAG / processo de contratos', re: /\bpag\b|\b\d{5}\.\d{6}\/\d{4}-\d{2}\b/i },
-      { label: 'Sanção / penalidade', re: /\b(sancao|penalidade|multa|advertencia|rescisao|defesa previa|impedimento|inidoneidade|notificacao)\b/i },
-      { label: 'Subseção de Contratos', re: /\b(subsecao de contratos|s{1,2}cont)\b/i }
+    const SCONT_OUT_OF_SCOPE_FLOW_RULES = [
+      { label: 'SREG / dirigente máximo', re: /\bsreg\s*-\s*com dirigente\b|\bdocs?\s+sreg\b/i },
+      { label: 'Suprimento de fundos', re: /\bsuprimento de fundos\b/i },
+      { label: 'SFIN / ajuste financeiro', re: /\bsfin\s*-\s*ajuste\b|\bsfin\b/i },
+      { label: 'PCM / SMI', re: /\bpcm\s*-\s*smi\b|\bsmi\s*-\s*ajustes\b/i },
+      { label: 'Cancelamento de RP', re: /\bcancelamentos?\s+de\s+rp\b/i }
     ];
+    const SCONT_PRE_CONTRACT_FLOW_RE = /(pre\s*-?\s*cju|pregoeiro|fase externa\s+licita|dispensa de licitacao|inexigibilidade|agricultura familiar|contrata\s*\+\s*brasil|cumprimento de parecer|slc\s*1\s*-\s*ajustes|\bslc\s*1\b)/i;
+    const SCONT_PRE_CONTRACT_HINT_RE = /\b(pre[\s-]*cju|cc\s*\d+\/\d{4}|pe\s*\d+\/\d{4}|pr\s*\d+(?:\/\d{4})?|dl\s*\d+\/\d{4}|dl\s+servico|inex(?:igibilidade)?\s*\d*|impugnacao do certame)\b/i;
+    const SCONT_PRE_CONTRACT_SECTOR_RE = /\b(pregoeiro[s]?|slc[\s-]*1|setor solicitante)\b/i;
+    const SCONT_EXEC_FLOW_RE = /(\bcco\b|alteracao contratual|conferencia de empenho|nota de empenho|fiscaliz|garantia contratual|prestacao de contas|encerramento|credenciamento|instrucao processual|ficha de autorizacao)/i;
+    const SCONT_SCOPE_RULES = [
+      { label: 'Contrato / contratação', re: /\b(contrato|contratual|contratacao|ata de registro de precos|credenciamento)\b/i },
+      { label: 'Alteração contratual', re: /\b(aditivo|aditamento|apostilamento|apostila|reajuste|repactuacao|reequilibrio|prorrogacao|acrescimo|supressao)\b/i },
+      { label: 'Fiscalização / execução', re: /\b(fiscalizacao|fiscal|comissao fiscal|ateste|medicao|recebimento|execucao contratual|garantia contratual|boletim de medicao)\b/i },
+      { label: 'Empenho / pagamento', re: /\b(empenho|empenhos|nota de empenho|reforco|anulacao|liquidacao|nota fiscal|comprovante|autuacao|epag)\b|\bne\b|\bnf\b/i },
+      { label: 'Sanção / penalidade', re: /\b(sancao|penalidade|multa|advertencia|rescisao|defesa previa|impedimento|inidoneidade)\b/i },
+      { label: 'Análise jurídica', re: /\b(cju|agu|parecer juridico|minuta juridica|instrucao juridica|analise juridica|juridico|juridica)\b/i },
+      { label: 'Subseção de Contratos', re: SCONT_SECTOR_RE }
+    ];
+    const SCONT_GENERIC_PRE_CONTRACT_OBJ_RE = /\b(licitacao|pregao|dispensa de licitacao|inexigibilidade|pre[\s-]*cju)\b/i;
+
+    function isScontSector(setorAtual, ugAtual = '') {
+      const setorNorm = normAssignText(setorAtual || '');
+      if (!setorNorm) return false;
+      if (SCONT_SECTOR_RE.test(setorNorm)) return true;
+      const ugNorm = normAssignText(ugAtual || '');
+      return Boolean(ugNorm && SCONT_SECTOR_RE.test(ugNorm));
+    }
+
+    function _pagDigitsNorm(pag) {
+      return String(pag || '').replace(/\D+/g, '');
+    }
+
+    function hasActiveContractForPag(pag) {
+      const digits = _pagDigitsNorm(pag);
+      if (!digits) return false;
+      const contratos = window.SCONT_SILOMS_HUB?.getContratos?.();
+      if (!Array.isArray(contratos) || !contratos.length) return false;
+      return contratos.some(c => _pagDigitsNorm(c?.pag) === digits && (!c?.status || /vigente|ativo/i.test(String(c.status))));
+    }
+
+    function _hasPassedThroughScont(p) {
+      if (p?.passouPelaScont === true || p?.tramitou_scont === true) return true;
+      if (p?.doc && state.competenciaByDoc?.[p.doc]?.passou_pela_scont === true) return true;
+      const histItems = Array.isArray(p?.historicoSiloms) ? p.historicoSiloms : [];
+      return histItems.some(h => SCONT_SECTOR_RE.test(normAssignText(`${h?.setor_ug || ''} ${h?.texto || ''} ${h?.resumo || ''} ${h?.despacho || ''}`)));
+    }
+
+    function _buildScopeResult(bucket, reason, explicitOutOfScope = null) {
+      const inScope = bucket === 'na_caixa' || bucket === 'acompanhamento';
+      return {
+        bucket,
+        inScope,
+        shouldAlert: inScope,
+        isActiveInbox: bucket === 'na_caixa',
+        isRadar: bucket === 'radar_pre_contrato',
+        explicitOutOfScope,
+        reason
+      };
+    }
 
     function classifyScontScope(p) {
+      const setorRaw = p?.setorAtual ?? p?.setor_atual ?? '';
+      const ugRaw = p?.ugAtual ?? p?.ug_atual ?? '';
+      const fluxoRaw = p?.fluxo ?? p?.fluxo_nome ?? '';
+      const nomeRaw = p?.nome ?? p?.nome_objeto ?? '';
+      const colRaw = String(p?.coluna ?? p?.coluna_kanban ?? '').trim().toLowerCase();
+
+      const setorNorm = normAssignText(setorRaw);
+      const fluxoNorm = normAssignText(fluxoRaw);
+      const nomeNorm = normAssignText(nomeRaw);
+      const titleNorm = normAssignText(`${nomeRaw} ${fluxoRaw}`);
       const histItems = Array.isArray(p?.historicoSiloms) ? p.historicoSiloms : [];
-      const titleNorm = normAssignText(`${p?.nome || ''} ${p?.fluxo || ''}`);
       const histNorm = normAssignText([
-        p?.despachoTexto || '',
-        ...histItems.slice(0, 8).map(h => `${h?.setor_ug || ''} ${h?.texto || ''}`)
+        p?.despachoTexto || p?.ultimo_despacho_texto || '',
+        ...histItems.slice(0, 12).map(h => `${h?.setor_ug || ''} ${h?.texto || ''} ${h?.resumo || ''} ${h?.despacho || ''}`)
       ].join(' '));
-      const allText = `${titleNorm} ${histNorm}`;
-      const outHit = SCONT_OUT_OF_SCOPE_RULES.find(rule => rule.re.test(allText));
+      const allText = `${titleNorm} ${histNorm}`.trim();
+      const flowAndSector = `${fluxoNorm} ${setorNorm}`.trim();
+
+      // Camada 1: Na caixa ativa da Subseção de Contratos
+      if (isScontSector(setorRaw, ugRaw) || (!setorNorm && (colRaw === 'scont' || colRaw === 'na_scont'))) {
+        return _buildScopeResult('na_caixa', 'Na caixa da Subseção de Contratos');
+      }
+
+      // Bloqueio explícito de fluxos/setores e matérias administrativas alheias
+      const outFlowHit = SCONT_OUT_OF_SCOPE_FLOW_RULES.find(rule => rule.re.test(flowAndSector));
+      if (outFlowHit) {
+        return _buildScopeResult('fora_escopo', `Fora do escopo da Subseção de Contratos (${outFlowHit.label})`, outFlowHit.label);
+      }
+
+      const passouScont = _hasPassedThroughScont(p);
+      const outHit = SCONT_OUT_OF_SCOPE_RULES.find(rule => rule.re.test(titleNorm) || (!passouScont && rule.re.test(allText)));
       if (outHit) {
-        return { inScope: false, explicitOutOfScope: outHit.label, reason: `Fora do escopo da Subseção de Contratos (${outHit.label})` };
+        return _buildScopeResult('fora_escopo', `Fora do escopo da Subseção de Contratos (${outHit.label})`, outHit.label);
       }
+
+      const dbComp = p?.competenciaDb || (p?.doc && state.competenciaByDoc?.[p.doc]?.competencia_scont) || null;
+      const temContrato = p?.temContratoVigentePag === true
+        || (p?.doc && state.competenciaByDoc?.[p.doc]?.tem_contrato_vigente_pag === true)
+        || hasActiveContractForPag(p?.pag);
+      const isPreContractFlow = SCONT_PRE_CONTRACT_FLOW_RE.test(fluxoNorm);
+      const isPreContractHint = SCONT_PRE_CONTRACT_HINT_RE.test(nomeNorm)
+        && (SCONT_PRE_CONTRACT_SECTOR_RE.test(setorNorm) || /^fluxo\s*#?4\b/i.test(fluxoNorm));
+      const isExecFlow = SCONT_EXEC_FLOW_RE.test(fluxoNorm);
+
+      // Camada 2: Acompanhamento (já tramitou na SCONT ou contrato vigente em fluxo contratual/execução)
+      if (passouScont || dbComp === 'acompanhamento') {
+        return _buildScopeResult('acompanhamento', 'Acompanhamento — já tramitou na Subseção de Contratos');
+      }
+      if (temContrato && isExecFlow) {
+        return _buildScopeResult('acompanhamento', 'Acompanhamento — contrato vigente em execução');
+      }
+
+      // Camada 3: Radar Pré-Contratual ("A Chegar")
+      if (isPreContractFlow || isPreContractHint || dbComp === 'radar_pre_contrato') {
+        let reason = 'Pré-contratual — aguardando instrução/licitação';
+        if (/pre[\s-]*cju/i.test(`${fluxoNorm} ${nomeNorm}`)) reason = 'Pré-contratual — Pré-CJU';
+        else if (/pregoeiro/i.test(flowAndSector)) reason = 'Pré-contratual — Fase Externa / Pregoeiro';
+        else if (/dispensa|inexigibilidade/i.test(fluxoNorm)) reason = 'Pré-contratual — Dispensa / Inexigibilidade';
+        else if (/agricultura familiar|contrata/i.test(fluxoNorm)) reason = 'Pré-contratual — Agricultura Familiar';
+        return _buildScopeResult('radar_pre_contrato', reason);
+      }
+
+      if (isExecFlow || (temContrato && !isPreContractFlow)) {
+        return _buildScopeResult('acompanhamento', 'Acompanhamento — fluxo contratual');
+      }
+
       const scopeHits = SCONT_SCOPE_RULES.filter(rule => rule.re.test(allText)).map(rule => rule.label);
-      const sectorText = normAssignText([
-        p?.setorAtual || '',
-        p?.ugAtual || '',
-        ...histItems.slice(0, 8).map(h => h?.setor_ug || '')
-      ].join(' '));
-      const sectorHit = /\b(s{1,2}cont|subsecao de contratos|gsb-ei-slc)\b/i.test(sectorText);
-      if (scopeHits.length || sectorHit || p?.coluna === 'scont') {
-        return {
-          inScope: true,
-          explicitOutOfScope: null,
-          reason: scopeHits[0] || 'Trâmite na Subseção de Contratos'
-        };
+      if (scopeHits.length && !/^fluxo\s*#?\d+$/i.test(fluxoNorm) && !/nao se aplica/i.test(nomeNorm)) {
+        return _buildScopeResult('acompanhamento', scopeHits[0]);
       }
-      return {
-        inScope: false,
-        explicitOutOfScope: null,
-        reason: 'Sem vínculo com o escopo da Subseção de Contratos'
-      };
+
+      if (SCONT_GENERIC_PRE_CONTRACT_OBJ_RE.test(nomeNorm)) {
+        return _buildScopeResult('radar_pre_contrato', 'Pré-contratual — licitação / dispensa');
+      }
+
+      // Camada 4: Fora de escopo
+      return _buildScopeResult('fora_escopo', 'Sem vínculo com o escopo da Subseção de Contratos');
+    }
+
+    function getProcessCompetencia(p) {
+      return classifyScontScope(p).bucket;
     }
 
     function isSubprocessInScontScope(p) {
       const scope = classifyScontScope(p);
-      return !scope.explicitOutOfScope && scope.inScope;
+      return scope.bucket === 'na_caixa' || scope.bucket === 'acompanhamento';
     }
 
     function suggestAssigneeForProcess(p, teamList = state.team) {
@@ -5785,16 +5958,19 @@
       });
 
       const scope = classifyScontScope(p);
-      const belongsToScont = !scope.explicitOutOfScope && (reasons.length > 0 || scope.inScope);
+      const belongsToScont = scope.bucket === 'na_caixa' || scope.bucket === 'acompanhamento';
       if (!belongsToScont) {
-        const outReason = scope.reason || 'Fora do escopo da Subseção de Contratos';
+        const isRadar = scope.bucket === 'radar_pre_contrato';
+        const outReason = scope.reason || (isRadar ? 'Pré-contratual — ainda fora da Subseção de Contratos' : 'Fora do escopo da Subseção de Contratos');
         return {
+          bucket: scope.bucket,
           inScope: false,
-          outOfScope: true,
-          outOfScopeCause: scope.explicitOutOfScope || 'sem_vinculo_scont',
+          outOfScope: !isRadar,
+          isRadar,
+          outOfScopeCause: scope.explicitOutOfScope || (isRadar ? 'radar_pre_contrato' : 'sem_vinculo_scont'),
           scopeReason: outReason,
-          profile: 'fora_escopo',
-          profileLabel: 'Fora do escopo',
+          profile: isRadar ? 'radar_pre_contrato' : 'fora_escopo',
+          profileLabel: isRadar ? 'A chegar (Pré-Contratual)' : 'Fora do escopo',
           targetLabel: 'Sem sugestão',
           member: null,
           memberId: null,
@@ -5826,8 +6002,10 @@
         : `${suggestedPrefix} ${targetName} (rotina operacional da Subseção de Contratos).`;
 
       return {
+        bucket: scope.bucket,
         inScope: true,
         outOfScope: false,
+        isRadar: false,
         outOfScopeCause: null,
         scopeReason: scope.reason || '',
         profile,
@@ -6305,6 +6483,11 @@
       LEGAL_DEMAND_TYPES,
       SCONT_SCOPE_RULES,
       SCONT_OUT_OF_SCOPE_RULES,
+      SCONT_COMPETENCIA_BUCKETS,
+      isScontSector,
+      hasActiveContractForPag,
+      getProcessCompetencia,
+      getRadarPreContratoProcesses,
       isExcludedFromEscalation,
       getOperationalTeam,
       classifyScontScope,
@@ -6492,7 +6675,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=75';
+          s.src = 'pag-pdf.js?v=76';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -6791,10 +6974,10 @@
         });
       });
 
-      // 2) SILOMS: subprocessos críticos, urgentes, acima do prazo ou parados na SCONT (exclui tarefas pessoais da urgência crítica)
+      // 2) SILOMS: subprocessos críticos, urgentes, acima do prazo ou parados APENAS na caixa ativa da SCONT
       const procs = Array.isArray(src.silomsProcs)
         ? src.silomsProcs
-        : (scopedProcesses || getScopedProcesses()).filter((p) => p.coluna === 'scont');
+        : (scopedProcesses || getScopedProcesses()).filter((p) => p.coluna === 'scont' && getProcessCompetencia(p) === 'na_caixa');
       procs.forEach((p) => {
         if (isPersonalOverviewItem(p)) return;
         const st = getProcessStatus(p);
@@ -7114,6 +7297,8 @@
         const cju = p.cjuStatus === 'enviado_cju';
         const cjuArchivePending = isPossibleCjuArchive(p);
         if (p.coluna === 'arquivado' && !cju && !cjuArchivePending) continue;
+        const compBucket = getProcessCompetencia(p);
+        if ((compBucket === 'radar_pre_contrato' || compBucket === 'fora_escopo') && !cjuArchivePending) continue;
         docs.set(String(p.doc), p);
         const status = getProcessStatus(p);
         const owner = getMember(p.assigneeId)?.shortName || 'Sem responsável';
@@ -7124,12 +7309,12 @@
           put(4, 'Arquivado no SILOMS · confirmar envio à CJU', 180 + p.diasParado, 'Envio à CJU');
           continue;
         }
-        if (p.coluna !== 'scont' || cju) put(2, cju ? 'Aguardando parecer da CJU' : (p.setorAtual || p.ugAtual || 'Em outro setor'), p.diasParado, cju ? 'CJU' : (p.setorAtual || p.ugAtual || ''));
+        if (compBucket !== 'na_caixa' || cju) put(2, cju ? 'Aguardando parecer da CJU' : (p.setorAtual || p.ugAtual || 'Em outro setor'), p.diasParado, cju ? 'CJU' : (p.setorAtual || p.ugAtual || ''));
         else if (p.etapaInterna === 'Revisão Gestor' || (p.assigneeId && p.assigneeId === getActiveProfile()?.id))
           put(0, 'Revisão da chefia', p.diasParado, p.doc ? 'Nº ' + p.doc : '');
         const days = cju && p.cjuExpectedDate ? (Date.parse(p.cjuExpectedDate.slice(0,10))-Date.parse(today))/86400000 : Infinity;
         if (days <= 7) put(1, 'Previsão CJU em ' + fmtShortDateBR(p.cjuExpectedDate), 100-days, 'Previsão CJU');
-        else if (['overdue','attention'].includes(status.key) || p.prioridade === 'urgente')
+        else if (compBucket === 'na_caixa' && (['overdue','attention'].includes(status.key) || p.prioridade === 'urgente'))
           put(1, 'Prazo interno · ' + status.label, p.diasParado, status.label || 'Urgente');
       }
       for (const d of window.SCONT_SIGADAER_HUB?.getOverviewItems?.() || []) {
@@ -8088,11 +8273,73 @@
       return { counts, visibleCount: visibleCols.length, html };
     }
 
+    function renderRadarPreContratoSectionHTML() {
+      const items = getRadarPreContratoProcesses();
+      if (!items.length) return '';
+      const isExpanded = Boolean(ui.radarPreExpanded);
+      const rIc = (name, size = 15) => (window.SCONT_ICONS ? window.SCONT_ICONS.icon(name, { size }) : '');
+      return `
+        <section class="radar-pre-card mo-morph-card ${isExpanded ? 'is-expanded' : ''}" id="radar-pre-card" aria-label="Radar pré-contratual">
+          <button type="button" class="radar-pre-head" aria-expanded="${isExpanded ? 'true' : 'false'}" aria-controls="radar-pre-body" onclick="toggleRadarPreContrato()">
+            <span class="radar-pre-ico" aria-hidden="true">${rIc('eye', 15)}</span>
+            <span class="radar-pre-copy">
+              <span class="radar-pre-title">A chegar · Radar Pré-Contratual <span class="radar-pre-count tabular">(${items.length})</span></span>
+              <span class="radar-pre-sub">Pré-CJU, Pregoeiro e Dispensa ainda fora da Subseção de Contratos · somente leitura</span>
+            </span>
+            <svg class="mo-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div id="radar-pre-body" class="radar-pre-body mo-card-detail-slot" ${isExpanded ? '' : 'hidden'}>
+            ${isExpanded ? `
+              <div class="radar-pre-list">
+                ${items.map(p => {
+                  const titleShort = String(p.nome || `Subprocesso ${p.doc}`).split(' — ')[0];
+                  const sectorTxt = p.setorAtual || p.ugAtual || 'Em instrução';
+                  const daysTxt = Number(p.diasParado || 0) > 0 ? `${p.diasParado}d no fluxo` : 'Atualizado hoje';
+                  return `
+                    <button type="button" class="radar-pre-row" onclick="openDetailSheet('${esc(p.doc)}')">
+                      <span class="radar-pre-row-main">
+                        <span class="radar-pre-row-title">${esc(titleShort)}</span>
+                        <span class="radar-pre-row-meta">#${esc(p.doc)}${p.pag ? ` · PAG ${esc(p.pag)}` : ''} · ${esc(p.fluxo || 'Pré-contratual')}</span>
+                      </span>
+                      <span class="radar-pre-row-side">
+                        <span class="radar-pre-sector">${esc(sectorTxt)}</span>
+                        <span class="radar-pre-days tabular">${esc(daysTxt)}</span>
+                      </span>
+                    </button>`;
+                }).join('')}
+              </div>
+            ` : ''}
+          </div>
+        </section>`;
+    }
+
+    function toggleRadarPreContrato() {
+      const cardEl = document.getElementById('radar-pre-card');
+      const next = !ui.radarPreExpanded;
+      const mutate = () => {
+        ui.radarPreExpanded = next;
+        const slot = document.getElementById('radar-pre-slot');
+        if (slot) slot.innerHTML = renderRadarPreContratoSectionHTML();
+      };
+      if (cardEl && window.ScontMotion && typeof window.ScontMotion.flipAccordion === 'function') {
+        window.ScontMotion.flipAccordion({
+          gridEl: cardEl.parentElement,
+          cardEl,
+          expanding: next,
+          mutate
+        });
+      } else {
+        mutate();
+      }
+    }
+
     function updateKanbanColumnsDOM() {
       const built = buildKanbanColumnsHTML();
       if (built.visibleCount > 0 && ui.kanbanCol >= built.visibleCount) {
         ui.kanbanCol = 0;
       }
+      const radarSlot = document.getElementById('radar-pre-slot');
+      if (radarSlot) radarSlot.innerHTML = renderRadarPreContratoSectionHTML();
       if (ui.actionQueue) {
         const queue = document.getElementById('kb-queue');
         if (queue) queue.innerHTML = built.html;
@@ -8164,7 +8411,7 @@
               <div class="sh-rem-header">
                 <div>
                   <h1 class="sh-rem-title">SILOMS</h1>
-                  <div class="sh-rem-sub">Subprocessos em andamento · ${base.length} itens</div>
+                  <div class="sh-rem-sub">Subprocessos na mesa · ${base.length} itens</div>
                 </div>
                 <button type="button" class="filter-chip ${ui.showEmpenhos ? 'active' : ''}" onclick="toggleEmpenhos()">
                   ${ui.showEmpenhos ? 'Com empenhos' : `+Empenhos (${totalEmp})`}
@@ -8224,6 +8471,7 @@
                       </button>`;
                   }).join('')}
                 </div>` : ''}
+              <div id="radar-pre-slot" class="radar-pre-slot">${renderRadarPreContratoSectionHTML()}</div>
             </div>
           </div>
         `;
@@ -8309,6 +8557,7 @@
 
           ${ui.actionQueue ? `<div id="kb-queue">${built.html}</div>` :
             `<div id="kanban-track" class="kanban-track" data-cols="${built.visibleCount}" style="--kanban-cols:${built.visibleCount};">${built.html}</div>`}
+          <div id="radar-pre-slot" class="radar-pre-slot">${renderRadarPreContratoSectionHTML()}</div>
         </div>
       `;
     }
@@ -9749,13 +9998,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=75';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=76';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=75';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=76';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -9763,7 +10012,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=75';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=76';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -9771,7 +10020,7 @@
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
-            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=75';
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=76';
             s4.onload = resolve; s4.onerror = reject;
             document.body.appendChild(s4);
           });
@@ -9779,7 +10028,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=75';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=76';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });
@@ -9787,7 +10036,7 @@
         if (!window.SCONT_EVENTOS) {
           await new Promise((resolve, reject) => {
             const se = document.createElement('script');
-            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=75';
+            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=76';
             se.onload = resolve; se.onerror = reject;
             document.body.appendChild(se);
           });

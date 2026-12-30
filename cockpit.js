@@ -4507,6 +4507,23 @@
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "movements" }, ({ new: mov }) => {
         if (!mov?.id || seenMov.has(mov.id)) return;
         seenMov.add(mov.id);
+        // Defesa em profundidade: nunca alerta no sininho para Radar Pré-Contratual ou fora do escopo
+        const intel = window.SCONT_TEAM_INTEL;
+        if (intel && typeof intel.classifyScontScope === "function" && mov.nr_documento) {
+          const procList = window.SCONT_COCKPIT_HOST?.state?.processes || [];
+          const knownProc = procList.find((x) => String(x?.doc || "") === String(mov.nr_documento));
+          if (knownProc) {
+            const scope = intel.classifyScontScope({
+              ...knownProc,
+              setorAtual: mov.setor_nova || knownProc.setorAtual,
+              ugAtual: mov.ug_nova || knownProc.ugAtual,
+            });
+            if (scope && (scope.bucket === "radar_pre_contrato" || scope.bucket === "fora_escopo")) {
+              callbacks.onMovement?.(mov);
+              return;
+            }
+          }
+        }
         const m = META[mov.tipo_evento] || { tone: "info", tag: "SILOMS" };
         const detail = mov.despacho_texto
           ? `${mov.despacho_autor ? mov.despacho_autor + ": " : ""}${String(mov.despacho_texto).slice(0, 140)}`
