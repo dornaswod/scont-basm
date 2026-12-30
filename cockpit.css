@@ -423,6 +423,8 @@
 .ck-mail-row { display: flex; align-items: flex-start; gap: 12px; padding: 13px 16px; border-bottom: 0.5px solid var(--hairline); cursor: pointer; transition: background 0.14s ease; }
 .ck-mail-row:last-child { border-bottom: none; }
 .ck-mail-row:hover { background: rgba(255, 255, 255, 0.72); }
+.ck-mail-row.is-selected { background: rgba(var(--accent-rgb), 0.10); box-shadow: inset 3px 0 0 var(--accent); }
+.ck-detail-despacho { padding: 10px 12px; border-radius: 10px; background: rgba(0,0,0,0.035); font-size: 13px; line-height: 1.45; white-space: pre-wrap; }
 .ck-mail-row.checked-row { background: rgba(var(--accent-rgb), 0.035); }
 .ck-unread { width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; flex-shrink: 0; background: var(--accent); }
 .ck-unread.warn { background: var(--amber); }

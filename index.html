@@ -10148,7 +10148,8 @@
         if (
           target.closest('#ck-inline-search') ||
           target.closest('#header-search-btn') ||
-          target.closest('.decision-search')
+          target.closest('.decision-search') ||
+          target.closest('[data-ck-act="cmd"]')
         ) {
           return;
         }

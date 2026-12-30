@@ -13,6 +13,7 @@
     dismissed: new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) || "[]")),
     sheet: null,
     selectedAlertKey: null,
+    selectedItem: null,
     desktopAlertSpec: null,
     selectedJobId: null,
     mobileLevel: "home",
@@ -3204,23 +3205,6 @@
         </div>
       </div>`;
 
-    const fiscalPanelHtml = `
-      <div class="ck-subpanel">
-        <div class="ck-fiscal-mail">
-          <div class="ck-fiscal-mail-head">
-            <span class="ck-fiscal-mail-title"><span class="ck-fiscal-mail-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span><span>E-mail para o Fiscal</span></span>
-            <span class="ck-fiscal-badge">Envio via Zimbra</span>
-          </div>
-          <input type="email" id="ck-fiscal-mail-to" class="ck-input" value="${esc(fiscalMail.para || "")}" placeholder="E-mail do fiscal (ex.: fulano@fab.mil.br)" />
-          <input type="text" id="ck-fiscal-mail-subj" class="ck-input" value="${esc(fiscalMail.assunto)}" />
-          <textarea id="ck-fiscal-mail-body" class="ck-textarea" style="min-height:170px;">${esc(fiscalMail.corpo)}</textarea>
-          <div class="ck-fiscal-mail-actions">
-            <button type="button" class="ck-btn mail-primary ck-btn-touch" id="ck-send-fiscal-mail" style="flex:1;justify-content:center;">Encaminhar e-mail</button>
-            <button type="button" class="ck-btn ck-btn-touch" id="ck-copy-fiscal-mail">Copiar</button>
-          </div>
-        </div>
-      </div>`;
-
     const actionMenuHtml = `
       <div class="ck-action-menu-grid" role="list" aria-label="Ações do subprocesso">
         <button type="button" class="ck-action-tile" data-ck-subview="anexos">
@@ -3247,15 +3231,7 @@
           </span>
           <span class="ck-chevron" aria-hidden="true">${ic("chevron-right", 16)}</span>
         </button>
-        <button type="button" class="ck-action-tile" data-ck-subview="fiscal">
-          <span class="ck-action-tile-ico purple">${ic("mail", 17)}</span>
-          <span class="ck-action-tile-copy">
-            <strong>Enviar e-mail ao fiscal</strong>
-            <span>Disparo rastreado pelo Zimbra da Subseção</span>
-          </span>
-          <span class="ck-chevron" aria-hidden="true">${ic("chevron-right", 16)}</span>
-        </button>
-      </div>
+     </div>
       <div class="ck-menu-foot-actions">
         <button type="button" class="ck-btn quiet ck-btn-touch" id="ck-dismiss-alert" style="width:100%;justify-content:center;">Arquivar pendência na Cabine</button>
       </div>`;
@@ -3272,7 +3248,6 @@
         <button type="button" role="tab" aria-selected="${subView === "anexos" ? "true" : "false"}" class="ck-detail-tab ${subView === "anexos" ? "active" : ""}" data-ck-subview="anexos">Anexos</button>
         <button type="button" role="tab" aria-selected="${subView === "encaminhar" ? "true" : "false"}" class="ck-detail-tab ${subView === "encaminhar" ? "active" : ""}" data-ck-subview="encaminhar">Encaminhar</button>
         <button type="button" role="tab" aria-selected="${subView === "devolver" ? "true" : "false"}" class="ck-detail-tab ${subView === "devolver" ? "active" : ""}" data-ck-subview="devolver">Devolver</button>
-        <button type="button" role="tab" aria-selected="${subView === "fiscal" ? "true" : "false"}" class="ck-detail-tab ${subView === "fiscal" ? "active" : ""}" data-ck-subview="fiscal">E-mail Fiscal</button>
         <button type="button" class="ck-btn quiet" id="ck-dismiss-alert" style="margin-left:auto;height:28px;font-size:11.5px;">Arquivar</button>
       </div>` : (subView !== "menu" ? `
       <div class="ck-subview-bar">
@@ -3284,9 +3259,7 @@
       ? actionMenuHtml
       : subView === "anexos"
         ? anexosPanelHtml
-        : subView === "fiscal"
-          ? fiscalPanelHtml
-          : forwardPanelHtml;
+        : forwardPanelHtml;
 
     return `
       <div class="ck-as-head">
@@ -3524,8 +3497,6 @@
             spec.actionIdx = retIdx;
             if (!spec.draftDespacho) spec.draftDespacho = actions[retIdx]?.despacho || "";
           }
-        } else if (nextView === "fiscal" && !spec.fiscalMail) {
-          spec.fiscalMail = buildFiscalEmailDraft(al);
         }
         onRerender();
       };
@@ -3540,9 +3511,6 @@
         spec.actionIdx = idx;
         spec.customPerfil = "";
         spec.draftDespacho = actions[idx]?.despacho || "";
-        if (actions[idx]?.tipo === "smart_fiscal" && !spec.fiscalMail) {
-          spec.fiscalMail = buildFiscalEmailDraft(al);
-        }
         onRerender();
       };
     });
@@ -3639,37 +3607,6 @@
         onRerender();
       };
     }
-    const fTo = containerEl.querySelector("#ck-fiscal-mail-to");
-    const fSubj = containerEl.querySelector("#ck-fiscal-mail-subj");
-    const fBody = containerEl.querySelector("#ck-fiscal-mail-body");
-    const syncFiscalMail = () => {
-      if (!spec.fiscalMail) spec.fiscalMail = buildFiscalEmailDraft(al);
-      if (fTo) {
-        spec.fiscalMail.para = fTo.value.trim();
-        saveFiscalEmail(al.doc_id, spec.fiscalMail.para);
-      }
-      if (fSubj) spec.fiscalMail.assunto = fSubj.value;
-      if (fBody) spec.fiscalMail.corpo = fBody.value;
-    };
-    if (fTo) fTo.oninput = syncFiscalMail;
-    if (fSubj) fSubj.oninput = syncFiscalMail;
-    if (fBody) fBody.oninput = syncFiscalMail;
-    const sendFiscalBtn = containerEl.querySelector("#ck-send-fiscal-mail");
-    if (sendFiscalBtn) {
-      sendFiscalBtn.onclick = () => {
-        syncFiscalMail();
-        dispatchFiscalEmail(spec.fiscalMail || buildFiscalEmailDraft(al));
-      };
-    }
-    const copyFiscalBtn = containerEl.querySelector("#ck-copy-fiscal-mail");
-    if (copyFiscalBtn) {
-      copyFiscalBtn.onclick = () => {
-        syncFiscalMail();
-        const m = spec.fiscalMail || buildFiscalEmailDraft(al);
-        copyText(`${m.para ? `Para: ${m.para}\n` : ""}Assunto: ${m.assunto}\n\n${m.corpo}`, "E-mail para o Fiscal copiado");
-      };
-    }
-
     const aiStreamBtn = containerEl.querySelector("#ck-ai-stream-btn");
     if (aiStreamBtn && ta) {
       aiStreamBtn.onclick = () => {
@@ -4918,26 +4855,60 @@
     } finally { if (lockBusy) cs.busy = false; }
   }
 
+  const UNDO_WINDOW_MS = 6000;
   async function enqueueDirectDispatch(params, opts = {}) {
     if (!cs.authorized) { toast("Ação disponível apenas para integrantes ativos da Subseção de Contratos."); return null; }
     if (cs.busy) return null;
-    cs.busy = true;
     const ident = params?.card_title
       ? `#${params.doc_id} · ${cleanTitle(params.card_title)}`
       : `#${params?.doc_id || ""}`;
-    pushToast({
-      group: `dispatch_direct_${params?.doc_id || ""}`,
-      title: opts.toastTitle || `Encaminhando ${ident}`,
-      detail: opts.toastDetail || `Enviando para ${params?.destino_label || "o SILOMS"}…`,
-      level: "info",
-      ttl: 4000,
+    const dest = params?.destino_label || "o SILOMS";
+    // Etapa 1: janela de Desfazer. Nada é enfileirado nem tocado no SILOMS antes do fim da contagem.
+    const undone = await new Promise((resolve) => {
+      let settled = false;
+      const finish = (v) => { if (!settled) { settled = true; clearTimeout(timer); resolve(v); } };
+      const timer = setTimeout(() => finish(false), UNDO_WINDOW_MS);
+      pushToast({
+        group: `dispatch_undo_${params?.doc_id || ""}`,
+        title: opts.toastTitle || `Encaminhando ${ident}`,
+        detail: `Envio para ${dest} em ${Math.round(UNDO_WINDOW_MS / 1000)} segundos.`,
+        level: "info",
+        ttl: UNDO_WINDOW_MS,
+        actionLabel: "Desfazer",
+        onAction: () => finish(true),
+      });
     });
+    if (undone) {
+      pushToast({ group: `dispatch_undo_${params?.doc_id || ""}`, title: "Envio desfeito", detail: `${ident} não foi enviado ao SILOMS.`, level: "info", ttl: 3200 });
+      return null;
+    }
+    if (cs.busy) return null;
+    cs.busy = true;
     try {
       const localId = await detectLocalAgent(true);
       const finalParams = { ...(params || {}) };
       if (localId && !finalParams.preferred_agent_id) finalParams.preferred_agent_id = localId;
       const { data, error } = await sb().rpc("cockpit_enqueue_direct_dispatch", { p_params: finalParams });
       if (error) throw error;
+      const jobId = (data && typeof data === "object") ? (data.id || data.job_id) : (typeof data === "string" ? data : null);
+      pushToast({
+        group: `dispatch_direct_${params?.doc_id || ""}`,
+        title: `Enviando ${ident}`,
+        detail: `Destino: ${dest}. O resultado fica em Enviados.`,
+        level: "info",
+        ttl: 5000,
+        actionLabel: jobId ? "Cancelar envio" : "",
+        onAction: jobId ? async () => {
+          try {
+            const { error: cErr } = await sb().rpc("cockpit_cancel_job", { p_job_id: jobId });
+            if (cErr) throw cErr;
+            pushToast({ group: `dispatch_cancel_${jobId}`, title: "Envio cancelado", detail: "Se a estação já iniciou, ela interromperá a operação.", level: "warn" });
+            await refresh(true);
+          } catch (err) {
+            pushToast({ group: "stop_err", title: "Não foi possível cancelar", detail: String(err.message || err), level: "error" });
+          }
+        } : null,
+      });
       await refresh(true);
       return data || null;
     } catch (err) {
@@ -4946,9 +4917,35 @@
     } finally { cs.busy = false; }
   }
 
-  async function approveJob(jobId) {
+  // Fila persistente: o servidor consome o job-mãe inteiro ao aprovar; recria a prévia só com os itens restantes.
+  async function preserveRemainingQueue(parentJob, remaining) {
+    if (!parentJob || !remaining.length) return;
+    if (["dispatch", "upload", "delete_doc", "reorder_docs", "create_subprocess", "request_empenho"].includes(parentJob.action)) return;
+    try {
+      const { data, error } = await sb().from("cockpit_jobs").insert({
+        created_by: parentJob.created_by || cs.userId,
+        plugin: parentJob.plugin,
+        action: parentJob.action,
+        mode: "dry_run",
+        status: "awaiting_approval",
+        params: parentJob.params || {},
+        preview_items: remaining,
+        expires_at: parentJob.expires_at || null,
+      }).select("*").single();
+      if (error) throw error;
+      if (data?.id) cs.selectedIdsByJob[data.id] = new Set(remaining.map((x) => String(x.doc_id || x.nr_documento || "")).filter(Boolean));
+      if (cs.selectedItem?.kind === "ready") cs.selectedItem = null;
+    } catch (err) {
+      pushToast({ group: "queue_keep_err", title: "Fila restante não pôde ser mantida", detail: "Refaça a conferência para listar os demais itens.", level: "warn" });
+    }
+  }
+
+  async function approveJob(jobId, onlyIds = null) {
     if (!cs.authorized || cs.busy) return;
-    const selected = Array.from(cs.selectedIdsByJob[jobId] || []);
+    const selected = Array.isArray(onlyIds) && onlyIds.length ? onlyIds.map(String) : Array.from(cs.selectedIdsByJob[jobId] || []);
+    const parentJob = getWaitingJobs().find((x) => x.id === jobId) || cs.jobs.find((x) => x.id === jobId) || null;
+    const allItems = parentJob ? dedupeItems(Array.isArray(parentJob.preview_items) ? parentJob.preview_items : []) : [];
+    const remaining = allItems.filter((it) => !selected.includes(String(it.doc_id || it.nr_documento || "")));
     if (!selected.length) { toast("Selecione pelo menos um processo."); return; }
     if (!window.confirm(`Confirmar envio REAL no SILOMS para ${plural(selected.length, "processo", "processos")}?`)) return;
     cs.busy = true;
@@ -4957,6 +4954,7 @@
       if (error) throw error;
       const dupIds = (getWaitingJobs().find((x) => x.id === jobId)?._supersededIds) || [];
       for (const oldId of dupIds) { try { await sb().rpc("cockpit_cancel_job", { p_job_id: oldId }); } catch {} }
+      await preserveRemainingQueue(parentJob, remaining);
       pushToast({ group: "subprocess_dispatching", count: selected.length, title: `Encaminhando ${plural(selected.length, "processo", "processos")} no SILOMS`, detail: "Acompanhe o progresso na barra superior.", level: "info" });
       await refresh(true);
     } catch (err) {
@@ -5256,7 +5254,8 @@
                   : isNewSub
                     ? `${it.assunto || ""}${it.fluxo ? ` · Fluxo: ${it.fluxo}` : ""}`
                     : (it.despacho || it.despacho_sugerido ? `“${it.despacho || it.despacho_sugerido}”` : `${it.etapa_anterior || ""} → ${destLabel}`);
-            return `<label class="ck-mail-row ${checked ? "checked-row" : ""}">
+            const isReadySel = cs.selectedItem?.kind === "ready" && String(cs.selectedItem.jobId) === String(job.id) && String(cs.selectedItem.id) === id;
+            return `<label class="ck-mail-row ${checked ? "checked-row" : ""} ${isReadySel ? "is-selected" : ""}" data-open-ready="${esc(job.id)}" data-ready-id="${esc(id)}">
               <input type="checkbox" data-ck-job="${esc(job.id)}" data-ck-id="${esc(id)}" ${checked ? "checked" : ""} style="margin-top:4px;accent-color:var(--accent);width:15px;height:15px;flex-shrink:0;" />
               <div class="ck-mail-body">
                 <div class="ck-mail-top">
@@ -5284,6 +5283,38 @@
           </div>
         </div>
       </section>`;
+  }
+
+  function renderReadyDetail(job, it) {
+    const id = String(it.doc_id || it.nr_documento || "");
+    const destLabel = it.destino_perfil === "CONTRATOS" ? "Subseção de Contratos" : (it.destino_perfil || it.proxima_etapa || it.etapa_atual || "Não informado");
+    const despacho = it.despacho || it.despacho_sugerido || "";
+    const url = buildSilomsDetailUrl(id, it);
+    const divs = Array.isArray(it.divergencias) ? it.divergencias : [];
+    const total = Number(it.total_arquivos || 0);
+    return `<div class="ck-desktop-job-pane ck-ready-detail">
+      <div class="ck-as-head">
+        <div class="ck-as-title">${esc(cleanTitle(it.nome || it.assunto || `Subprocesso ${id}`))}</div>
+        <div class="ck-as-meta-bar"><div class="ck-as-chips">
+          ${it.pag ? `<span class="ck-as-chip tabular">PAG ${esc(it.pag)}</span>` : ""}
+          <span class="ck-as-chip tabular">#${esc(id)}</span>
+          <span class="ck-as-chip type">Pronto para encaminhar</span>
+        </div>${url ? `<a class="ck-siloms-pill" href="${esc(url)}" target="_blank" rel="noopener noreferrer" data-siloms-open="${esc(url)}" data-siloms-doc="${esc(id)}"><span>Abrir no SILOMS</span></a>` : ""}</div>
+      </div>
+      <div class="ck-subpanel">
+        <div class="ck-kv-row"><span class="ck-kv-k">Destino</span><span class="ck-kv-v">${esc(destLabel)}</span></div>
+        <div class="ck-kv-row"><span class="ck-kv-k">Anexos</span><span class="ck-kv-v tabular">${total > 0 ? esc(plural(total, "anexo", "anexos")) : "Conferidos na auditoria"}</span></div>
+        ${divs.length ? `<div class="ck-kv-row"><span class="ck-kv-k">Divergências</span><span class="ck-kv-v">${esc(divs.map((d) => (typeof d === "string" ? d : (d.detalhe || d.mensagem || d.tipo || ""))).filter(Boolean).join("; "))}</span></div>` : ""}
+        <div class="ck-portaria-desp-wrap">
+          <label class="ck-portaria-desp-label">Despacho</label>
+          <div class="ck-detail-despacho">${esc(despacho || "Sem despacho sugerido.")}</div>
+        </div>
+        <div class="ck-batch-bar">
+          <button type="button" class="ck-btn quiet" data-ck-ready-close="1">Fechar detalhe</button>
+          <button type="button" class="ck-btn primary" data-ck-approve-one="${esc(job.id)}" data-ck-one-id="${esc(id)}">Encaminhar este</button>
+        </div>
+      </div>
+    </div>`;
   }
 
   function renderInboxView(waiting, activeAlerts) {
@@ -5318,7 +5349,8 @@
               const tagTxt = isAudPend
                 ? "Auditando anexo…"
                 : (isCtrl ? "Controle Interno" : (isEmpenhoNoLugar ? "NE no lugar do e-mail" : (isNeDiv ? "NE divergente" : (al.alerta_sem_email ? "Ajuste de anexo" : "Retorno"))));
-              return `<div class="ck-mail-row" data-open-alert="${idx}">
+              const isAlertSel = cs.selectedItem?.kind !== "ready" && item.key === cs.selectedAlertKey && window.innerWidth >= 1024;
+              return `<div class="ck-mail-row ${isAlertSel ? "is-selected" : ""}" data-open-alert="${idx}">
                 <span class="ck-unread ${isAudPend ? "muted" : (isCtrl || isNeDiv ? "error" : "warn")}"></span>
                 <div class="ck-mail-body">
                   <div class="ck-mail-top">
@@ -5622,7 +5654,17 @@
         : renderJobsList(cs.jobs.slice(0, 20), "Nenhuma atividade recente.");
 
     let detailPaneHtml = "";
-    if (cs.view === "inbox" && activeAlerts.length > 0) {
+    let selReady = null;
+    if (cs.view === "inbox" && cs.selectedItem?.kind === "ready") {
+      const rj = waiting.find((j) => String(j.id) === String(cs.selectedItem.jobId));
+      const ri = rj ? dedupeItems(Array.isArray(rj.preview_items) ? rj.preview_items : []).find((x) => String(x.doc_id || x.nr_documento || "") === String(cs.selectedItem.id)) : null;
+      if (rj && ri) selReady = { job: rj, item: ri };
+      else cs.selectedItem = null;
+    }
+    if (selReady) {
+      cs.desktopAlertSpec = null;
+      detailPaneHtml = renderReadyDetail(selReady.job, selReady.item);
+    } else if (cs.view === "inbox" && activeAlerts.length > 0) {
       let selItem = activeAlerts.find((it) => it.key === cs.selectedAlertKey) || activeAlerts[0];
       if (selItem) {
         cs.selectedAlertKey = selItem.key;
@@ -5920,6 +5962,17 @@
         }
       }
 
+      const rdyClose = e.target.closest("[data-ck-ready-close]");
+      if (rdyClose) { e.preventDefault(); cs.selectedItem = null; return rerender(); }
+      const one = e.target.closest("[data-ck-approve-one]");
+      if (one) { e.preventDefault(); return approveJob(one.dataset.ckApproveOne, [String(one.dataset.ckOneId)]); }
+      const rdyRow = e.target.closest("[data-open-ready]");
+      if (rdyRow && !e.target.closest('input[type="checkbox"]') && typeof window !== "undefined" && window.innerWidth >= 1024 && cs.view === "inbox") {
+        e.preventDefault();
+        cs.selectedItem = { kind: "ready", jobId: rdyRow.dataset.openReady, id: rdyRow.dataset.readyId };
+        return rerender();
+      }
+
       const alRow = e.target.closest("[data-open-alert]");
       if (alRow) {
         const activeAlerts = getActiveAlerts();
@@ -5927,6 +5980,7 @@
         if (item) {
           if (typeof window !== "undefined" && window.innerWidth >= 1024 && cs.view === "inbox") {
             cs.selectedAlertKey = item.key;
+            cs.selectedItem = { kind: "alert", id: item.key };
             cs.desktopAlertSpec = { type: "alert", data: item, subView: "anexos" };
             return rerender();
           }
