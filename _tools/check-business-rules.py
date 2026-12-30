@@ -238,6 +238,25 @@ if (scriptMatch) {
     assert(sug.profile === 'operacional' && sug.memberId === 'u-aguiar', `Caso operacional "${c.nome}" sugere Sgt Aguiar`);
   }
 
+  // Regra 4b: Filtro de relevância — assuntos administrativos alheios à Subseção de Contratos não geram sugestão
+  const outOfScopeCases = [
+    { doc: '900067', nome: 'TERMO DE TRANSMISSÃO E ASSUNÇÃO DE CARGO - CMDGLOG', fluxo: 'Fluxo Administrativo', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: 'Encaminhado para ciência.', historicoSiloms: [], setorAtual: 'CMDGLOG', ugAtual: 'CMDGLOG', coluna: 'basm' },
+    { doc: '900068', nome: 'Boletim Interno nº 42', fluxo: 'Pessoal', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: '', historicoSiloms: [], setorAtual: 'Pessoal', ugAtual: 'BASM', coluna: 'basm' },
+    { doc: '900069', nome: 'Escala de serviço mensal', fluxo: 'Pessoal', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: '', historicoSiloms: [], setorAtual: 'Pessoal', ugAtual: 'BASM', coluna: 'basm' },
+    { doc: '900070', nome: 'Relatório de atividades diversas', fluxo: 'Administrativo', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: '', historicoSiloms: [], setorAtual: 'OUTRO', ugAtual: 'OUTRA_OM', coluna: 'externo' },
+  ];
+  for (const c of outOfScopeCases) {
+    const sug = intel.suggestAssigneeForProcess(c, team);
+    assert(sug.inScope === false && sug.outOfScope === true && sug.memberId === null, `Fora do escopo "${c.nome}" não sugere responsável`);
+  }
+  const inScopeBySector = intel.suggestAssigneeForProcess(
+    { doc: '900071', nome: 'Demanda sem palavra-chave contratual', fluxo: 'Rotina', tipo: 'Rotina', cjuStatus: 'nao_necessita', despachoTexto: '', historicoSiloms: [], setorAtual: 'SCONT', ugAtual: 'BASM', coluna: 'scont' },
+    team
+  );
+  assert(inScopeBySector.inScope === true && inScopeBySector.memberId === 'u-aguiar', 'Subprocesso no setor SCONT permanece no escopo operacional');
+  assert(intel.isSubprocessInScontScope({ nome: 'Conferência de Empenho 2026NE001510' }) === true, 'Helper reconhece empenho como escopo da Subseção de Contratos');
+  assert(intel.isSubprocessInScontScope({ nome: 'TERMO DE TRANSMISSÃO E ASSUNÇÃO DE CARGO - CMDGLOG' }) === false, 'Helper exclui assunção de cargo do escopo da Subseção de Contratos');
+
   assert(idxHtml.includes('ScontMotion.reasoningMount') && idxHtml.includes('team-escalation-note'), 'index.html usa reasoningMount (reasoning scroll) para IA e exibe nota discreta de escalonamento');
 }
 

@@ -4245,6 +4245,7 @@
     rerender,
     renderDetailHTML,
     getCounts,
+    getSyncAlertInfo,
     openUnread,
     getFilteredMessages,
     getUnifiedMessages,

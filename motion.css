@@ -300,6 +300,7 @@ body:has(.mo-search-morph.is-filtering) #sh-results-slot { opacity: 0.62; }
 }
 .mo-banner.is-dragging { transition: none; }
 .mo-banner.is-behind { pointer-events: none; }
+.mo-banner.is-clickable { cursor: pointer; }
 .mo-banner-stack.is-expanded .mo-banner.is-behind { pointer-events: auto; }
 .mo-banner-ico {
   width: 28px; height: 28px; border-radius: 9px; flex-shrink: 0;

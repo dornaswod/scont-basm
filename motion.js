@@ -889,6 +889,9 @@
       "click",
       (e) => {
         if (!_banners.expanded && _banners.items.length > 1 && !canHover()) {
+          const front = _banners.items[0] && _banners.items[0].el;
+          // O banner da frente sempre responde ao clique/ação imediata (ex.: abrir subprocesso no Sininho)
+          if (front && (e.target === front || front.contains(e.target))) return;
           e.preventDefault();
           e.stopPropagation();
           expandBanners();
@@ -978,7 +981,7 @@
 
   function buildBannerEl(item) {
     const el = document.createElement("div");
-    el.className = `mo-banner tone-${item.tone}`;
+    el.className = `mo-banner tone-${item.tone}${typeof item.onClick === "function" ? " is-clickable" : ""}`;
     el.setAttribute("role", item.tone === "error" ? "alert" : "status");
     el.dataset.bannerId = item.id;
     const ico = document.createElement("span");
@@ -1027,12 +1030,23 @@
     item.refs = { title, msg, meta, count };
     fillBanner(item);
     wireBannerDrag(el, item);
-    el.addEventListener("click", () => {
-      if (item.dragged) {
+    el.addEventListener("click", (e) => {
+      if (e.target && e.target.closest && e.target.closest("button")) return;
+      if (item.suppressClick) {
+        item.suppressClick = false;
         item.dragged = false;
         return;
       }
-      if (typeof item.onClick === "function") item.onClick(item.id);
+      item.dragged = false;
+      if (typeof item.onClick === "function") {
+        const cb = item.onClick;
+        dismissBanner(item.id);
+        try {
+          cb(item.id);
+        } catch (err) {
+          console.error("[motion] banner onClick:", err);
+        }
+      }
     });
     return el;
   }
@@ -1054,6 +1068,7 @@
     let drag = null;
     el.addEventListener("pointerdown", (e) => {
       if (e.button > 0 || (e.target.closest && e.target.closest("button"))) return;
+      item.suppressClick = false;
       drag = { x: e.clientX, y: e.clientY, id: e.pointerId, base: el.style.transform, op: el.style.opacity, moved: false };
       try {
         el.setPointerCapture(e.pointerId);
@@ -1078,6 +1093,8 @@
       el.classList.remove("is-dragging");
       if (!d.moved) return;
       item.dragged = true;
+      item.suppressClick = true;
+      setTimeout(() => { item.suppressClick = false; item.dragged = false; }, 450);
       const dx = e ? e.clientX - d.x : 0;
       const dy = e ? e.clientY - d.y : 0;
       if (Math.abs(dx) > 90 || dy < -50) dismissBanner(item.id, { dx: Math.abs(dx) > 90 ? Math.sign(dx) * 460 : 0 });
@@ -1109,6 +1126,7 @@
         title: o.title !== undefined ? o.title : existing.title,
         message: rawMsg !== undefined ? rawMsg : existing.message,
         meta: o.meta !== undefined ? o.meta : existing.meta,
+        onClick: o.onClick !== undefined ? o.onClick : existing.onClick,
         count: existing.count + 1,
         remaining: timeout,
         timeout,
@@ -1138,6 +1156,8 @@
       onClick: o.onClick,
       onDismiss: o.onDismiss,
       iconHtml: o.iconHtml,
+      suppressClick: false,
+      dragged: false,
       timer: null,
     };
     item.el = buildBannerEl(item);

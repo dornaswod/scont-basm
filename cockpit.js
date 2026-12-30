@@ -356,6 +356,22 @@
   const fmtDate = (iso) => !iso ? "—" : (host().fmtDateTimeBR ? host().fmtDateTimeBR(iso) : new Date(iso).toLocaleString("pt-BR"));
 
   function pushToast({ group = null, title, detail = "", level = "info", count = 1, actionLabel = "", onAction = null, ttl = 4800 }) {
+    if (level === "error" && group !== "job_failed") {
+      try {
+        const hay = `${title || ""} ${detail || ""}`.toLowerCase();
+        const mod = /zimbra|e-mail|imap|smtp/.test(hay) ? "Zimbra"
+          : /sigadaer|sigad/.test(hay) ? "SIGADAER"
+            : /siloms|epag|empenho/.test(hay) ? "SILOMS"
+              : "Agente";
+        window.SCONT_ERRORS?.add?.({
+          id: `toast:${group || title || "erro"}`,
+          module: mod,
+          title: String(title || "Não foi possível concluir a operação"),
+          detail: String(detail || ""),
+        });
+        window.SCONT_NOTIF?.refresh?.({ silent: true });
+      } catch (_) {}
+    }
     if (window.SCONT_TOAST && typeof window.SCONT_TOAST.push === "function") {
       window.SCONT_TOAST.push({ group, title, detail, level, count, actionLabel, onAction, ttl });
       return;
@@ -364,6 +380,19 @@
   }
 
   function toast(m) {
+    if (m && typeof m === "object" && m.level === "error") {
+      try {
+        window.SCONT_ERRORS?.add?.({
+          id: `toast:${m.group || m.title || "erro"}`,
+          module: /zimbra/i.test(String(m.title || m.detail || "")) ? "Zimbra"
+            : /sigadaer/i.test(String(m.title || m.detail || "")) ? "SIGADAER"
+              : /siloms/i.test(String(m.title || m.detail || "")) ? "SILOMS" : "Agente",
+          title: String(m.title || "Não foi possível concluir a operação"),
+          detail: String(m.detail || ""),
+        });
+        window.SCONT_NOTIF?.refresh?.({ silent: true });
+      } catch (_) {}
+    }
     if (window.SCONT_TOAST && typeof window.SCONT_TOAST.push === "function") {
       window.SCONT_TOAST.push(typeof m === "string" ? { title: m, level: "info", ttl: 3200 } : m);
     } else if (host().showToast) {
@@ -1760,6 +1789,7 @@
         if ((j.action === "request_empenho" || j.action === "lookup_subelemento") && window.SCONT_NEW_EMPENHO && typeof window.SCONT_NEW_EMPENHO.onJobUpdate === "function") {
           window.SCONT_NEW_EMPENHO.onJobUpdate(j);
         }
+        captureJobError(j);
         const d = diagnoseError(j.error_message, j);
         pushToast({
           group: "job_failed",
@@ -4499,6 +4529,18 @@
           tag: `mov_${mov.id}`,
           onClick,
         });
+        pushNotifFeed({
+          id: `mov_${mov.id}`,
+          title,
+          body: detail,
+          meta: mov.setor_nova || mov.ug_nova || "",
+          tone: m.tone,
+          time: new Date().toISOString(),
+          source: "siloms",
+          action: mov.nr_documento
+            ? { type: "process", value: String(mov.nr_documento) }
+            : { type: "tab", value: "kanban" },
+        });
         popBell(1);
         callbacks.onMovement?.(mov);
       })
@@ -4526,6 +4568,16 @@
             onClick,
           });
           liveNotify.notify({ source: "siloms", title, body, tag: `emp_${rec.id || num}`, onClick });
+          pushNotifFeed({
+            id: `emp_${rec.id || num}`,
+            title,
+            body,
+            meta: rec.situacao || "Empenho",
+            tone: "info",
+            time: new Date().toISOString(),
+            source: "siloms",
+            action: { type: "empenhos" },
+          });
           popBell(1);
         }
         callbacks.onEmpenho?.(eventType, rec);
@@ -4566,6 +4618,16 @@
               tag: `sg_${did}`,
               onClick,
             });
+            pushNotifFeed({
+              id: `sg_${did}_${rec.ultimo_enc || Date.now()}`,
+              title,
+              body,
+              meta: rec.om_origem || "Caixa de Entrada",
+              tone: isPortaria ? "warning" : "info",
+              time: new Date().toISOString(),
+              source: "sigadaer",
+              action: { type: "sigadaer", value: did },
+            });
             popBell(1);
           }
         }
@@ -4598,6 +4660,16 @@
           title,
           body,
           tag: `inbox_${item.id}`,
+        });
+        pushNotifFeed({
+          id: `inbox_${item.id}`,
+          title,
+          body,
+          meta: (item.source || "siloms").toUpperCase(),
+          tone: item.priority === "P1" ? "danger" : item.priority === "P2" ? "warning" : "info",
+          time: item.received_at || new Date().toISOString(),
+          source: item.source || "siloms",
+          action: { type: "cockpit" },
         });
         popBell(1);
         callbacks.onInbox?.(item);
@@ -8900,7 +8972,180 @@
   // ============================================================================
   // CENTRAL ORGÂNICA E DINÂMICA DE NOTIFICAÇÕES (HEADER)
   // ============================================================================
-  const notifState = { open: false, dismissedIds: new Set() };
+  const NOTIF_FEED_KEY = "scont_notif_feed_v1";
+  const ERROR_LOG_KEY = "scont_error_log_v1";
+  const ERROR_DISMISSED_KEY = "scont_error_dismissed_v1";
+  const NOTIF_TAB_KEY = "scont_notif_tab_v1";
+
+  function readStoredArray(key, limit = 40) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(raw) ? raw.filter((x) => x && typeof x === "object").slice(0, limit) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function readStoredIdList(key, limit = 300) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(raw)
+        ? raw.map((x) => String((x && typeof x === "object" ? x.id : x) || "")).filter(Boolean).slice(-limit)
+        : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function writeStored(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) {}
+  }
+
+  function readStoredTab() {
+    try { return localStorage.getItem(NOTIF_TAB_KEY) === "erros" ? "erros" : "avisos"; } catch (_) { return "avisos"; }
+  }
+
+  function maskSensitiveDetail(value) {
+    return String(value || "")
+      .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "[token mascarado]")
+      .replace(/\b(Bearer\s+)[A-Za-z0-9._-]+/gi, "$1[token mascarado]")
+      .replace(/\b(password|senha|token|secret|api[_-]?key|authorization)\s*[:=]\s*[^\s,;]+/gi, "$1=[mascarado]")
+      .slice(0, 4000);
+  }
+
+  function jobModuleLabel(plugin) {
+    const p = String(plugin || "").trim().toLowerCase();
+    if (p === "siloms") return "SILOMS";
+    if (p === "sigadaer") return "SIGADAER";
+    if (p === "zimbra") return "Zimbra";
+    if (p === "collector") return "Coletor";
+    if (p === "system") return "Agente";
+    return p ? p.toUpperCase() : "Sistema";
+  }
+
+  let notifFeed = readStoredArray(NOTIF_FEED_KEY, 30);
+  const errorState = {
+    items: readStoredArray(ERROR_LOG_KEY, 40),
+    dismissed: new Set(readStoredIdList(ERROR_DISMISSED_KEY, 300)),
+  };
+  const notifState = { open: false, dismissedIds: new Set(), tab: readStoredTab(), errorDetails: new Set() };
+
+  function addScontError(err = {}) {
+    const id = String(err.id || `err:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`);
+    if (errorState.dismissed.has(id)) return null;
+    const idx = errorState.items.findIndex((x) => x.id === id);
+    const prev = idx >= 0 ? errorState.items[idx] : null;
+    const entry = {
+      id,
+      title: String(err.title || "Falha na operação").slice(0, 180),
+      module: String(err.module || "Sistema").slice(0, 24),
+      detail: maskSensitiveDetail(err.detail || ""),
+      time: err.time || (prev && prev.time) || new Date().toISOString(),
+      action: err.action && typeof err.action === "object" ? err.action : (prev ? prev.action : null),
+    };
+    if (idx >= 0) errorState.items.splice(idx, 1);
+    errorState.items.unshift(entry);
+    errorState.items.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+    if (errorState.items.length > 40) errorState.items.length = 40;
+    writeStored(ERROR_LOG_KEY, errorState.items);
+    return entry;
+  }
+
+  function captureJobError(j) {
+    if (!j || j.status !== "failed") return null;
+    const d = diagnoseError(j.error_message, j);
+    const detail = [
+      `Job: ${j.id}`,
+      `Plugin: ${j.plugin || "—"} · Ação: ${j.action || "—"} (${j.mode || "—"})`,
+      j.params?.doc_id ? `Documento: ${j.params.doc_id}` : "",
+      j.error_message ? `Erro: ${j.error_message}` : "",
+    ].filter(Boolean).join("\n");
+    return addScontError({
+      id: `job:${j.id}`,
+      module: jobModuleLabel(j.plugin),
+      title: d?.title || `Falha em ${jobTitle(j)}`,
+      detail,
+      time: j.updated_at || j.created_at || new Date().toISOString(),
+      action: { type: "job", value: String(j.id) },
+    });
+  }
+
+  function syncSystemErrors() {
+    (cs.jobs || []).forEach((j) => {
+      if (j && j.status === "failed") captureJobError(j);
+    });
+    try {
+      const zmAlert = window.SCONT_ZIMBRA_HUB?.getSyncAlertInfo?.();
+      if (zmAlert && (zmAlert.tone === "err" || zmAlert.tone === "warn")) {
+        addScontError({
+          id: "sync:zimbra",
+          module: "Zimbra",
+          title: zmAlert.title || "Falha na sincronização do Zimbra",
+          detail: zmAlert.detail || "",
+          action: { type: "tab", value: "zimbra_hub" },
+        });
+      }
+    } catch (_) {}
+    const sh = (cs.agent && cs.agent.session_health && typeof cs.agent.session_health === "object")
+      ? cs.agent.session_health
+      : {};
+    [["siloms", "SILOMS", "siloms_hub"], ["sigadaer", "SIGADAER", "sigadaer_hub"]].forEach(([key, mod, tab]) => {
+      const h = sh[key];
+      if (h && typeof h === "object" && h.ok === false) {
+        const detail = [h.error, h.message, h.reason, h.status]
+          .filter((x) => typeof x === "string" && x.trim())
+          .join(" · ") || JSON.stringify(h);
+        addScontError({
+          id: `sync:${key}`,
+          module: mod,
+          title: `Falha de sincronização ou sessão do ${mod}`,
+          detail,
+          action: { type: "tab", value: tab },
+        });
+      }
+    });
+  }
+
+  function pushNotifFeed(item = {}) {
+    const id = String(item.id || `feed:${Date.now()}`);
+    const entry = {
+      id,
+      title: String(item.title || "Aviso").slice(0, 180),
+      body: String(item.body || "").slice(0, 320),
+      meta: String(item.meta || "").slice(0, 80),
+      tone: String(item.tone || "info"),
+      time: item.time || new Date().toISOString(),
+      source: String(item.source || ""),
+      action: item.action && typeof item.action === "object" ? item.action : null,
+    };
+    notifFeed = [entry, ...notifFeed.filter((x) => x.id !== id)].slice(0, 30);
+    writeStored(NOTIF_FEED_KEY, notifFeed);
+    if (notifState.open && notifState.tab === "avisos") renderNotifCenter({ silent: true });
+    return entry;
+  }
+
+  function notifClockLabel(iso) {
+    try {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return "";
+      return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    } catch (_) {
+      return "";
+    }
+  }
+
+  window.SCONT_ERRORS = {
+    add: addScontError,
+    captureJob: captureJobError,
+    sync: syncSystemErrors,
+    list: () => errorState.items.slice(),
+    clear() {
+      errorState.items.forEach((it) => errorState.dismissed.add(it.id));
+      errorState.items = [];
+      writeStored(ERROR_LOG_KEY, []);
+      writeStored(ERROR_DISMISSED_KEY, Array.from(errorState.dismissed).slice(-300));
+    },
+  };
 
   function positionNotifPopover() {
     const btn = document.getElementById("hub-notif-btn");
@@ -8933,6 +9178,9 @@
     const backdrop = document.getElementById("hub-notif-backdrop");
     if (!btn || !badge || !pop) return;
 
+    syncSystemErrors();
+    const errorItems = errorState.items.slice();
+    const feedItems = notifFeed.slice(0, 12);
     const running = cs.jobs.filter((j) => ["pending", "claimed", "running"].includes(j.status));
     const recent = cs.jobs
       .filter((j) => !["pending", "claimed", "running"].includes(j.status) && !notifState.dismissedIds.has(j.id))
@@ -8942,13 +9190,16 @@
     const evSum = window.SCONT_EVENTOS?.getNotificationSummary ? window.SCONT_EVENTOS.getNotificationSummary() : { activeCount: 0, radarCount: dilSum.radarCount, totalCount: dilSum.radarCount, items: [] };
 
     const mailCount = window.SCONT_ZIMBRA_HUB?.getCounts?.().unread || 0;
-    const alertCount = mailCount + running.length + failedRecent.length + (evSum.totalCount > 0 ? 1 : 0);
+    const avisosCount = mailCount + running.length + (evSum.totalCount > 0 ? 1 : 0);
+    const errorCount = errorItems.length;
+    const alertCount = avisosCount + errorCount;
+    const tab = notifState.tab === "erros" ? "erros" : "avisos";
     btn.classList.toggle("is-running", running.length > 0);
-    btn.classList.toggle("has-error", running.length === 0 && failedRecent.length > 0);
+    btn.classList.toggle("has-error", running.length === 0 && errorCount > 0);
     const badgeVal = alertCount > 0
       ? String(Math.min(99, alertCount))
       : 0;
-    const badgeKey = `${badgeVal}|${running.length > 0 ? "r" : ""}|${failedRecent.length > 0 ? "e" : ""}`;
+    const badgeKey = `${badgeVal}|${running.length > 0 ? "r" : ""}|${errorCount > 0 ? "e" : ""}`;
     badge.hidden = alertCount === 0;
     if (notifState._lastBadgeKey !== badgeKey) {
       notifState._lastBadgeKey = badgeKey;
@@ -8963,7 +9214,7 @@
       }
       if (alertCount > 0) {
         badge.classList.toggle("running", running.length > 0);
-        badge.classList.toggle("error", running.length === 0 && failedRecent.length > 0);
+        badge.classList.toggle("error", running.length === 0 && errorCount > 0);
       }
     }
 
@@ -8977,6 +9228,47 @@
     positionNotifPopover();
     if (backdrop) backdrop.classList.add("open");
     pop.classList.add("open");
+    const feedHtml = feedItems.length ? `
+      <div class="hub-notif-sec">
+        <div class="hub-notif-sec-lbl">Alertas em tempo real</div>
+        ${feedItems.map((it) => {
+          const toneCls = it.tone === "error" || it.tone === "danger" ? "error" : (it.tone === "warning" ? "warn" : (it.tone === "success" ? "ok" : ""));
+          return `
+            <div class="hub-notif-item ${toneCls} clickable hub-notif-feed-item" data-notif-feed-id="${esc(it.id)}">
+              <div class="hub-notif-item-top">
+                <strong>${esc(it.title)}</strong>
+                <span class="tabular hub-notif-time">${esc(relAge(it.time))}${notifClockLabel(it.time) ? ` · ${esc(notifClockLabel(it.time))}` : ""}</span>
+              </div>
+              ${it.body ? `<div class="hub-notif-item-desc">${esc(it.body)}</div>` : ""}
+              ${it.meta ? `<div class="hub-notif-feed-meta">${esc(it.meta)}</div>` : ""}
+            </div>`;
+        }).join("")}
+      </div>
+    ` : "";
+
+    const errorsHtml = errorItems.length ? `
+      <div class="hub-notif-err-list">
+        ${errorItems.map((it) => {
+          const canOpen = Boolean(it.action && it.action.type && it.action.value);
+          const clock = notifClockLabel(it.time);
+          return `
+            <div class="hub-notif-item error hub-notif-err-item" data-notif-error-item="${esc(it.id)}">
+              <div class="hub-notif-item-top">
+                <span class="hub-notif-module-pill">${esc(it.module || "Sistema")}</span>
+                <span class="tabular hub-notif-time">${clock ? `${esc(clock)} · ` : ""}${esc(relAge(it.time))}</span>
+              </div>
+              ${canOpen ? `
+                <button type="button" class="hub-notif-err-open" data-notif-open-error="${esc(it.id)}">${esc(it.title)}</button>
+              ` : `<div class="hub-notif-err-title">${esc(it.title)}</div>`}
+              <details class="hub-notif-err-details" data-error-detail-id="${esc(it.id)}" ${notifState.errorDetails.has(it.id) ? "open" : ""}>
+                <summary>Ver detalhes técnicos</summary>
+                <pre class="hub-notif-err-pre">${esc(it.detail || "Sem detalhes adicionais.")}</pre>
+              </details>
+            </div>`;
+        }).join("")}
+      </div>
+    ` : `<div class="hub-notif-empty">Nenhum erro registrado. Tudo em ordem.</div>`;
+
     pop.innerHTML = `
       <div class="hub-notif-head">
         <div>
@@ -8986,75 +9278,116 @@
         <button type="button" class="ck-btn quiet" style="height:24px;font-size:11px;" onclick="window.SCONT_NOTIF.close()">Fechar</button>
       </div>
 
-      <div class="hub-notif-prefs-bar" aria-label="Preferências de alertas instantâneos">
-        <button type="button" class="hub-notif-pref-pill ${liveNotify.isSoundEnabled() ? "is-on" : ""}" onclick="window.SCONT_LIVE_NOTIFY.toggleSound()">
-          <span>${liveNotify.isSoundEnabled() ? "Ping: Ativo" : "Ping: Mudo"}</span>
+      <div class="hub-notif-tabs" role="tablist" aria-label="Categorias de notificações">
+        <button type="button" role="tab" id="hub-notif-tab-avisos" class="hub-notif-tab ${tab === "avisos" ? "active" : ""}" aria-selected="${tab === "avisos" ? "true" : "false"}" aria-controls="hub-notif-panel-avisos" onclick="window.SCONT_NOTIF.setTab('avisos')">
+          <span>Avisos</span>${avisosCount > 0 ? `<span class="hub-notif-tab-count">${Math.min(99, avisosCount)}</span>` : ""}
         </button>
-        ${liveNotify.permission() === "default" ? `
-          <button type="button" class="hub-notif-pref-pill" onclick="window.SCONT_LIVE_NOTIFY.requestPermission()">
-            <span>Ativar alertas do sistema</span>
-          </button>` : (liveNotify.permission() === "granted" ? `
-          <span class="hub-notif-pref-pill is-on is-static">Alertas SO: Ativos</span>` : "")}
-        <button type="button" class="hub-notif-pref-pill" onclick="window.SCONT_LIVE_NOTIFY.testPing()" title="Testar som e banner de notificação">
-          <span>Testar ping</span>
+        <button type="button" role="tab" id="hub-notif-tab-erros" class="hub-notif-tab ${tab === "erros" ? "active" : ""}" aria-selected="${tab === "erros" ? "true" : "false"}" aria-controls="hub-notif-panel-erros" onclick="window.SCONT_NOTIF.setTab('erros')">
+          <span>Erros do sistema</span>${errorCount > 0 ? `<span class="hub-notif-tab-count is-error">${Math.min(99, errorCount)}</span>` : ""}
         </button>
       </div>
 
-      ${running.length ? `
+      <div id="hub-notif-panel-avisos" role="tabpanel" aria-labelledby="hub-notif-tab-avisos" class="hub-notif-panel" ${tab === "avisos" ? "" : "hidden"}>
+        <div class="hub-notif-prefs-bar" aria-label="Preferências de alertas instantâneos">
+          <button type="button" class="hub-notif-pref-pill ${liveNotify.isSoundEnabled() ? "is-on" : ""}" onclick="window.SCONT_LIVE_NOTIFY.toggleSound()">
+            <span>${liveNotify.isSoundEnabled() ? "Ping: Ativo" : "Ping: Mudo"}</span>
+          </button>
+          ${liveNotify.permission() === "default" ? `
+            <button type="button" class="hub-notif-pref-pill" onclick="window.SCONT_LIVE_NOTIFY.requestPermission()">
+              <span>Ativar alertas do sistema</span>
+            </button>` : (liveNotify.permission() === "granted" ? `
+            <span class="hub-notif-pref-pill is-on is-static">Alertas SO: Ativos</span>` : "")}
+          <button type="button" class="hub-notif-pref-pill" onclick="window.SCONT_LIVE_NOTIFY.testPing()" title="Testar som e banner de notificação">
+            <span>Testar ping</span>
+          </button>
+        </div>
+
+        ${running.length ? `
+          <div class="hub-notif-sec">
+            <div class="hub-notif-sec-lbl">Executando agora (${running.length})</div>
+            ${running.map((j) => {
+              const m = getMissionModel(j, cs.logs.filter((l) => l.job_id === j.id));
+              const pTxt = j.progress_message || m.subtitle;
+              return `
+                <div class="hub-notif-item running">
+                  <div class="hub-notif-item-top">
+                    <strong>${esc(jobTitle(j))}</strong>
+                    <button type="button" class="mini-copy-link" style="color:var(--red);" onclick="window.SCONT_NOTIF.cancel('${esc(j.id)}')">Parar</button>
+                  </div>
+                  <div class="hub-notif-item-desc">${esc(pTxt)}</div>
+                  <div class="hub-notif-bar"><span></span></div>
+                </div>`;
+            }).join("")}
+          </div>
+        ` : ""}
+
+        ${mailCount ? `<button class="hub-notif-item clickable" onclick="window.SCONT_ZIMBRA_HUB.openUnread()">E-mails não lidos (${mailCount})</button>` : ""}
+        ${evSum.totalCount > 0 ? `
+          <div class="hub-notif-sec">
+            <div class="hub-notif-sec-lbl">Eventos Contratuais (${evSum.activeCount} em andamento · ${evSum.radarCount} no radar)</div>
+            ${evSum.items.slice(0, 6).map((it) => `
+              <div class="hub-notif-item ${it.kind === "event" ? "ok" : (it.urgencia === "err" ? "error" : "warn")} clickable" onclick="window.SCONT_NOTIF.openEvento('${esc(it.key)}')">
+                <div class="hub-notif-item-top">
+                  <strong>${esc(it.numero_contrato)} · ${esc(it.tipo_alerta)}</strong>
+                  <span class="sh-pill ${it.kind === "event" ? "info" : "warn"}">${it.kind === "event" ? `${it.pct}%` : "Iniciar"}</span>
+                </div>
+                <div class="hub-notif-item-desc">${esc(it.resumo)}</div>
+              </div>`).join("")}
+          </div>
+        ` : ""}
+
+        ${feedHtml}
+
         <div class="hub-notif-sec">
-          <div class="hub-notif-sec-lbl">Executando agora (${running.length})</div>
-          ${running.map((j) => {
-            const m = getMissionModel(j, cs.logs.filter((l) => l.job_id === j.id));
-            const pTxt = j.progress_message || m.subtitle;
+          <div class="hub-notif-sec-lbl">Operações recentes</div>
+          ${!recent.length ? `<div class="hub-notif-empty">Nenhuma operação recente na fila.</div>` : recent.map((j) => {
+            const isErr = j.status === "failed";
+            const isOk = j.status === "completed";
+            const isWait = j.status === "awaiting_approval";
+            const tone = isErr ? "error" : (isWait ? "warn" : (isOk ? "ok" : ""));
+            const sub = isErr
+              ? (diagnoseError(j.error_message, j)?.title || j.error_message || "Falha na execução")
+              : (j.params?.card_title ? `#${j.params?.doc_id || ""} · ${cleanTitle(j.params.card_title)}` : stLabel(j.status));
             return `
-              <div class="hub-notif-item running">
+              <div class="hub-notif-item ${tone} clickable" onclick="window.SCONT_NOTIF.openJob('${esc(j.id)}')">
                 <div class="hub-notif-item-top">
                   <strong>${esc(jobTitle(j))}</strong>
-                  <button type="button" class="mini-copy-link" style="color:var(--red);" onclick="window.SCONT_NOTIF.cancel('${esc(j.id)}')">Parar</button>
+                  <span class="tabular" style="font-size:10.5px;color:var(--text-meta);">${esc(relAge(j.updated_at || j.created_at))}</span>
                 </div>
-                <div class="hub-notif-item-desc">${esc(pTxt)}</div>
-                <div class="hub-notif-bar"><span></span></div>
+                <div class="hub-notif-item-desc">${esc(sub)}</div>
               </div>`;
           }).join("")}
         </div>
-      ` : ""}
+      </div>
 
-      ${mailCount ? `<button class="hub-notif-item clickable" onclick="window.SCONT_ZIMBRA_HUB.openUnread()">E-mails não lidos (${mailCount})</button>` : ""}
-      ${evSum.totalCount > 0 ? `
-        <div class="hub-notif-sec">
-          <div class="hub-notif-sec-lbl">Eventos Contratuais (${evSum.activeCount} em andamento · ${evSum.radarCount} no radar)</div>
-          ${evSum.items.slice(0, 6).map((it) => `
-            <div class="hub-notif-item ${it.kind === "event" ? "ok" : (it.urgencia === "err" ? "error" : "warn")} clickable" onclick="window.SCONT_NOTIF.openEvento('${esc(it.key)}')">
-              <div class="hub-notif-item-top">
-                <strong>${esc(it.numero_contrato)} · ${esc(it.tipo_alerta)}</strong>
-                <span class="sh-pill ${it.kind === "event" ? "info" : "warn"}">${it.kind === "event" ? `${it.pct}%` : "Iniciar"}</span>
-              </div>
-              <div class="hub-notif-item-desc">${esc(it.resumo)}</div>
-            </div>`).join("")}
+      <div id="hub-notif-panel-erros" role="tabpanel" aria-labelledby="hub-notif-tab-erros" class="hub-notif-panel" ${tab === "erros" ? "" : "hidden"}>
+        <div class="hub-notif-panel-head">
+          <div class="hub-notif-sec-lbl">Erros recentes${errorCount ? ` (${errorCount})` : ""}</div>
+          ${errorCount ? `<button type="button" class="hub-notif-clear-btn" onclick="window.SCONT_NOTIF.clearErrors()">Limpar</button>` : ""}
         </div>
-      ` : ""}
-
-      <div class="hub-notif-sec">
-        <div class="hub-notif-sec-lbl">Operações recentes</div>
-        ${!recent.length ? `<div class="hub-notif-empty">Nenhuma operação recente na fila.</div>` : recent.map((j) => {
-          const isErr = j.status === "failed";
-          const isOk = j.status === "completed";
-          const isWait = j.status === "awaiting_approval";
-          const tone = isErr ? "error" : (isWait ? "warn" : (isOk ? "ok" : ""));
-          const sub = isErr
-            ? (diagnoseError(j.error_message, j)?.title || j.error_message || "Falha na execução")
-            : (j.params?.card_title ? `#${j.params?.doc_id || ""} · ${cleanTitle(j.params.card_title)}` : stLabel(j.status));
-          return `
-            <div class="hub-notif-item ${tone} clickable" onclick="window.SCONT_NOTIF.openJob('${esc(j.id)}')">
-              <div class="hub-notif-item-top">
-                <strong>${esc(jobTitle(j))}</strong>
-                <span class="tabular" style="font-size:10.5px;color:var(--text-meta);">${esc(relAge(j.updated_at || j.created_at))}</span>
-              </div>
-              <div class="hub-notif-item-desc">${esc(sub)}</div>
-            </div>`;
-        }).join("")}
+        ${errorsHtml}
       </div>
     `;
+    pop.querySelectorAll("[data-notif-feed-id]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        window.SCONT_NOTIF.openFeedItem(el.dataset.notifFeedId);
+      });
+    });
+    pop.querySelectorAll("[data-notif-open-error]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        window.SCONT_NOTIF.openError(el.dataset.notifOpenError);
+      });
+    });
+    pop.querySelectorAll("details.hub-notif-err-details").forEach((d) => {
+      d.addEventListener("toggle", () => {
+        const id = d.dataset.errorDetailId;
+        if (!id) return;
+        if (d.open) notifState.errorDetails.add(id);
+        else notifState.errorDetails.delete(id);
+      });
+    });
   }
 
   document.addEventListener("click", (e) => {
@@ -9089,6 +9422,71 @@
       renderNotifCenter();
     },
     refresh: renderNotifCenter,
+    setTab(nextTab) {
+      notifState.tab = nextTab === "erros" ? "erros" : "avisos";
+      try { localStorage.setItem(NOTIF_TAB_KEY, notifState.tab); } catch (_) {}
+      renderNotifCenter();
+    },
+    pushItem(item) {
+      return pushNotifFeed(item);
+    },
+    getItems() {
+      return notifFeed.slice();
+    },
+    clearErrors() {
+      window.SCONT_ERRORS?.clear?.();
+      renderNotifCenter({ silent: true });
+    },
+    toggleErrorDetail(id, open) {
+      if (open) notifState.errorDetails.add(id);
+      else notifState.errorDetails.delete(id);
+    },
+    openError(id) {
+      notifState.open = false;
+      renderNotifCenter();
+      const err = errorState.items.find((x) => x.id === id);
+      const action = err && err.action;
+      if (!action || !action.type) return;
+      if (action.type === "job") {
+        const job = cs.jobs.find((x) => String(x.id) === String(action.value));
+        if (job) openSheet({ type: "job", data: job });
+        else toast("Detalhes desta operação não estão mais disponíveis na fila.");
+      } else if (action.type === "process") {
+        window.openProcessByNrDoc?.(String(action.value));
+      } else if (action.type === "tab") {
+        window.switchTab?.(action.value);
+      } else if (action.type === "empenhos") {
+        window.SCONT_SILOMS_HUB?.openEmpenhosMovs?.();
+      } else if (action.type === "sigadaer") {
+        window.SCONT_SIGADAER_HUB?.openDoc?.(String(action.value));
+      } else if (action.type === "evento") {
+        window.SCONT_EVENTOS?.openEventOrAlert?.(action.value);
+      } else if (action.type === "feed") {
+        this.openFeedItem(action.value);
+      }
+    },
+    openFeedItem(id) {
+      notifState.open = false;
+      renderNotifCenter();
+      const item = notifFeed.find((x) => x.id === id);
+      const action = item && item.action;
+      if (!action || !action.type) return;
+      if (action.type === "process") {
+        window.openProcessByNrDoc?.(String(action.value));
+      } else if (action.type === "job") {
+        this.openJob(action.value);
+      } else if (action.type === "tab") {
+        window.switchTab?.(action.value);
+      } else if (action.type === "cockpit") {
+        window.switchTab?.("cockpit");
+      } else if (action.type === "empenhos") {
+        window.SCONT_SILOMS_HUB?.openEmpenhosMovs?.();
+      } else if (action.type === "sigadaer") {
+        window.SCONT_SIGADAER_HUB?.openDoc?.(String(action.value));
+      } else if (action.type === "evento") {
+        window.SCONT_EVENTOS?.openEventOrAlert?.(action.value);
+      }
+    },
     openJob(id) {
       notifState.open = false;
       renderNotifCenter();

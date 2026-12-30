@@ -10,17 +10,17 @@
   <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: dark)" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=74" />
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=74" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=74" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=75" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=75" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=75" />
   <title>Subseção de Contratos</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
-  <script src="icons.js?v=74"></script>
+  <script src="icons.js?v=75"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=74"></script>
+  <script defer src="motion.js?v=75"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -3591,6 +3591,14 @@
       background: rgba(138, 90, 0, 0.12);
       color: #7A4F00;
     }
+    .suggest-profile-tag.fora_escopo {
+      background: rgba(90, 109, 132, 0.14);
+      color: #4C5F76;
+    }
+    .suggest-card.is-out-of-scope {
+      background: rgba(244, 247, 251, 0.9);
+      border-color: rgba(90, 109, 132, 0.18);
+    }
     .suggest-reasons {
       display: flex;
       flex-wrap: wrap;
@@ -3787,7 +3795,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="motion.css?v=74" />
+  <link rel="stylesheet" href="motion.css?v=75" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -5694,6 +5702,65 @@
       return ops.find(m => rx.test(normAssignText(`${m.name || ''} ${m.shortName || ''}`))) || null;
     }
 
+    // Filtro de relevância: sugere atribuição à Subseção de Contratos somente para
+    // subprocessos contratuais/operacionais da própria Subseção; matérias administrativas alheias
+    // (transmissão/assunção de cargo, boletim, escala, férias etc.) ficam fora do escopo.
+    const SCONT_OUT_OF_SCOPE_RULES = [
+      { label: 'Transmissão/assunção de cargo', re: /\b(transmissao|assuncao)\b.*\bcargo\b|\btermo de transmissao\b|\bassuncao de cargo\b/i },
+      { label: 'Boletim administrativo', re: /\bboletim\b(?!\s+de\s+medicao)/i },
+      { label: 'Escala de serviço', re: /\bescala\b/i },
+      { label: 'Férias', re: /\bferias\b/i },
+      { label: 'Licença', re: /\blicenca\b/i },
+      { label: 'Assunto administrativo de pessoal', re: /\b(promocao|transferencia|movimentacao de pessoal|lotacao|atestado medico|dispensa de servico|assuncao de funcao|curso de formacao|estagio|uniforme|rancho|alimentacao)\b/i }
+    ];
+    const SCONT_SCOPE_RULES = [
+      { label: 'Contrato / licitação', re: /\b(contrato|contratual|contratacao|licitacao|pregao|ata de registro de precos|dispensa de licitacao|inexigibilidade|credenciamento)\b/i },
+      { label: 'Alteração contratual', re: /\b(aditivo|aditamento|apostilamento|apostila|reajuste|repactuacao|reequilibrio|prorrogacao|acrescimo|supressao)\b/i },
+      { label: 'Fiscalização / execução', re: /\b(fiscalizacao|fiscal|comissao fiscal|ateste|medicao|recebimento|execucao contratual|garantia contratual)\b/i },
+      { label: 'Empenho / pagamento', re: /\b(empenho|empenhos|nota de empenho|reforco|anulacao|liquidacao|pagamento|nota fiscal|comprovante|autuacao|epag)\b|\bne\b|\bnf\b/i },
+      { label: 'PAG / processo de contratos', re: /\bpag\b|\b\d{5}\.\d{6}\/\d{4}-\d{2}\b/i },
+      { label: 'Sanção / penalidade', re: /\b(sancao|penalidade|multa|advertencia|rescisao|defesa previa|impedimento|inidoneidade|notificacao)\b/i },
+      { label: 'Subseção de Contratos', re: /\b(subsecao de contratos|s{1,2}cont)\b/i }
+    ];
+
+    function classifyScontScope(p) {
+      const histItems = Array.isArray(p?.historicoSiloms) ? p.historicoSiloms : [];
+      const titleNorm = normAssignText(`${p?.nome || ''} ${p?.fluxo || ''}`);
+      const histNorm = normAssignText([
+        p?.despachoTexto || '',
+        ...histItems.slice(0, 8).map(h => `${h?.setor_ug || ''} ${h?.texto || ''}`)
+      ].join(' '));
+      const allText = `${titleNorm} ${histNorm}`;
+      const outHit = SCONT_OUT_OF_SCOPE_RULES.find(rule => rule.re.test(allText));
+      if (outHit) {
+        return { inScope: false, explicitOutOfScope: outHit.label, reason: `Fora do escopo da Subseção de Contratos (${outHit.label})` };
+      }
+      const scopeHits = SCONT_SCOPE_RULES.filter(rule => rule.re.test(allText)).map(rule => rule.label);
+      const sectorText = normAssignText([
+        p?.setorAtual || '',
+        p?.ugAtual || '',
+        ...histItems.slice(0, 8).map(h => h?.setor_ug || '')
+      ].join(' '));
+      const sectorHit = /\b(s{1,2}cont|subsecao de contratos|gsb-ei-slc)\b/i.test(sectorText);
+      if (scopeHits.length || sectorHit || p?.coluna === 'scont') {
+        return {
+          inScope: true,
+          explicitOutOfScope: null,
+          reason: scopeHits[0] || 'Trâmite na Subseção de Contratos'
+        };
+      }
+      return {
+        inScope: false,
+        explicitOutOfScope: null,
+        reason: 'Sem vínculo com o escopo da Subseção de Contratos'
+      };
+    }
+
+    function isSubprocessInScontScope(p) {
+      const scope = classifyScontScope(p);
+      return !scope.explicitOutOfScope && scope.inScope;
+    }
+
     function suggestAssigneeForProcess(p, teamList = state.team) {
       const reasons = [];
       const titleNorm = normAssignText(`${p?.nome || ''} ${p?.fluxo || ''}`);
@@ -5717,6 +5784,29 @@
         else if (hitHist) reasons.push(rule.histReason);
       });
 
+      const scope = classifyScontScope(p);
+      const belongsToScont = !scope.explicitOutOfScope && (reasons.length > 0 || scope.inScope);
+      if (!belongsToScont) {
+        const outReason = scope.reason || 'Fora do escopo da Subseção de Contratos';
+        return {
+          inScope: false,
+          outOfScope: true,
+          outOfScopeCause: scope.explicitOutOfScope || 'sem_vinculo_scont',
+          scopeReason: outReason,
+          profile: 'fora_escopo',
+          profileLabel: 'Fora do escopo',
+          targetLabel: 'Sem sugestão',
+          member: null,
+          memberId: null,
+          confidence: 'alta',
+          reasons: [outReason],
+          shortReason: outReason,
+          summary: `${outReason}. Sem sugestão automática de responsável.`,
+          isAlreadyAssigned: false,
+          onLeaveWarning: false
+        };
+      }
+
       const isLegal = reasons.length > 0;
       const profile = isLegal ? 'juridico' : 'operacional';
       const targetKeyword = isLegal ? 'pompeo' : 'aguiar';
@@ -5725,7 +5815,7 @@
       const member = findOperationalMemberByKeyword(teamList, targetKeyword);
       const finalReasons = isLegal
         ? Array.from(new Set(reasons)).slice(0, 3)
-        : ['Rotina operacional da Subseção de Contratos'];
+        : Array.from(new Set(['Rotina operacional da Subseção de Contratos', ...(scope.reason ? [scope.reason] : [])])).slice(0, 3);
       const shortReason = finalReasons[0];
       const confidence = isLegal ? (reasons.length >= 2 || LEGAL_DEMAND_TYPES.has(p?.tipo) ? 'alta' : 'media') : 'alta';
       const targetName = member ? member.shortName : targetLabel;
@@ -5736,6 +5826,10 @@
         : `${suggestedPrefix} ${targetName} (rotina operacional da Subseção de Contratos).`;
 
       return {
+        inScope: true,
+        outOfScope: false,
+        outOfScopeCause: null,
+        scopeReason: scope.reason || '',
         profile,
         profileLabel,
         targetLabel: member ? member.shortName : targetLabel,
@@ -5755,7 +5849,7 @@
       const list = getScopedProcesses().filter(p => !p.assigneeId && !ui.ignoredSuggestions.has(p.doc));
       return list
         .map(p => ({ p, sug: suggestAssigneeForProcess(p) }))
-        .filter(item => Boolean(item.sug.memberId))
+        .filter(item => item.sug.inScope && Boolean(item.sug.memberId))
         .sort((a, b) => {
           const aScont = a.p.coluna === 'scont' ? 1 : 0;
           const bScont = b.p.coluna === 'scont' ? 1 : 0;
@@ -5892,7 +5986,8 @@
       const sug = suggestAssigneeForProcess(p);
       const targetId = memberIdOverride || sug.memberId;
       if (!targetId) {
-        showToast(`${sug.targetLabel} não encontrado no efetivo ativo.`);
+        if (!sug.inScope && !memberIdOverride) showToast(sug.summary);
+        else showToast(`${sug.targetLabel} não encontrado no efetivo ativo.`);
         return;
       }
       const targetMember = getMember(targetId);
@@ -6029,6 +6124,14 @@
       const hostEl = document.getElementById(`ai-assign-reason-slot-${doc}`);
       const btnEl = document.getElementById(`ai-assign-btn-${doc}`);
       const localSug = suggestAssigneeForProcess(p);
+      if (!localSug.inScope) {
+        const sumEl = document.getElementById(`ai-assign-summary-${doc}`);
+        if (sumEl) {
+          sumEl.innerHTML = `<strong>Fora do escopo:</strong> ${esc(localSug.summary)}`;
+          sumEl.style.display = 'block';
+        }
+        return;
+      }
 
       if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Analisando…'; }
       const reasonCtrl = hostEl && window.ScontMotion && typeof window.ScontMotion.reasoningMount === 'function'
@@ -6143,6 +6246,21 @@
 
     function renderAssigneeSuggestionCard(p, gestor) {
       const sug = suggestAssigneeForProcess(p);
+      if (!sug.inScope) {
+        return `
+          <div class="suggest-card is-out-of-scope" data-suggest-profile="fora_escopo">
+            <div class="suggest-card-head">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong style="font-size:12.5px;color:var(--text-title);">Fora do escopo da Subseção de Contratos</strong>
+                <span class="suggest-profile-tag fora_escopo">Sem sugestão</span>
+              </div>
+              ${gestor ? `<button type="button" class="mini-copy-link" onclick="toggleDetailPanel('handoff')">Ajustar manualmente</button>` : ''}
+            </div>
+            <div class="suggest-reasons">
+              <span class="suggest-reason-chip">${esc(sug.shortReason)}</span>
+            </div>
+          </div>`;
+      }
       const aiCached = state.aiAssignCache[p.doc] || null;
       const targetName = aiCached?.responsavel || sug.targetLabel;
       const targetProf = aiCached?.perfil || sug.profile;
@@ -6185,8 +6303,12 @@
     window.SCONT_TEAM_INTEL = {
       LEGAL_ASSIGNEE_RULES,
       LEGAL_DEMAND_TYPES,
+      SCONT_SCOPE_RULES,
+      SCONT_OUT_OF_SCOPE_RULES,
       isExcludedFromEscalation,
       getOperationalTeam,
+      classifyScontScope,
+      isSubprocessInScontScope,
       suggestAssigneeForProcess,
       getMemberStats,
       getProgressSlaInfo,
@@ -6370,7 +6492,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=74';
+          s.src = 'pag-pdf.js?v=75';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -9627,13 +9749,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=74';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=75';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=74';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=75';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -9641,7 +9763,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=74';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=75';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -9649,7 +9771,7 @@
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
-            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=74';
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=75';
             s4.onload = resolve; s4.onerror = reject;
             document.body.appendChild(s4);
           });
@@ -9657,7 +9779,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=74';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=75';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });
@@ -9665,7 +9787,7 @@
         if (!window.SCONT_EVENTOS) {
           await new Promise((resolve, reject) => {
             const se = document.createElement('script');
-            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=74';
+            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=75';
             se.onload = resolve; se.onerror = reject;
             document.body.appendChild(se);
           });
