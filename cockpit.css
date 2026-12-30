@@ -4993,17 +4993,21 @@ body.sg-modal-lock .scroll-view {
   background: #ffffff;
 }
 .sg-oficio-text-viewer {
-  padding: 12px 14px;
+  padding: 16px 18px;
   border-radius: 10px;
   background: #ffffff;
   border: 1px solid var(--sg-hairline, rgba(15, 23, 42, 0.085));
-  font-size: 12.5px;
-  line-height: 1.55;
+  font-size: 13px;
+  line-height: 1.65;
   color: var(--sg-ink, #111827);
   white-space: pre-wrap;
-  max-height: 400px;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  max-height: 540px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  user-select: text;
+  -webkit-user-select: text;
 }
 .sg-oficio-empty {
   display: flex;

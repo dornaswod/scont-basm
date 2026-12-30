@@ -1744,7 +1744,12 @@
         vs.page = 1;
         vs.numPages = 0;
         vs.fallbackIframe = false;
-        vs.mode = sg.detailCache[did].pdfUrl ? "pdf" : "text";
+        const keepText = meta.preferredMode === "text" || vs.mode === "text";
+        if (keepText && String(sg.detailCache[did].conteudo_texto || "").trim()) {
+          vs.mode = "text";
+        } else {
+          vs.mode = sg.detailCache[did].pdfUrl ? "pdf" : "text";
+        }
         pdfDocInstances.delete(did);
       } else {
         sg.detailCache[did] = {
@@ -1754,7 +1759,7 @@
         };
       }
       rerender();
-      if (ok && sg.detailCache[did]?.pdfUrl) {
+      if (ok && sg.detailCache[did]?.pdfUrl && ensurePdfViewerState(did).mode === "pdf") {
         scheduleRenderPdfCanvas(did);
       }
       return;
@@ -2406,7 +2411,7 @@
     const vs = ensurePdfViewerState(did);
     const hasPdf = Boolean(cache.pdfUrl);
     const hasText = Boolean(String(cache.conteudo_texto || "").trim());
-    const activeMode = hasPdf ? (vs.mode === "text" && hasText ? "text" : "pdf") : (hasText ? "text" : "pdf");
+    const activeMode = vs.mode === "text" ? "text" : (hasPdf ? "pdf" : (hasText ? "text" : "pdf"));
     const safeFilename = `oficio_${String(doc.numero_sigad || did).replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
     const iframeSrc = hasPdf
       ? `${cache.pdfUrl}#page=${vs.page || 1}&zoom=${vs.zoom || 100}&toolbar=0&navpanes=0`
@@ -2418,7 +2423,7 @@
           <div class="sg-oficio-title-group">
             <span class="sg-sec-label">Conteúdo do Ofício</span>
             ${hasPdf && vs.numPages ? `<span class="sg-sec-meta tabular" id="sg-oficio-pages-meta-${esc(did)}">${vs.numPages} pág.</span>` : ""}
-            ${hasPdf && hasText ? `
+            ${hasPdf || hasText ? `
               <div class="sg-oficio-mode-pills" role="tablist" aria-label="Modo de exibição do ofício">
                 <button type="button" role="tab" aria-selected="${activeMode === "pdf" ? "true" : "false"}" class="sg-oficio-pill ${activeMode === "pdf" ? "active" : ""}" onclick="window.SCONT_SIGADAER_HUB.setOficioViewMode('${esc(did)}','pdf')">PDF</button>
                 <button type="button" role="tab" aria-selected="${activeMode === "text" ? "true" : "false"}" class="sg-oficio-pill ${activeMode === "text" ? "active" : ""}" onclick="window.SCONT_SIGADAER_HUB.setOficioViewMode('${esc(did)}','text')">Texto</button>
@@ -2439,6 +2444,9 @@
               </div>
               <a class="sg-secondary-btn sm" href="${esc(cache.pdfUrl)}" download="${esc(safeFilename)}" target="_blank" rel="noopener noreferrer" title="Baixar PDF do ofício">Baixar PDF</a>
             ` : ""}
+            ${activeMode === "text" && hasText ? `
+              <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SIGADAER_HUB.copyOficioText('${esc(did)}')" title="Copiar texto integral do ofício">Copiar texto</button>
+            ` : ""}
             <button type="button" class="sg-secondary-btn sm" ${cache.pdfLoading || cienciaGuardBlocked ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.loadOficioPdf('${esc(did)}')">
               ${cache.pdfLoading ? "Carregando…" : (hasPdf || hasText ? "Recarregar" : "Carregar Ofício")}
             </button>
@@ -2448,7 +2456,7 @@
         ${cache.pdfLoading ? `
           <div class="sg-exec-box loading">
             <div class="sg-spinner"></div>
-            <span>Carregando o PDF do ofício…</span>
+            <span>${activeMode === "text" ? "Extraindo o texto integral do ofício…" : "Carregando o PDF do ofício…"}</span>
           </div>` : ""}
 
         ${cache.pdfError ? `<div class="sg-inline-err">${esc(cache.pdfError)}</div>` : ""}
@@ -2462,7 +2470,7 @@
           <div class="sg-oficio-text-viewer">${esc(cache.conteudo_texto)}</div>
         ` : (!cache.pdfLoading ? `
           <div class="sg-oficio-empty">
-            <span>Clique em <strong>Carregar Ofício</strong> para abrir o PDF ou texto aqui.</span>
+            <span>${activeMode === "text" ? "Texto integral ainda não carregado. Clique em <strong>Recarregar</strong> para extrair o conteúdo completo." : "Clique em <strong>Carregar Ofício</strong> para abrir o PDF ou texto aqui."}</span>
           </div>` : ""))}
       </section>
     `;
@@ -4267,9 +4275,10 @@
         tipoDoc: chip.tipoDoc,
       });
     },
-    async loadOficioPdf(docId, silent = false) {
+    async loadOficioPdf(docId, silent = false, opts = {}) {
       const did = String(docId || "");
       if (!did) return;
+      const preferredMode = opts?.preferredMode || ensurePdfViewerState(did).mode || "pdf";
       const doc = sg.docs.find((d) => String(d.doc_id) === did)
         || (sg.remoteSearch.items || []).find((d) => String(d.doc_id) === did);
       if (!doc) return;
@@ -4277,7 +4286,7 @@
       const prevCache = hydrateDocCacheFromDb(doc) || sg.detailCache[did] || {};
 
       // 1. Em carregamento automático (silent=true), tenta carregar direto do Storage (instantâneo, sem acionar agente)
-      if (silent && !prevCache.pdfUrl) {
+      if (silent && !prevCache.pdfUrl && preferredMode !== "text") {
         const cachedSignedUrl = await trySignCachedStoragePdf(did, doc);
         if (cachedSignedUrl) {
           sg.detailCache[did] = {
@@ -4329,11 +4338,11 @@
         caixa: doc.caixa || "",
         deep_link: doc.deep_link || "",
       }, silent ? { silentToast: true } : {
-        toastTitle: "Carregando Ofício",
-        toastDetail: `Extraindo PDF do SIGAD #${doc.numero_sigad || did}…`,
+        toastTitle: preferredMode === "text" ? "Extraindo texto do Ofício" : "Carregando Ofício",
+        toastDetail: `Extraindo conteúdo completo do SIGAD #${doc.numero_sigad || did}…`,
       });
       if (job && job.id) {
-        watchJob(job.id, { type: "fetch_doc_pdf", docId: did });
+        watchJob(job.id, { type: "fetch_doc_pdf", docId: did, preferredMode });
         // Trava anti-spinner infinito (35s)
         window.setTimeout(() => {
           const cur = sg.detailCache[did];
@@ -4359,7 +4368,24 @@
       const vs = ensurePdfViewerState(did);
       vs.mode = mode === "text" ? "text" : "pdf";
       rerender();
-      if (vs.mode === "pdf") scheduleRenderPdfCanvas(did);
+      if (vs.mode === "pdf") {
+        scheduleRenderPdfCanvas(did);
+      } else {
+        const cache = sg.detailCache[did] || {};
+        if (!String(cache.conteudo_texto || "").trim() && !cache.pdfLoading) {
+          this.loadOficioPdf(did, false, { preferredMode: "text" });
+        }
+      }
+    },
+    copyOficioText(docId) {
+      const did = String(docId);
+      const txt = String(sg.detailCache[did]?.conteudo_texto || "").trim();
+      if (!txt) { toast("Texto do ofício indisponível."); return; }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => toast("Texto integral copiado.")).catch(() => toast("Não foi possível copiar o texto."));
+      } else {
+        toast("Cópia automática indisponível neste navegador.");
+      }
     },
     stepOficioZoom(docId, delta) {
       const did = String(docId);
