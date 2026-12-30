@@ -175,6 +175,10 @@
     overflowOpen: false,
     syncBusy: "", // "" | "fast" | "full"
     syncJobId: "",
+    loginBusy: false,
+    loginJobId: "",
+    localAgentId: "",
+    localAgentProbedAt: 0,
     triageBusy: false,
     mineBusy: false,
     patternsModal: {
@@ -565,10 +569,14 @@
     if (!events.length) return [];
     const active = events.filter((ev) => ev.status === "ativo");
     const cttNum = String(ctt?.numero_contrato || "").trim().toUpperCase();
-    return active.slice().sort((a, b) => {
-      const aMatch = cttNum && String(a.numero_contrato || "").trim().toUpperCase() === cttNum ? 1 : 0;
-      const bMatch = cttNum && String(b.numero_contrato || "").trim().toUpperCase() === cttNum ? 1 : 0;
-      return bMatch - aMatch;
+    if (cttNum) {
+      return active.filter((ev) => String(ev.numero_contrato || "").trim().toUpperCase() === cttNum);
+    }
+    const haystack = `${doc?.assunto || ""} ${doc?.resumo_ia || ""} ${doc?.nup || ""}`.toUpperCase();
+    return active.filter((ev) => {
+      const evNum = String(ev.numero_contrato || "").trim().toUpperCase();
+      const evNup = String(ev.nup_pag || "").trim().toUpperCase();
+      return (evNum && haystack.includes(evNum)) || (evNup && haystack.includes(evNup));
     });
   }
 
@@ -903,6 +911,27 @@
     // Telemetria de IA local e sessão já chega via tabela cockpit_agent_status do Supabase;
     // não sondar 127.0.0.1:8765 no navegador evita erros CORS/ERR_FAILED no console.
     sg.localBridgeChecked = true;
+  }
+
+  async function detectLocalAgentForSigadaer(force = false) {
+    if (sg.localAgentId) return sg.localAgentId;
+    const now = Date.now();
+    if (!force && sg.localAgentProbedAt && (now - sg.localAgentProbedAt) < 15000) return "";
+    sg.localAgentProbedAt = now;
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 800);
+      const res = await fetch("http://127.0.0.1:8765/health", { signal: ctrl.signal, cache: "no-store" });
+      clearTimeout(t);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.ok && data.agent_id) {
+          sg.localAgentId = String(data.agent_id).trim();
+          return sg.localAgentId;
+        }
+      }
+    } catch (_) {}
+    return "";
   }
 
   function updateTabBadge() {
@@ -1272,8 +1301,12 @@
 
   async function enqueueSigadaer(action, params, opts = {}) {
     const mode = opts.mode || "read_only";
+    const finalParams = { ...(params || {}) };
+    if (!finalParams.preferred_agent_id && sg.localAgentId) {
+      finalParams.preferred_agent_id = sg.localAgentId;
+    }
     if (window.SCONT_COCKPIT && typeof window.SCONT_COCKPIT.enqueueSigadaerJob === "function") {
-      return window.SCONT_COCKPIT.enqueueSigadaerJob(action, params, { ...opts, mode });
+      return window.SCONT_COCKPIT.enqueueSigadaerJob(action, finalParams, { ...opts, mode });
     }
     if (!sb()) {
       toast("Sessão não inicializada.");
@@ -1288,7 +1321,7 @@
       }
       const { data, error } = await sb()
         .from("cockpit_jobs")
-        .insert({ created_by: uid, plugin: "sigadaer", action, mode, params: params || {} })
+        .insert({ created_by: uid, plugin: "sigadaer", action, mode, params: finalParams })
         .select("*")
         .single();
       if (error) throw error;
@@ -1316,7 +1349,8 @@
           }
         }
       } catch (_) {}
-      if (attempts < 120 && sg.pendingJobs[jobId]) {
+      const maxAttempts = sg.pendingJobs[jobId]?.type === "login" ? 180 : 120;
+      if (attempts < maxAttempts && sg.pendingJobs[jobId]) {
         sg.jobPollTimers[jobId] = setTimeout(poll, attempts < 12 ? 1200 : 2500);
       } else {
         delete sg.pendingJobs[jobId];
@@ -1331,7 +1365,7 @@
       if (summary?.local_ai_status) sg.localAi = summary.local_ai_status;
       return {
         code,
-        message: summary?.local_ai_status?.message || summary?.message || errMsg || "Serviço de IA local indisponível no Mac.",
+        message: summary?.local_ai_status?.message || summary?.message || errMsg || "Serviço de IA local indisponível neste computador.",
         detail: summary?.detail || "",
         cloudSent: false,
         localAiStatus: summary?.local_ai_status || null,
@@ -1385,6 +1419,34 @@
     }
     if (summary.local_ai) sg.localAi = summary.local_ai;
     if (summary.local_ai_status) sg.localAi = summary.local_ai_status;
+
+    if ((meta && meta.type === "login") || (job.plugin === "sigadaer" && job.action === "auth")) {
+      if (meta && meta.type === "login") {
+        delete sg.pendingJobs[job.id];
+        sg.loginBusy = false;
+        sg.loginJobId = "";
+      }
+      if (ok) {
+        sg.sessionHealth = {
+          ...(sg.sessionHealth || {}),
+          ok: true,
+          reason: null,
+          funcao_ativa: summary.funcao_ativa || sg.sessionHealth?.funcao_ativa || "",
+          registrar_ciencia_auto: typeof summary.registrar_ciencia_auto === "boolean"
+            ? summary.registrar_ciencia_auto
+            : sg.sessionHealth?.registrar_ciencia_auto,
+        };
+        toast("Login no SIGADAER concluído. Atualizando os expedientes…");
+        rerender();
+        window.setTimeout(() => window.SCONT_SIGADAER_HUB?.triggerSync?.("fast"), 250);
+      } else {
+        toast(st === "cancelled"
+          ? "Login no SIGADAER cancelado."
+          : "Não foi possível concluir o login no SIGADAER. Tente novamente.");
+        rerender();
+      }
+      return;
+    }
 
     if (!meta) {
       if (job.plugin === "sigadaer" && ok && ["sync", "triage_inbox", "mine_patterns"].includes(job.action)) {
@@ -1683,7 +1745,7 @@
         sg.detailCache[did] = {
           ...(sg.detailCache[did] || {}),
           pdfLoading: false,
-          pdfError: errMsg || "Não foi possível carregar o PDF do ofício via agente local.",
+          pdfError: errMsg || "Não foi possível carregar o PDF do ofício. Tente novamente.",
         };
       }
       rerender();
@@ -1752,9 +1814,30 @@
 
   // ---- RENDERING: PROPOSTA 2 PURA (APPLE MAIL + LEMBRETES) ----
 
+  function isSigadaerSessionUnavailable() {
+    const sh = sg.sessionHealth;
+    if (!sh || sh.ok === true) return false;
+    return sh.ok === false || ["session_expired", "cdp_unavailable", "sigadaer_tab_not_found"].includes(sh.reason);
+  }
+
+  function renderSessionBannerHTML() {
+    if (!isSigadaerSessionUnavailable()) return "";
+    const busy = Boolean(sg.loginBusy);
+    return `
+      <div class="sg-session-alert sg-session-banner" role="alert">
+        <div class="sg-session-banner-copy">
+          <strong>Sua sessão do SIGADAER precisa ser renovada.</strong>
+          <span>Entre com suas credenciais na janela que abrir. Assim que o login for concluído, a sincronização continua automaticamente.</span>
+        </div>
+        <button type="button" class="sg-primary-btn sm sg-session-login-btn" ${busy ? "disabled" : ""} onclick="window.SCONT_SIGADAER_HUB.triggerSigadaerLogin()">
+          ${busy ? "Aguardando login…" : "Fazer login no SIGADAER"}
+        </button>
+      </div>`;
+  }
+
   function renderCompactHeaderHTML() {
     const sh = sg.sessionHealth;
-    const isExpired = sh && (sh.ok === false || sh.reason === "session_expired");
+    const isExpired = isSigadaerSessionUnavailable();
     const pendingAi = getPendingAiCount();
 
     let sessCls = "neutral";
@@ -1805,10 +1888,7 @@
           </div>
         </div>
       </header>
-      ${isExpired ? `
-        <div class="sg-session-alert" role="alert">
-          <strong>Sessão SIGADAER expirada.</strong> Reautentique na estação da Base e use <strong>Atualizar Rápido</strong> no menu <strong>…</strong>.
-        </div>` : ""}
+      ${renderSessionBannerHTML()}
     `;
   }
 
@@ -2061,21 +2141,21 @@
       return `
         <div class="sg-ai-notice is-queued">
           <strong>Enfileirado para IA local.</strong>
-          <span>Será processado automaticamente assim que o Mac local estiver online com o serviço de IA ativo. Nenhum dado foi enviado para a nuvem.</span>
+          <span>Será processado automaticamente assim que o serviço de IA local estiver disponível. Nenhum dado foi enviado para a nuvem.</span>
         </div>`;
     }
 
     if (ui.useLocalAi && !localReady) {
       const reasonText = !sg.agentOnline
-        ? "O Mac local está offline no momento."
-        : (sg.localAi?.message || "Nenhum serviço de IA local (Ollama) detectado no Mac.");
+        ? "O serviço de IA local está offline no momento."
+        : (sg.localAi?.message || "Nenhum serviço de IA local detectado neste computador.");
       return `
         <div class="sg-ai-notice is-warn" role="status">
           <div class="sg-ai-notice-title">IA local indisponível no momento</div>
           <div class="sg-ai-notice-msg">${esc(reasonText)} Nenhum dado do documento será enviado para a nuvem enquanto esta opção estiver ativa.</div>
           <div class="sg-ai-notice-actions">
             <button type="button" class="sg-primary-btn sm" onclick="window.SCONT_SIGADAER_HUB.queueForLocalAi('${esc(did)}')">
-              Enfileirar para o Mac local
+              Enfileirar para IA local
             </button>
             <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SIGADAER_HUB.openFrasesPicker('${esc(did)}')">
               Frases Cadastradas
@@ -2361,7 +2441,7 @@
         ${cache.pdfLoading ? `
           <div class="sg-exec-box loading">
             <div class="sg-spinner"></div>
-            <span>Extraindo PDF do ofício via agente local…</span>
+            <span>Carregando o PDF do ofício…</span>
           </div>` : ""}
 
         ${cache.pdfError ? `<div class="sg-inline-err">${esc(cache.pdfError)}</div>` : ""}
@@ -2398,8 +2478,8 @@
     const localReady = isLocalAiAvailable();
     const engineTooltip = ui.useLocalAi
       ? (localReady
-        ? `IA Local ativa no Mac (${sg.localAi?.model || "Ollama"}). Nenhum dado sai da estação. Clique para alternar para Gemini.`
-        : "IA Local selecionada (Mac local offline ou Ollama parado). Nenhum dado é enviado para a nuvem. Clique para alternar.")
+        ? `IA Local ativa neste computador (${sg.localAi?.model || "modelo local"}). Nenhum dado sai deste computador. Clique para alternar para Gemini.`
+        : "IA Local selecionada (serviço local offline ou indisponível). Nenhum dado é enviado para a nuvem. Clique para alternar.")
       : "Gemini (padrão do Hub). Clique para alternar para IA Local em documentos sensíveis.";
     return `
       <button
@@ -2444,7 +2524,7 @@
         ${textMissing ? `
           <div class="sg-intel-warn-banner" role="status">
             <strong>Texto integral indisponível — análise limitada aos metadados.</strong>
-            Conecte a estação à INTRAER e clique em <strong>Reanalisar</strong> para extrair o PDF completo antes de decidir.
+            Verifique a conexão com a rede interna e clique em <strong>Reanalisar</strong> para extrair o PDF completo antes de decidir.
           </div>` : ""}
 
         ${isCriticalP0 && !textMissing ? `
@@ -3309,6 +3389,7 @@
           </div>
         </div>
 
+        ${renderSessionBannerHTML()}
         ${renderRemindersGridHTML()}
 
         <div class="sh-rem-group-title">Caixas SIGADAER</div>
@@ -3399,6 +3480,7 @@
             </div>
             <button type="button" class="sg-secondary-btn sm" onclick="window.SCONT_SIGADAER_HUB.toggleOverflowMenu()" aria-label="Mais ações">${ic("more", 16)}</button>
           </div>
+          ${renderSessionBannerHTML()}
           ${renderSegmentedControlHTML()}
           <div class="sg-workspace">
             <div class="sg-master-col">
@@ -3574,7 +3656,7 @@
 
     if (useLocal && !isLocalAiAvailable()) {
       rerender();
-      toast("IA local indisponível no momento. Você pode enfileirar para o Mac local.");
+      toast("IA local indisponível no momento. Você pode enfileirar para processamento local.");
       return;
     }
 
@@ -3627,7 +3709,7 @@
       ...(extraCtx ? { extra_context: extraCtx } : {}),
     }, {
       toastTitle: "Analisando com IA local",
-      toastDetail: "Processamento restrito ao Mac local…",
+      toastDetail: "Processamento restrito a este computador…",
     });
 
     if (job && job.id) {
@@ -3652,7 +3734,7 @@
       queue_for_local_ai: true,
     }, {
       toastTitle: "Enfileirado para IA local",
-      toastDetail: "Será processado quando o Mac local estiver online.",
+      toastDetail: "Será processado quando o serviço de IA local estiver disponível.",
     });
     if (job && job.id) {
       ui.localQueued = true;
@@ -3684,7 +3766,7 @@
 
     if (useLocal && !isLocalAiAvailable()) {
       rerender();
-      toast("IA local indisponível no momento. Enfileire para o Mac local ou use Frases Cadastradas.");
+      toast("IA local indisponível no momento. Enfileire para processamento local ou use Frases Cadastradas.");
       return;
     }
 
@@ -3744,7 +3826,7 @@
       ai_mode: "local",
     }, {
       toastTitle: "Gerando sugestão local",
-      toastDetail: "Processamento restrito ao Mac local…",
+      toastDetail: "Processamento restrito a este computador…",
     });
 
     if (job && job.id) {
@@ -4197,7 +4279,7 @@
           sg.detailCache[did] = {
             ...prevCache,
             pdfLoading: false,
-            pdfError: "Agente local offline ou sessão SIGADAER inativa para baixar o PDF.",
+            pdfError: "A sessão do SIGADAER não está ativa neste computador para carregar o PDF.",
           };
           rerender();
         }
@@ -4227,7 +4309,7 @@
             cur.pdfLoading = false;
             cur.pdfError = cur.conteudo_texto
               ? ""
-              : "Tempo limite ao extrair o PDF no agente local. Clique em Recarregar para tentar novamente.";
+              : "O PDF demorou para carregar. Clique em Recarregar para tentar novamente.";
             rerender();
           }
         }, 35000);
@@ -4235,7 +4317,7 @@
         sg.detailCache[did] = {
           ...(sg.detailCache[did] || {}),
           pdfLoading: false,
-          pdfError: silent ? "" : "Agente local indisponível para extrair o PDF.",
+          pdfError: silent ? "" : "Não foi possível carregar o PDF agora. Tente novamente.",
         };
         rerender();
       }
@@ -4487,7 +4569,7 @@
         }
       }
 
-      // Motor Gemini direto do Hub quando o Mac local nao esta online (iPhone / qualquer dispositivo)
+      // Motor Gemini direto do Hub quando o agente local nao esta online (iPhone / qualquer dispositivo)
       const pending = sg.docs
         .filter((d) => docBelongsToCaixa(d, "CAIXA_ENTRADA"))
         .filter((d) => !getTriage(d.doc_id)?.analisado_ia && !isDocSensitive(d))
@@ -4526,6 +4608,26 @@
         rerender();
       }
     },
+    async triggerSigadaerLogin() {
+      if (sg.loginBusy) return;
+      sg.loginBusy = true;
+      sg.overflowOpen = false;
+      rerender();
+      await detectLocalAgentForSigadaer(true);
+      const job = await enqueueSigadaer("auth", {}, {
+        toastTitle: "Login no SIGADAER",
+        toastDetail: "Faça login na janela aberta neste computador. A sincronização continua automaticamente.",
+      });
+      if (job && job.id) {
+        sg.loginJobId = job.id;
+        watchJob(job.id, { type: "login" });
+      } else {
+        sg.loginBusy = false;
+        sg.loginJobId = "";
+        rerender();
+        toast("Não foi possível abrir a janela de login do SIGADAER.");
+      }
+    },
     async triggerSync(scope = "fast") {
       sg.overflowOpen = false;
       if (sg.syncBusy) return;
@@ -4534,7 +4636,7 @@
       rerender();
       const job = await enqueueSigadaer("sync", { scope: scopeNorm }, {
         toastTitle: scopeNorm === "full" ? "Sincronizando todas as caixas" : "Atualização rápida",
-        toastDetail: "Consultando SIGADAER via estação da Base…",
+        toastDetail: "Consultando SIGADAER…",
       });
       if (job && job.id) {
         sg.syncJobId = job.id;

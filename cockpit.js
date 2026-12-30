@@ -841,7 +841,7 @@
     const isMacBook = Boolean(net?.is_macbook || /macbook/i.test(`${a.agent_id || ""} ${a.hostname || ""}`));
     const baseLabel = isLocal
       ? "Este computador"
-      : (isMacBook ? "MacBook" : (a.agent_id === "imac-basm-intraer" ? "Estação da Base" : "Estação"));
+      : (isMacBook ? "MacBook" : "Estação");
     const vpnTag = isMacBook
       ? (vpn.connected ? (vpn.mode === "always_on" ? " · VPN Plantão" : " · VPN ativa") : " · VPN sob demanda")
       : " · INTRAER";
@@ -936,6 +936,7 @@
     }
     if (j.plugin === "sigadaer") {
       const docTag = j.params?.doc_id ? ` · SIGAD #${j.params.doc_id}` : "";
+      if (j.action === "auth") return "Login no SIGADAER";
       if (j.action === "sync") return `Sincronização SIGADAER (${j.params?.scope === "full" ? "completa" : "rápida"})`;
       if (j.action === "session_check") return "Checagem de sessão SIGADAER";
       if (j.action === "doc_detail") return `Detalhes do expediente${docTag}`;
@@ -976,7 +977,7 @@
     if (j.plugin === "system" && j.action === "vpn_disconnect") return "Desconexão da VPN Intraer";
     if (j.plugin === "system" && j.action === "vpn_status") return "Verificação de status da VPN Intraer";
     if (j.plugin === "system" && j.action === "vpn_set_mode") return j.params?.mode === "always_on" ? "Ativação do modo Plantão INTRAER" : "Retorno da VPN ao modo sob demanda";
-    return "Operação na estação da base";
+    return "Operação na estação local";
   }
 
   function diagnoseError(raw, job = null) {
@@ -990,8 +991,8 @@
       if (low.includes("fase 2") || low.includes("plugin sigadaer")) {
         return {
           level: "warn",
-          title: "Estação local rodando versão antiga do agente SIGADAER",
-          text: `${cleanMsg} Reinicie o agente local (scont-agent) na estação conectada à INTRAER para ativar o plugin SIGADAER atual.`,
+          title: "Integração do SIGADAER desatualizada",
+          text: "Atualize o agente local neste computador e tente novamente.",
           primary: { id: "station", label: "Ver estação" },
           secondary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
         };
@@ -999,10 +1000,10 @@
       if (low.includes("session_expired") || low.includes("jsessionid") || low.includes("cdp") || (low.includes("sess") && (low.includes("expir") || low.includes("indispon") || low.includes("login")))) {
         return {
           level: "warn",
-          title: "Sessão do SIGADAER expirada ou Chrome CDP desconectado",
-          text: cleanMsg,
-          primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
-          secondary: { id: "station", label: "Ver estação" },
+          title: "Sessão do SIGADAER expirada",
+          text: "Sua sessão do SIGADAER expirou ou precisa ser renovada. Clique em Fazer login no SIGADAER e entre com suas credenciais; a sincronização continua automaticamente.",
+          primary: { id: "sigadaer_auth", label: "Fazer login no SIGADAER" },
+          secondary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
         };
       }
       if (low.includes("hard-block") || low.includes("bloqueada permanentemente")) {
@@ -1023,10 +1024,18 @@
           secondary: { id: "station", label: "Ver estação" },
         };
       }
+      const friendlyMsg = cleanMsg
+        .replace(/Chrome CDP/gi, "navegador")
+        .replace(/\bCDP\b/gi, "")
+        .replace(/JSESSIONID/gi, "sessão")
+        .replace(/scont-agent/gi, "agente local")
+        .replace(/INTRAER/gi, "rede interna")
+        .replace(/\s{2,}/g, " ")
+        .trim();
       return {
         level: "error",
         title: "Não foi possível concluir a ação no SIGADAER",
-        text: cleanMsg || "O SIGADAER não respondeu como esperado.",
+        text: friendlyMsg || "O SIGADAER não respondeu como esperado.",
         primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
         secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : { id: "copy_error", label: "Copiar detalhes" },
       };
@@ -1268,7 +1277,8 @@
     const isSystem = plugin === "system";
     const isCollector = plugin === "collector";
 
-    const isAuth = isSiloms && (action === "auth" || action === "session_check");
+    const isSigadaerAuth = isSigadaer && action === "auth";
+    const isAuth = (isSiloms && (action === "auth" || action === "session_check")) || isSigadaerAuth;
     const isDispatch = isSiloms && (action === "dispatch" || action === "forward" || (action === "run" && job.mode === "execute"));
     const isPdfAudit = isSiloms && (action === "audit_pdfs" || action === "audit_pdf_single");
     const isProfiles = isSiloms && (action === "profiles" || action === "flows");
@@ -1290,7 +1300,9 @@
 
     // 1. Etapas específicas por (plugin, action)
     let steps;
-    if (isSigadaer) {
+    if (isSigadaerAuth) {
+      steps = ["Conexão", "Login", "Validação"];
+    } else if (isSigadaer) {
       steps = action === "audit_portarias"
         ? ["Sessão", "Portarias", "Gabarito", "Fila"]
         : ["Sessão", "Caixas", "Expedientes", "Resumo"];
@@ -1366,6 +1378,10 @@
       } else {
         subtitle = `Executando etapa ${prog.stage || "ativa"} (${pluginLabel})${hostTxt}…`;
       }
+    } else if (isSigadaerAuth) {
+      stageKey = "auth";
+      stepIdx = 1;
+      subtitle = "Aguardando confirmação de login no SIGADAER…";
     } else if (isSigadaer) {
       stageKey = "scan";
       stepIdx = 1;
@@ -2862,6 +2878,7 @@
 
   function runDiagAction(actionId, job = null) {
     if (actionId === "siloms_auth") return enqueueJob("siloms", "auth", "read_only", {});
+    if (actionId === "sigadaer_auth") return enqueueJob("sigadaer", "auth", "read_only", {});
     if (actionId === "ping") return enqueueJob("system", "ping", "read_only", {});
     if (actionId === "station") return openSheet({ type: "station" });
     if (actionId === "open_job") {
@@ -3263,7 +3280,7 @@
           <div class="ck-st-id">
             ${renderStationStateIconSvg(dotTone, st.net, vpn)}
             <div>
-              <div class="ck-st-name">${esc(st.label || "Estação da Base")}</div>
+              <div class="ck-st-name">${esc(st.label || "Estação")}</div>
               <div class="ck-st-meta">${esc(a?.os_version || "macOS")} · contato ${esc(relAge(a?.last_heartbeat_at))}</div>
             </div>
           </div>
@@ -3571,7 +3588,7 @@
       });
 
     } else if (cs.sheet.type === "station") {
-      titleEl.textContent = "Estação da Base e Preferências";
+      titleEl.textContent = "Estação e Preferências";
       bodyEl.innerHTML = renderStationSheet();
       const dp = bodyEl.querySelector("#ck-sh-despacho");
       if (dp) dp.oninput = () => (cs.form.despacho = dp.value);
@@ -4859,7 +4876,7 @@
     }
     if (st.code === "offline") {
       return `<div class="ck-banner error">
-        <div class="ck-banner-text"><strong>Estação da base sem sinal</strong>O iMac não responde há mais de 2 minutos. Verifique se está ligado na INTRAER.</div>
+        <div class="ck-banner-text"><strong>Estação local sem sinal</strong>O agente local não responde há mais de 2 minutos. Verifique se está ligado na rede interna.</div>
         <div class="ck-banner-actions">
           <button type="button" class="ck-btn" data-ck-act="ping">Verificar conexão</button>
           <button type="button" class="ck-btn" data-ck-act="station">Ver estação</button>
@@ -5203,7 +5220,7 @@
     const scopeVal = cs.form.allFlows ? "all_flows" : cs.form.rotina;
 
     const subtitle = !cs.loadedOnce
-      ? "Sincronizando estação da base…"
+      ? "Sincronizando estação local…"
       : (inboxBadge
         ? `${activeAlerts.length ? plural(activeAlerts.length, "pendência", "pendências") : ""}${activeAlerts.length && waiting.length ? " · " : ""}${waiting.length ? `${waiting.length} aguardando confirmação` : ""}` || `${plural(inboxBadge, "item", "itens")} na caixa`
         : "Tudo em dia · Auditoria automática de anexos ativa");
@@ -5329,7 +5346,7 @@
                 </button>` : ""}
               <button type="button" class="sh-rem-row" data-ck-act="station">
                 <span class="sh-rem-row-ico purple">${ic("sliders", 15)}</span>
-                <span class="sh-rem-row-label">Estação da base e preferências</span>
+                <span class="sh-rem-row-label">Estação e preferências</span>
                 <span class="sh-rem-row-chev" aria-hidden="true">${ic("chevron-right", 16)}</span>
               </button>
               <button type="button" class="sh-rem-row" data-ck-act="cmd">
@@ -9141,7 +9158,7 @@
     enqueueSigadaerJob(action, params = {}, opts = {}) {
       const mode = opts.mode || "read_only";
       return enqueueJob("sigadaer", action, mode, params, {
-        background: true,
+        background: action === "auth" ? false : true,
         ...opts,
       });
     },

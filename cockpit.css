@@ -3295,13 +3295,41 @@ body.sg-modal-lock .scroll-view {
 }
 
 .sg-session-alert {
-  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
   border-radius: 12px;
-  background: rgba(255, 59, 48, 0.08);
-  border: 1px solid rgba(255, 59, 48, 0.2);
-  color: #991b1b;
+  background: rgba(255, 149, 0, 0.09);
+  border: 1px solid rgba(255, 149, 0, 0.24);
+  color: #7c2d12;
   font-size: 12.5px;
   line-height: 1.4;
+  min-width: 0;
+  max-width: 100%;
+}
+.sg-session-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.sg-session-banner-copy strong {
+  font-size: 13px;
+  font-weight: 650;
+  color: #7c2d12;
+}
+.sg-session-banner-copy span { color: #9a3412; }
+.sg-session-login-btn {
+  flex-shrink: 0;
+  min-height: 34px;
+}
+@media (max-width: 640px) {
+  .sg-session-banner { align-items: stretch; }
+  .sg-session-login-btn { width: 100%; }
 }
 
 /* ---- 2. Grade 2x2 estilo Apple Lembretes ---- */
@@ -9795,7 +9823,8 @@ textarea,
   background: rgba(255, 255, 255, 0.94);
   border: 1px solid rgba(11, 42, 82, 0.10);
   min-width: 0;
-  overflow: hidden;
+  max-width: 100%;
+  overflow: visible;
 }
 .sg-secondary-details {
   border-radius: 15px;
@@ -10394,5 +10423,83 @@ textarea,
   }
   .zm-ctx-item {
     transition: none;
+  }
+}
+
+
+/* ----------------------------------------------------------------------------
+ * SIGADAER — Proteção contra cortes no leitor de PDF, barra de controles e cards
+ * -------------------------------------------------------------------------- */
+.sg-detail-col,
+.sg-detail-pane {
+  scrollbar-gutter: stable;
+}
+.sg-detail-col > .sg-detail-card,
+.sg-detail-pane > .sg-detail-card,
+.sg-modal-sheet.is-fullscreen-reader .sg-modal-body > .sg-detail-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.sg-oficio-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+}
+.sg-oficio-toolbar {
+  width: 100%;
+  min-width: 0;
+  row-gap: 8px;
+  overflow: visible;
+}
+.sg-oficio-title-group {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 auto;
+}
+.sg-oficio-controls {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  overflow: visible;
+}
+.sg-oficio-ctrl-group {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.sg-oficio-controls .sg-secondary-btn {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+.sg-oficio-stage {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.sg-oficio-pdf-frame {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 1023px) {
+  .sg-modal-sheet.is-fullscreen-reader .sg-modal-body {
+    scrollbar-gutter: stable;
+  }
+  .sg-oficio-toolbar,
+  .sg-oficio-controls {
+    width: 100%;
+    max-width: 100%;
+  }
+  .sg-oficio-controls > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .sg-oficio-ctrl-group {
+    flex: 1 1 auto;
+    justify-content: center;
   }
 }
