@@ -7,6 +7,7 @@ const SHELL_ASSETS = [
   "./motion.js",
   "./cockpit.js",
   "./hub-siloms.js",
+  "./hub-racs.js",
   "./hub-eventos.js",
   "./hub-sigadaer.js",
   "./hub-zimbra.js",

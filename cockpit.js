@@ -4732,11 +4732,17 @@
         if (payload?.new?.plugin === "sigadaer" && window.SCONT_SIGADAER_HUB?.onJobUpdate) {
           window.SCONT_SIGADAER_HUB.onJobUpdate(payload.new);
         }
+        if (payload?.new?.plugin === "racs" && window.SCONT_RACS_HUB?.onJobUpdate) {
+          window.SCONT_RACS_HUB.onJobUpdate(payload.new);
+        }
       })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "cockpit_logs" }, (payload) => {
         scheduleRefresh(500);
         if (payload?.new && window.SCONT_NEW_EMPENHO?.onLogInsert) {
           window.SCONT_NEW_EMPENHO.onLogInsert(payload.new);
+        }
+        if (payload?.new && window.SCONT_RACS_HUB?.onLogInsert) {
+          window.SCONT_RACS_HUB.onLogInsert(payload.new);
         }
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "cockpit_inbox" }, () => scheduleRefresh(450))

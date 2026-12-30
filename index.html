@@ -16,11 +16,12 @@
   <title>Subseção de Contratos</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
-  <script src="icons.js?v=76"></script>
+  <script src="icons.js?v=77"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
   <script defer src="motion.js?v=76"></script>
+  <script defer id="hub-racs-js" src="hub-racs.js?v=77"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -6607,6 +6608,8 @@
         ui.kanbanMobileColOpen = false;
       } else if (tab === 'siloms_hub' && window.SCONT_SILOMS_HUB && typeof window.SCONT_SILOMS_HUB.resetToHome === 'function') {
         window.SCONT_SILOMS_HUB.resetToHome();
+      } else if (tab === 'racs_hub' && window.SCONT_RACS_HUB && typeof window.SCONT_RACS_HUB.resetToHome === 'function') {
+        window.SCONT_RACS_HUB.resetToHome();
       } else if (tab === 'zimbra_hub' && window.SCONT_ZIMBRA_HUB && typeof window.SCONT_ZIMBRA_HUB.resetToHome === 'function') {
         window.SCONT_ZIMBRA_HUB.resetToHome();
       } else if (tab === 'sigadaer_hub' && window.SCONT_SIGADAER_HUB && typeof window.SCONT_SIGADAER_HUB.resetToHome === 'function') {
@@ -6699,7 +6702,7 @@
       });
     }
 
-    const TAB_ORDER = ['overview', 'kanban', 'pdf', 'siloms_hub', 'zimbra_hub', 'sigadaer_hub', 'cockpit'];
+    const TAB_ORDER = ['overview', 'kanban', 'pdf', 'siloms_hub', 'racs_hub', 'zimbra_hub', 'sigadaer_hub', 'cockpit'];
 
     function getTabAnimClass(prevTab, nextTab) {
       if (!prevTab || prevTab === nextTab) return '';
@@ -6753,6 +6756,9 @@
         if (window.SCONT_MOTION) window.SCONT_MOTION.initScrollCards(container.querySelector('.view-inner'), { scope: 'overview' });
       } else if (ui.tab === 'siloms_hub' && window.SCONT_SILOMS_HUB) {
         container.innerHTML = `<div class="sg-viewport-shell ${animCls}">${window.SCONT_SILOMS_HUB.render()}</div>`;
+      } else if (ui.tab === 'racs_hub' && window.SCONT_RACS_HUB) {
+        container.innerHTML = `<div class="sg-viewport-shell ${animCls}">${window.SCONT_RACS_HUB.render()}</div>`;
+        requestAnimationFrame(() => restoreCurrentTabScroll());
       } else if (ui.tab === 'sigadaer_hub' && window.SCONT_SIGADAER_HUB) {
         container.innerHTML = `<div class="sg-viewport-shell ${animCls}">${window.SCONT_SIGADAER_HUB.render()}</div>`;
       } else if (ui.tab === 'zimbra_hub' && window.SCONT_ZIMBRA_HUB) {
@@ -7922,6 +7928,7 @@
                 </button>
               </div>
               ${renderSuggestionsBarHTML()}
+              ${window.SCONT_RACS_HUB && typeof window.SCONT_RACS_HUB.renderOverviewShortcut === 'function' ? window.SCONT_RACS_HUB.renderOverviewShortcut() : ''}
               ${kpiSectionHtml}
 
               <div class="sh-rem-group-title">Acompanhamento da Seção</div>
@@ -7995,6 +8002,7 @@
         </div>
 
         ${renderSuggestionsBarHTML()}
+        ${window.SCONT_RACS_HUB && typeof window.SCONT_RACS_HUB.renderOverviewShortcut === 'function' ? window.SCONT_RACS_HUB.renderOverviewShortcut() : ''}
         ${kpiSectionHtml}
 
         <div class="ov-desktop-grid">
@@ -9951,6 +9959,7 @@
       let loading = null;
       window.__teardownCockpit = function () {
         window.SCONT_EVENTOS?.teardown?.();
+        window.SCONT_RACS_HUB?.teardown?.();
         window.SCONT_SILOMS_HUB?.teardown?.();
         if (window.SCONT_COCKPIT && typeof window.SCONT_COCKPIT.teardown === 'function') window.SCONT_COCKPIT.teardown();
         if (window.SCONT_SIGADAER_HUB && typeof window.SCONT_SIGADAER_HUB.teardown === 'function') window.SCONT_SIGADAER_HUB.teardown();
@@ -10017,6 +10026,21 @@
             document.body.appendChild(s2);
           });
         }
+        if (!window.SCONT_RACS_HUB) {
+          await new Promise((resolve, reject) => {
+            const existing = document.getElementById('hub-racs-js');
+            if (existing) {
+              if (window.SCONT_RACS_HUB) { resolve(); return; }
+              existing.addEventListener('load', () => resolve(), { once: true });
+              existing.addEventListener('error', () => reject(new Error('Falha ao carregar hub-racs.js')), { once: true });
+              return;
+            }
+            const sr = document.createElement('script');
+            sr.id = 'hub-racs-js'; sr.src = 'hub-racs.js?v=77';
+            sr.onload = resolve; sr.onerror = reject;
+            document.body.appendChild(sr);
+          });
+        }
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
@@ -10043,6 +10067,7 @@
         }
         const subInitTasks = [];
         if (window.SCONT_SILOMS_HUB) subInitTasks.push(Promise.resolve(window.SCONT_SILOMS_HUB.init()));
+        if (window.SCONT_RACS_HUB) subInitTasks.push(Promise.resolve(window.SCONT_RACS_HUB.init()));
         if (window.SCONT_EVENTOS) subInitTasks.push(Promise.resolve(window.SCONT_EVENTOS.init()));
         if (window.SCONT_ZIMBRA_HUB) subInitTasks.push(Promise.resolve(window.SCONT_ZIMBRA_HUB.init()));
         if (window.SCONT_SIGADAER_HUB) subInitTasks.push(Promise.resolve(window.SCONT_SIGADAER_HUB.init()));

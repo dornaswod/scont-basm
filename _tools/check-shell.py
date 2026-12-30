@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-JS_FILES = ["cockpit.js", "hub-siloms.js", "config.js", "sw.js"]
+JS_FILES = ["cockpit.js", "hub-siloms.js", "hub-racs.js", "config.js", "sw.js"]
 
 
 def check_js_syntax(root: Path) -> list[str]:
@@ -75,7 +75,7 @@ def check_sw_assets(root: Path) -> tuple[list[str], list[str], str]:
         sw_ver_m = re.search(r"v(\d+)$", cache_name)
         sw_ver = sw_ver_m.group(1) if sw_ver_m else None
         idx_text = index_path.read_text(encoding="utf-8")
-        refs = re.findall(r"(cockpit\.css|cockpit\.js|hub-siloms\.js)\?v=([0-9A-Za-z._-]+)", idx_text)
+        refs = re.findall(r"(cockpit\.css|cockpit\.js|hub-siloms\.js|hub-racs\.js)\?v=([0-9A-Za-z._-]+)", idx_text)
         if refs:
             versions = {f"{f}?v={v}" for f, v in refs}
             unique_v = {v for _, v in refs}

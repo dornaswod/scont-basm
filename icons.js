@@ -16,6 +16,8 @@
       '<path d="M14 2H6.5A2.5 2.5 0 0 0 4 4.5v15A2.5 2.5 0 0 0 6.5 22h11a2.5 2.5 0 0 0 2.5-2.5V8Z"/><path d="M14 2v6h6"/><path d="M8.5 14h7"/><path d="M8.5 17.5h4.5"/>',
     "tab-contracts":
       '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M3 12.5h18"/>',
+    "tab-racs":
+      '<rect x="3" y="4" width="18" height="12.5" rx="2.2"/><path d="M8 20h8"/><path d="M12 16.5V20"/><path d="M8 12.5v-2"/><path d="M12 12.5V8"/><path d="M16 12.5v-3.5"/>',
     "tab-mail":
       '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3.5 7 8.5 6 8.5-6"/>',
     "tab-sigadaer":
