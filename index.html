@@ -10,17 +10,17 @@
   <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#EDF1F7" media="(prefers-color-scheme: dark)" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="icon.svg?v=72" />
-  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=72" />
-  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=72" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg?v=73" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=73" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=73" />
   <title>Subseção de Contratos</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
-  <script src="icons.js?v=72"></script>
+  <script src="icons.js?v=73"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=72"></script>
+  <script defer src="motion.js?v=73"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -3787,7 +3787,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="motion.css?v=72" />
+  <link rel="stylesheet" href="motion.css?v=73" />
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -6370,7 +6370,7 @@
         _pagPdfScriptPromise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           s.id = 'pag-pdf-js';
-          s.src = 'pag-pdf.js?v=72';
+          s.src = 'pag-pdf.js?v=73';
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Falha ao carregar pag-pdf.js'));
           document.body.appendChild(s);
@@ -6931,6 +6931,42 @@
         </article>`;
     }
 
+    function getDecisionGroupMeta() {
+      const svg = (d) => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+      return [
+        {
+          id: 0,
+          label: 'Exige minha decisão',
+          tone: 'decisao',
+          icon: svg('<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>'),
+        },
+        {
+          id: 1,
+          label: 'Prazos críticos',
+          tone: 'prazos',
+          icon: svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/>'),
+        },
+        {
+          id: 2,
+          label: 'Aguardando terceiros',
+          tone: 'terceiros',
+          icon: svg('<path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/>'),
+        },
+        {
+          id: 3,
+          label: 'Novidades',
+          tone: 'novidades',
+          icon: svg('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>'),
+        },
+        {
+          id: 4,
+          label: 'A confirmar',
+          tone: 'confirmar',
+          icon: svg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>'),
+        },
+      ];
+    }
+
     function getDecisionEntityMeta(kind) {
       const ico = (name) => window.SCONT_ICONS ? window.SCONT_ICONS.icon(name, { size: 16 }) : '';
       const map = {
@@ -6945,8 +6981,8 @@
     }
 
     function renderDecisionCenter() {
-      const groups = ['Exige minha decisão','Prazos críticos','Aguardando terceiros','Novidades','A confirmar'];
-      const buckets = groups.map(() => new Map());
+      const groupMeta = getDecisionGroupMeta();
+      const buckets = groupMeta.map(() => new Map());
       function add(group, key, title, detail, kind, payload, rank = 0, metaTag = '') {
         buckets[group].set(key, {key,title,detail,kind,payload,rank,metaTag});
       }
@@ -7002,21 +7038,100 @@
       }
       for (const s of window.SCONT_EVENTOS?.getPendingSuggestions?.() || [])
         add(4, 's'+s.id, s.label, 'Evidência pendente de confirmação no rito', 'contrato_evento', s.event_id, 0, 'Confirmar');
-      const count = new Set(buckets.flatMap(g => [...g.keys()])).size;
+
+      // Índice global sem duplicatas para visões específicas por entidade
+      const allUnique = new Map();
+      for (const b of buckets) {
+        for (const [k, v] of b.entries()) {
+          if (!allUnique.has(k) || v.rank > allUnique.get(k).rank) allUnique.set(k, v);
+        }
+      }
+      const count = allUnique.size;
+      const globalKindCounts = new Map();
+      for (const r of allUnique.values()) globalKindCounts.set(r.kind, (globalKindCounts.get(r.kind) || 0) + 1);
+
+      const entityNavKinds = ['contrato', 'siloms_proc', 'sigadaer_doc', 'zimbra_msg'];
+      const activeScope = ui.decisionScope || 'group'; // 'group' | 'entity'
       const active = ui.decisionGroup ?? 0;
-      const rows = [...buckets[active].values()].sort((a,b)=>b.rank-a.rank);
+      const activeEntityNav = ui.decisionEntityNav || 'siloms_proc';
+      const activeEntityFilter = ui.decisionEntityFilter || 'all';
+      const viewMode = ui.decisionViewMode || 'list'; // 'list' | 'grouped'
+
+      const baseRows = activeScope === 'entity'
+        ? [...allUnique.values()].filter(r => r.kind === activeEntityNav).sort((a,b)=>b.rank-a.rank)
+        : [...buckets[active].values()].sort((a,b)=>b.rank-a.rank);
+
       const kindCounts = new Map();
-      for (const r of rows) kindCounts.set(r.kind, (kindCounts.get(r.kind) || 0) + 1);
+      for (const r of baseRows) kindCounts.set(r.kind, (kindCounts.get(r.kind) || 0) + 1);
       const legendOrder = ['contrato', 'siloms_proc', 'sigadaer_doc', 'zimbra_msg', 'cabine', 'contrato_evento'];
-      const legendHtml = legendOrder
-        .filter(k => kindCounts.has(k))
-        .map(k => {
-          const meta = getDecisionEntityMeta(k);
-          const qty = kindCounts.get(k);
-          return `<span class="decision-legend-pill" data-entity="${meta.tone}">${meta.icon}<span>${qty} ${qty === 1 ? meta.label : meta.plural}</span></span>`;
-        }).join('');
+      const presentKinds = legendOrder.filter(k => kindCounts.has(k));
+      const effectiveFilter = activeScope === 'entity'
+        ? 'all'
+        : (activeEntityFilter !== 'all' && kindCounts.has(activeEntityFilter) ? activeEntityFilter : 'all');
+      const rows = effectiveFilter === 'all' ? baseRows : baseRows.filter(r => r.kind === effectiveFilter);
+
+      const filterPillsHtml = (activeScope === 'group' && presentKinds.length > 1)
+        ? `<div class="decision-filters" role="tablist" aria-label="Filtrar itens por entidade">
+            <button type="button" role="tab" aria-selected="${effectiveFilter === 'all'}" class="decision-filter-pill ${effectiveFilter === 'all' ? 'is-active' : ''}" onclick="ui.decisionEntityFilter='all';renderAll()">Todos <b>${baseRows.length}</b></button>
+            ${presentKinds.map(k => {
+              const meta = getDecisionEntityMeta(k);
+              const qty = kindCounts.get(k);
+              return `<button type="button" role="tab" aria-selected="${effectiveFilter === k}" class="decision-filter-pill ${effectiveFilter === k ? 'is-active' : ''}" data-entity="${meta.tone}" onclick="ui.decisionEntityFilter='${k}';renderAll()">${meta.icon}<span>${qty === 1 ? meta.label : meta.plural}</span><b>${qty}</b></button>`;
+            }).join('')}
+          </div>`
+        : (activeScope === 'group' && presentKinds.length === 1)
+          ? `<div class="decision-legend" aria-label="Tipo de item nesta fila">${(() => {
+              const k = presentKinds[0];
+              const meta = getDecisionEntityMeta(k);
+              const qty = kindCounts.get(k);
+              return `<span class="decision-legend-pill" data-entity="${meta.tone}">${meta.icon}<span>${qty} ${qty === 1 ? meta.label : meta.plural}</span></span>`;
+            })()}</div>`
+          : '';
+
       const searchIco = window.SCONT_ICONS ? window.SCONT_ICONS.icon('search', { size: 17 }) : '';
       const chevIco = window.SCONT_ICONS ? window.SCONT_ICONS.icon('chevron-right', { size: 16 }) : '›';
+
+      const renderRow = (r) => {
+        const meta = getDecisionEntityMeta(r.kind);
+        return `<button type="button" class="decision-row" data-entity="${meta.tone}" data-kind="${esc(r.kind)}" data-key="${esc(r.payload)}" onclick="openOverviewActionItem(this.dataset.kind,this.dataset.key)">
+          <span class="decision-row-ico" aria-hidden="true">${meta.icon}</span>
+          <span class="decision-row-body">
+            <span class="decision-row-top">
+              <span class="decision-entity-badge">${meta.label}</span>
+              ${r.metaTag ? `<span class="decision-row-tag">${esc(r.metaTag)}</span>` : ''}
+            </span>
+            <strong class="decision-row-title">${esc(r.title)}</strong>
+            <span class="decision-row-detail">${esc(r.detail)}</span>
+          </span>
+          <span class="decision-row-chev" aria-hidden="true">${chevIco}</span>
+        </button>`;
+      };
+
+      let listHtml = '';
+      if (!rows.length) {
+        listHtml = '<p class="decision-empty">Nenhum item pendente nesta visualização.</p>';
+      } else if (viewMode === 'grouped' && activeScope === 'group' && effectiveFilter === 'all' && presentKinds.length > 1) {
+        listHtml = presentKinds.map(k => {
+          const meta = getDecisionEntityMeta(k);
+          const groupRows = rows.filter(r => r.kind === k);
+          if (!groupRows.length) return '';
+          return `<div class="decision-entity-group" data-entity="${meta.tone}">
+            <div class="decision-entity-group-head">
+              <span class="decision-entity-group-title">${meta.icon}<span>${meta.plural}</span></span>
+              <span class="decision-entity-group-count">${groupRows.length}</span>
+            </div>
+            ${groupRows.map(renderRow).join('')}
+          </div>`;
+        }).join('');
+      } else {
+        listHtml = rows.map(renderRow).join('');
+      }
+
+      const panelTitle = activeScope === 'entity'
+        ? getDecisionEntityMeta(activeEntityNav).plural
+        : groupMeta[active].label;
+      const showViewSwitch = activeScope === 'group' && effectiveFilter === 'all' && presentKinds.length > 1;
+
       return `<section class="decision">
         <header><div><small>SUBSEÇÃO DE CONTRATOS · ${count} ${count === 1 ? 'ITEM' : 'ITENS'}</small><h1>Central de Decisão</h1></div>
           <button class="decision-metrics-btn" onclick="ui.management=true;renderAll()">Indicadores</button></header>
@@ -7025,33 +7140,54 @@
           <span class="decision-search-placeholder">Buscar contrato, NUP, subprocesso, ofício ou e-mail…</span>
           <kbd class="decision-search-kbd" aria-hidden="true">⌘K</kbd>
         </button>
-        <div class="decision-grid"><nav aria-label="Supervisão integral">${groups.map((g,i)=>`<button aria-pressed="${active===i}" onclick="ui.decisionGroup=${i};renderAll()"><span>${g}</span><b>${buckets[i].size}</b></button>`).join('')}</nav>
-        <section class="decision-panel">
-          <div class="decision-panel-head">
-            <div class="decision-panel-title-wrap">
-              <h2>${groups[active]}</h2>
-              ${legendHtml ? `<div class="decision-legend" aria-label="Tipos de itens nesta fila">${legendHtml}</div>` : ''}
-            </div>
-            ${active===3 ? `<button class="decision-mark-seen" onclick="localStorage.setItem('scont_seen_mov_'+getActiveProfile()?.id,Date.now());renderAll()">Marcar movimentações como vistas</button>` : ''}
-          </div>
-          <div class="decision-list">
-            ${rows.map(r => {
-              const meta = getDecisionEntityMeta(r.kind);
-              return `<button type="button" class="decision-row" data-entity="${meta.tone}" data-kind="${esc(r.kind)}" data-key="${esc(r.payload)}" onclick="openOverviewActionItem(this.dataset.kind,this.dataset.key)">
-                <span class="decision-row-ico" aria-hidden="true">${meta.icon}</span>
-                <span class="decision-row-body">
-                  <span class="decision-row-top">
-                    <span class="decision-entity-badge">${meta.label}</span>
-                    ${r.metaTag ? `<span class="decision-row-tag">${esc(r.metaTag)}</span>` : ''}
-                  </span>
-                  <strong class="decision-row-title">${esc(r.title)}</strong>
-                  <span class="decision-row-detail">${esc(r.detail)}</span>
+        <div class="decision-grid">
+          <nav aria-label="Supervisão integral">
+            <div class="decision-nav-label">Filas de decisão</div>
+            ${groupMeta.map((g, i) => `
+              <button type="button" class="decision-nav-btn" data-group-tone="${g.tone}" aria-pressed="${activeScope === 'group' && active === i}" onclick="ui.decisionScope='group';ui.decisionGroup=${i};ui.decisionEntityFilter='all';renderAll()">
+                <span class="decision-nav-left">
+                  <span class="decision-nav-ico">${g.icon}</span>
+                  <span>${g.label}</span>
                 </span>
-                <span class="decision-row-chev" aria-hidden="true">${chevIco}</span>
-              </button>`;
-            }).join('') || '<p class="decision-empty">Nenhum item pendente nesta fila.</p>'}
-          </div>
-        </section></div></section>`;
+                <b>${buckets[i].size}</b>
+              </button>
+            `).join('')}
+            <div class="decision-nav-divider" aria-hidden="true"></div>
+            <div class="decision-nav-label">Por tipo de registro</div>
+            ${entityNavKinds.map(k => {
+              const meta = getDecisionEntityMeta(k);
+              const qty = globalKindCounts.get(k) || 0;
+              return `
+                <button type="button" class="decision-nav-btn is-entity-nav" data-entity="${meta.tone}" aria-pressed="${activeScope === 'entity' && activeEntityNav === k}" onclick="ui.decisionScope='entity';ui.decisionEntityNav='${k}';renderAll()">
+                  <span class="decision-nav-left">
+                    <span class="decision-nav-ico is-entity-ico">${meta.icon}</span>
+                    <span>${meta.plural}</span>
+                  </span>
+                  <b>${qty}</b>
+                </button>
+              `;
+            }).join('')}
+          </nav>
+          <section class="decision-panel">
+            <div class="decision-panel-head">
+              <div class="decision-panel-title-wrap">
+                <h2>${panelTitle}</h2>
+                ${filterPillsHtml}
+              </div>
+              <div class="decision-panel-actions">
+                ${showViewSwitch ? `
+                  <div class="decision-view-switch" role="group" aria-label="Modo de visualização">
+                    <button type="button" class="${viewMode === 'list' ? 'is-active' : ''}" onclick="ui.decisionViewMode='list';renderAll()">Lista</button>
+                    <button type="button" class="${viewMode === 'grouped' ? 'is-active' : ''}" onclick="ui.decisionViewMode='grouped';renderAll()">Por tipo</button>
+                  </div>
+                ` : ''}
+                ${activeScope === 'group' && active === 3 ? `<button class="decision-mark-seen" onclick="localStorage.setItem('scont_seen_mov_'+getActiveProfile()?.id,Date.now());renderAll()">Marcar movimentações como vistas</button>` : ''}
+              </div>
+            </div>
+            <div class="decision-list">${listHtml}</div>
+          </section>
+        </div>
+      </section>`;
     }
 
     function renderOverview() {
@@ -9521,7 +9657,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=72';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=73';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });
@@ -9529,7 +9665,7 @@
         if (!window.SCONT_EVENTOS) {
           await new Promise((resolve, reject) => {
             const se = document.createElement('script');
-            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=72';
+            se.id = 'hub-eventos-js'; se.src = 'hub-eventos.js?v=73';
             se.onload = resolve; se.onerror = reject;
             document.body.appendChild(se);
           });

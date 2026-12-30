@@ -2060,13 +2060,11 @@
 
   function cmdItems() {
     return [
-      { type: "acao", title: "Novo Subprocesso no SILOMS", summary: "Abrir assistente para criar um novo subprocesso contratual.", status: { label: "Atalho", tone: "neutral" }, run: () => window.SCONT_NEW_SUBPROCESS?.open() },
-      { type: "acao", title: "Verificar caixa completa do SILOMS", summary: "Executar varredura de conferência em todos os fluxos ativos.", status: { label: "Conferência", tone: "info" }, run: () => enqueueJob("siloms", "run", "dry_run", { rotina: "todas", all_flows: true, headless: cs.form.headless }) },
-      { type: "acao", title: "Conferir Portarias pendentes no SIGADAER", summary: "Validar cabeçalho, preâmbulo, alíneas, militares e assinatura das portarias.", status: { label: "Auditoria", tone: "info" }, run: () => enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, { toastTitle: "Conferindo Portarias no SIGADAER", toastDetail: "Validando cabeçalho, preâmbulo, alíneas, militares e assinatura…" }) },
-      { type: "acao", title: "Abrir painel SIGADAER", summary: "Ir diretamente para a caixa de ofícios e documentos expedidos/recebidos.", status: { label: "Navegação", tone: "neutral" }, run: () => host().switchTab && host().switchTab("sigadaer_hub") },
-      { type: "acao", title: "Sincronizar SIGADAER (Rápido)", summary: "Atualizar ofícios recentes e prazos da caixa da Subseção de Contratos.", status: { label: "Atualização", tone: "info" }, run: () => window.SCONT_SIGADAER_HUB ? window.SCONT_SIGADAER_HUB.triggerSync("fast") : enqueueJob("sigadaer", "sync", "read_only", { scope: "fast" }) },
-      { type: "acao", title: "Atualizar painel da seção agora", summary: "Sincronizar processos, movimentações e indicadores da Subseção de Contratos.", status: { label: "Atualização", tone: "info" }, run: () => enqueueJob("collector", "sync", "read_only", {}) },
-      { type: "acao", title: "Abrir Estação e Preferências", summary: "Consultar status da estação local, automações e ajustes do Hub.", status: { label: "Sistema", tone: "neutral" }, run: () => openSheet({ type: "station" }) },
+      { type: "acao", icon: "plus", title: "Novo Subprocesso no SILOMS", tag: "SILOMS", run: () => window.SCONT_NEW_SUBPROCESS?.open() },
+      { type: "acao", icon: "refresh", title: "Atualizar painel da seção agora", tag: "Painel", run: () => enqueueJob("collector", "sync", "read_only", {}) },
+      { type: "acao", icon: "clipboard-list", title: "Conferir Portarias pendentes no SIGADAER", tag: "SIGADAER", run: () => enqueueJob("sigadaer", "audit_portarias", "read_only", { limit: 20 }, { toastTitle: "Conferindo Portarias no SIGADAER", toastDetail: "Validando cabeçalho, preâmbulo, alíneas, militares e assinatura…" }) },
+      { type: "acao", icon: "activity", title: "Verificar caixa completa do SILOMS", tag: "SILOMS", run: () => enqueueJob("siloms", "run", "dry_run", { rotina: "todas", all_flows: true, headless: cs.form.headless }) },
+      { type: "acao", icon: "building", title: "Abrir Estação e Preferências", tag: "Sistema", run: () => openSheet({ type: "station" }) },
     ];
   }
 
@@ -2521,7 +2519,7 @@
     }
 
     // 7. Ações rápidas compatíveis
-    const matchedActions = cmdItems().filter(i => normalize(`${i.title} ${i.summary}`).includes(q));
+    const matchedActions = cmdItems().filter(i => normalize(`${i.title} ${i.tag || ""}`).includes(q));
     return found.concat(matchedActions);
   }
 
@@ -2537,13 +2535,15 @@
     if (!statusEl) return;
     const q = String(cs.cmdQuery || "").trim();
     if (!q) {
-      statusEl.innerHTML = `<span class="ck-chat-assistant-msg">Digite um contrato, NUP, subprocesso, ofício, e-mail ou escolha um atalho abaixo.</span>`;
+      statusEl.innerHTML = "";
+      statusEl.hidden = true;
       return;
     }
+    statusEl.hidden = false;
     const total = Array.isArray(allItems) ? allItems.length : filteredCmds().length;
     const shown = Array.isArray(visibleItems) ? visibleItems.length : getVisibleCmdItems().length;
     if (cs.cmdRemoteLoading && total === 0) {
-      statusEl.innerHTML = `<span class="ck-chat-assistant-msg is-loading">Consultando base completa da Subseção de Contratos para <strong>“${esc(q)}”</strong>…</span>`;
+      statusEl.innerHTML = `<span class="ck-chat-assistant-msg is-loading">Buscando na Subseção de Contratos por <strong>“${esc(q)}”</strong>…</span>`;
       return;
     }
     const loadingTag = cs.cmdRemoteLoading ? ` <span class="ck-chat-sync-note">· ampliando busca…</span>` : "";
@@ -2551,8 +2551,8 @@
       statusEl.innerHTML = `<span class="ck-chat-assistant-msg">Nenhum registro encontrado para <strong>“${esc(q)}”</strong>.</span>`;
       return;
     }
-    const filterNote = cs.cmdFilter && cs.cmdFilter !== "all" && shown !== total ? ` (${shown} no filtro selecionado)` : "";
-    statusEl.innerHTML = `<span class="ck-chat-assistant-msg">Encontrei <strong>${total} ${total === 1 ? "resultado" : "resultados"}</strong> para <strong>“${esc(q)}”</strong>${filterNote}.${loadingTag}</span>`;
+    const filterNote = cs.cmdFilter && cs.cmdFilter !== "all" && shown !== total ? ` (${shown} exibidos)` : "";
+    statusEl.innerHTML = `<span class="ck-chat-assistant-msg"><strong>${total} ${total === 1 ? "resultado" : "resultados"}</strong> para <strong>“${esc(q)}”</strong>${filterNote}${loadingTag}</span>`;
   }
 
   function renderCmdFilters(allItems) {
@@ -2561,21 +2561,29 @@
     const q = String(cs.cmdQuery || "").trim();
     if (!q) {
       const suggestions = [
-        { label: "Contratos", q: "202" },
-        { label: "Subprocessos", q: "26" },
-        { label: "Ofícios SIGADAER", q: "67" },
-        { label: "Empenhos", q: "NE" },
+        { label: "Contratos", q: "202", tone: "contrato" },
+        { label: "Subprocessos", q: "26", tone: "subprocesso" },
+        { label: "Ofícios SIGADAER", q: "67", tone: "oficio" },
+        { label: "Empenhos", q: "NE", tone: "empenho" },
       ];
       filtersEl.innerHTML = `
-        <span class="ck-chat-filters-label">Sugestões rápidas:</span>
-        ${suggestions.map((s) => `<button type="button" class="ck-chat-chip is-suggest" data-cmd-suggest="${esc(s.q)}">${esc(s.label)}</button>`).join("")}
+        <span class="ck-chat-filters-label">Pesquisar por:</span>
+        ${suggestions.map((s) => `<button type="button" class="ck-chat-chip is-suggest" data-entity="${s.tone}" data-cmd-suggest="${esc(s.q)}">${esc(s.label)}</button>`).join("")}
       `;
       return;
     }
     const counts = new Map();
-    for (const it of allItems) counts.set(it.type, (counts.get(it.type) || 0) + 1);
-    const order = ["contrato", "processo", "sigadaer", "zimbra", "empenho", "credito", "evento", "acao"];
+    for (const it of allItems) {
+      if (it.type === "acao") continue;
+      counts.set(it.type, (counts.get(it.type) || 0) + 1);
+    }
+    const order = ["contrato", "processo", "sigadaer", "zimbra", "empenho", "credito", "evento"];
     const active = cs.cmdFilter || "all";
+    const totalEntities = [...counts.values()].reduce((a, b) => a + b, 0);
+    if (!totalEntities) {
+      filtersEl.innerHTML = "";
+      return;
+    }
     const chips = [
       `<button type="button" role="tab" aria-selected="${active === "all"}" class="ck-chat-chip ${active === "all" ? "is-active" : ""}" data-cmd-filter="all">Todos <b>${allItems.length}</b></button>`,
     ];
@@ -2606,6 +2614,7 @@
   function renderCmdList(opts = {}) {
     const list = document.getElementById("ck-cmd-list");
     if (!list) return;
+    const q = String(cs.cmdQuery || "").trim();
     const allItems = filteredCmds();
     renderCmdFilters(allItems);
     const items = getVisibleCmdItems();
@@ -2613,54 +2622,84 @@
     renderCmdStatus(allItems, items);
 
     if (!items.length) {
-      list.innerHTML = `<div class="ck-chat-empty">Tente buscar pelo número do contrato, NUP, número do subprocesso, assunto do ofício ou remetente do e-mail.</div>`;
+      list.innerHTML = `<div class="ck-chat-empty">Nenhum resultado. Tente buscar pelo número do contrato, NUP, subprocesso, ofício ou remetente.</div>`;
       return;
     }
 
-    const arrowIco = window.SCONT_ICONS ? window.SCONT_ICONS.icon("arrow-right", { size: 14 }) : "→";
+    const renderActionRow = (it, idx) => {
+      const isSelected = idx === cs.cmdIndex;
+      const ico = window.SCONT_ICONS ? window.SCONT_ICONS.icon(it.icon || "sparkles", { size: 15 }) : "";
+      return `
+        <button type="button" role="option" aria-selected="${isSelected ? "true" : "false"}" class="ck-gh-action ${isSelected ? "is-selected" : ""}" data-cmd-idx="${idx}">
+          <span class="ck-gh-action-left">
+            <span class="ck-gh-action-ico" aria-hidden="true">${ico}</span>
+            <span class="ck-gh-action-title">${esc(it.title)}</span>
+          </span>
+          <span class="ck-gh-action-tag">${esc(it.tag || "Atalho")}</span>
+        </button>
+      `;
+    };
+
+    if (!q) {
+      list.innerHTML = `
+        <div class="ck-gh-section-label">Ações rápidas</div>
+        <div class="ck-gh-action-list">${items.map((it, idx) => renderActionRow(it, idx)).join("")}</div>
+      `;
+      return;
+    }
+
     const calIco = window.SCONT_ICONS ? window.SCONT_ICONS.icon("clock", { size: 12 }) : "";
     const linkIco = window.SCONT_ICONS ? window.SCONT_ICONS.icon("link", { size: 12 }) : "";
+    const entityRows = [];
+    const actionRows = [];
 
-    list.innerHTML = items.map((it, idx) => {
+    items.forEach((it, idx) => {
+      if (it.type === "acao") {
+        actionRows.push(renderActionRow(it, idx));
+        return;
+      }
       const meta = CMD_ENTITY_META[it.type] || CMD_ENTITY_META.acao;
-      const ico = window.SCONT_ICONS ? window.SCONT_ICONS.icon(meta.icon, { size: 15 }) : "";
+      const ico = window.SCONT_ICONS ? window.SCONT_ICONS.icon(meta.icon, { size: 16 }) : "";
       const isSelected = idx === cs.cmdIndex;
       const statusHtml = it.status && it.status.label
         ? `<span class="ck-chat-status-pill is-${esc(it.status.tone || "neutral")}">${esc(it.status.label)}</span>`
         : "";
       const datesHtml = Array.isArray(it.dates) && it.dates.length
-        ? it.dates.map((d) => `<span class="ck-chat-meta-pill">${calIco}<span>${esc(d)}</span></span>`).join("")
+        ? it.dates.map((d) => `<span class="ck-gh-meta-item">${calIco}<span>${esc(d)}</span></span>`).join("")
         : "";
       const relHtml = Array.isArray(it.related) && it.related.length
-        ? it.related.map((r) => `<span class="ck-chat-meta-pill is-rel">${linkIco}<span>${esc(r)}</span></span>`).join("")
+        ? it.related.map((r) => `<span class="ck-gh-meta-item is-rel">${linkIco}<span>${esc(r)}</span></span>`).join("")
         : "";
-      const contextRow = (datesHtml || relHtml)
-        ? `<div class="ck-chat-card-context">${datesHtml}${relHtml}</div>`
+      const metaRow = (datesHtml || relHtml)
+        ? `<div class="ck-gh-row-meta">${datesHtml}${relHtml}</div>`
         : "";
 
-      return `
-        <button type="button" role="option" aria-selected="${isSelected ? "true" : "false"}" class="ck-chat-card ${isSelected ? "is-selected" : ""}" data-entity="${meta.tone}" data-cmd-idx="${idx}">
-          <div class="ck-chat-card-head">
-            <div class="ck-chat-card-badges">
-              <span class="ck-chat-entity-badge" data-entity="${meta.tone}">${ico}<span>${esc(meta.label)}</span></span>
-              ${it.code ? `<span class="ck-chat-code">${esc(it.code)}</span>` : ""}
-            </div>
-            ${statusHtml}
-          </div>
-          <div class="ck-chat-card-body">
-            <strong class="ck-chat-card-title">${esc(it.title)}</strong>
-            ${it.summary ? `<p class="ck-chat-card-summary">${esc(it.summary)}</p>` : ""}
-          </div>
-          ${contextRow}
-          <div class="ck-chat-card-foot">
-            <span class="ck-chat-open-cta">Abrir ${arrowIco}</span>
-          </div>
+      entityRows.push(`
+        <button type="button" role="option" aria-selected="${isSelected ? "true" : "false"}" class="ck-gh-row ${isSelected ? "is-selected" : ""}" data-entity="${meta.tone}" data-cmd-idx="${idx}">
+          <span class="ck-gh-row-ico" aria-hidden="true">${ico}</span>
+          <span class="ck-gh-row-main">
+            <span class="ck-gh-row-top">
+              <span class="ck-gh-row-title-wrap">
+                <span class="ck-chat-entity-badge" data-entity="${meta.tone}">${esc(meta.label)}</span>
+                <strong class="ck-gh-row-title">${esc(it.title)}</strong>
+                ${it.code ? `<span class="ck-gh-row-code">${esc(it.code)}</span>` : ""}
+              </span>
+              ${statusHtml}
+            </span>
+            ${it.summary ? `<span class="ck-gh-row-summary">${esc(it.summary)}</span>` : ""}
+            ${metaRow}
+          </span>
         </button>
-      `;
-    }).join("");
+      `);
+    });
+
+    list.innerHTML = `
+      ${entityRows.length ? `<div class="ck-gh-list">${entityRows.join("")}</div>` : ""}
+      ${actionRows.length ? `<div class="ck-gh-section-label is-sub">Ações</div><div class="ck-gh-action-list">${actionRows.join("")}</div>` : ""}
+    `;
 
     if (opts.animate && window.SCONT_MOTION?.staggerReveal) {
-      window.SCONT_MOTION.staggerReveal(list, ".ck-chat-card");
+      window.SCONT_MOTION.staggerReveal(list, ".ck-gh-row");
     }
   }
 

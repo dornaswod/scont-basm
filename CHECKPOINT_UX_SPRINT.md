@@ -88,3 +88,18 @@
 - **Subprocessos arquivados abrem normalmente:** `openDetailSheet` faz busca sob demanda no Supabase quando o documento não está em `state.processes`, armazena em `state.archivedProcessesCache` e exibe o banner `.detail-archive-banner` com ação de 1 clique (**Confirmar envio à CJU** / **Trazer para controle · CJU**).
 - **Controle CJU de arquivados:** query principal, `mapProcessRow`, `renderDecisionCenter`, `onRealtimeProcess` e `scont-agent/plugins/siloms.py` preservam sob controle do gestor subprocessos com `cju_status = 'enviado_cju'`, `cju_confirmacao_pendente = true` ou despacho com menção à CJU/AGU/Consultoria Jurídica.
 - **Validado no navegador real (`http://127.0.0.1:8791/`, `1440×900`):** auto-colapso (`70px ↔ 236px` sem shift), abertura de subprocesso arquivado de IMR pela busca inline com banner e botão de controle CJU, 0 erros de console JS e 0 falhas HTTP.
+
+---
+
+## Frente D — Ícones dos Grupos, Filtros/Visões por Entidade e Busca Estilo GitHub (v73)
+
+**Arquivos:** `index.html`, `cockpit.css`, `cockpit.js`, `sw.js` (`v73`).
+
+- **Central de Decisão:**
+  - 5 ícones SVG distintos e claros nos grupos de `Filas de decisão` (`Exige minha decisão`, `Prazos críticos`, `Aguardando terceiros`, `Novidades`, `A confirmar`), cada um com tom semântico próprio.
+  - Seção dedicada **`Por tipo de registro`** na barra esquerda (`Contratos`, `Subprocessos`, `Ofícios SIGADAER`, `E-mails`) com contadores globais sem duplicatas.
+  - Filtros interativos por entidade dentro da fila ativa (`Todos`, `Contratos`, `Subprocessos`, `Ofícios SIGADAER`, `E-mails`) e alternância **`Lista` | `Por tipo`** (agrupado em seções coloridas por entidade).
+- **Busca Unificada inline estilo GitHub Command Palette:**
+  - Estado vazio limpo e enxuto: 1 linha de sugestões de escopo + 5 ações rápidas compactas em linha única (`.ck-gh-action`), eliminando a poluição visual dos cards grandes.
+  - Resultados em lista vertical única estilo GitHub (`.ck-gh-row`) com ícone colorido, badge de entidade, título, código/NUP/PAG, pílula de status, resumo e metadados/datas/vínculos inline sem clique extra.
+- **Validado no navegador real (`http://127.0.0.1:8791/?v=73`, `1440×900`):** 5 grupos com ícones, filtros interativos, visão `Lista | Por tipo`, visões dedicadas por entidade, estado vazio limpo da busca e busca remota com 24 resultados ricos e chips funcionais (`0` erros de console JS).
