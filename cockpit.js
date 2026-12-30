@@ -9437,7 +9437,10 @@
     if (!notifState.open) return;
     const wrap = document.getElementById("hub-notif-wrap");
     const pop = document.getElementById("hub-notif-popover");
-    if ((!wrap || !wrap.contains(e.target)) && (!pop || !pop.contains(e.target))) {
+    const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+    const inWrap = Boolean(wrap && (wrap.contains(e.target) || path.includes(wrap)));
+    const inPop = Boolean(pop && (pop.contains(e.target) || path.includes(pop)));
+    if (!inWrap && !inPop) {
       notifState.open = false;
       renderNotifCenter();
     }

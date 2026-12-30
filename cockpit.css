@@ -2268,13 +2268,13 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
 }
 .hub-notif-backdrop {
   position: fixed;
-  inset: 0;
+  top: var(--ck-header-h, 58px);
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 930;
   background: transparent;
   display: none;
-}
-.hub-notif-backdrop.open {
-  display: block;
 }
 .hub-notif-popover {
   position: fixed;
@@ -2303,6 +2303,9 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
 @media (max-width: 640px) {
   .hub-notif-backdrop {
     background: rgba(11, 31, 58, 0.36);
+  }
+  .hub-notif-backdrop.open {
+    display: block;
   }
   .hub-notif-popover {
     left: 12px !important;
@@ -4498,6 +4501,10 @@ body.sg-modal-lock .scroll-view {
   gap: 12px;
   flex: 1;
   min-height: 0;
+}
+.sg-modal-body > *,
+.sg-detail-col > * {
+  flex-shrink: 0;
 }
 
 /* Padroes Minerados & Frases Cadastradas */
@@ -10248,6 +10255,13 @@ textarea,
 .decision small { font-size:10px; color:#53677e; font-weight:650; letter-spacing:.04em; }
 .decision button,.decision-return { background:none; color:#065cab; font:inherit; border:none; cursor:pointer; min-height:44px; text-align:left; }
 .decision header button,.decision-return { font-size:14px; font-weight:600; }
+.decision-header-actions { display:inline-flex; align-items:center; gap:8px; flex-shrink:0; }
+.decision button.decision-racs-btn {
+  display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:6px 12px;
+  border-radius:999px; background:rgba(10,46,92,0.08); color:#0A2E5C; font-size:13px; font-weight:600;
+}
+.decision button.decision-racs-btn:hover { background:rgba(10,46,92,0.14); }
+@media (min-width:1024px) { .decision button.decision-racs-btn { display:none; } }
 .decision .decision-search {
   display:flex; align-items:center; gap:10px; width:100%;
   background:#ffffff; color:#475569; border:1.5px solid #cbd5e1;
