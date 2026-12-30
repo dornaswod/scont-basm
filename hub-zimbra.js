@@ -140,8 +140,8 @@
   function shouldHidePersonal() {
     return !isGestorUser() || zm.hidePersonal;
   }
-  function ic(name, size = 16) {
-    return window.SCONT_ICONS ? window.SCONT_ICONS.icon(name, { size }) : "";
+  function ic(name, size = 16, className = "") {
+    return window.SCONT_ICONS ? window.SCONT_ICONS.icon(name, { size, className }) : "";
   }
 
   function esc(v) {
@@ -1479,17 +1479,34 @@
 
   function toggleLabelPicker(msgId) {
     const id = String(msgId || "");
+    const willOpen = zm.labelPickerOpenFor !== id;
+    if (willOpen) window.SCONT_OVERLAYS?.closeAllExcept("zm_popover");
     zm.moveMenuOpenFor = "";
-    zm.labelPickerOpenFor = zm.labelPickerOpenFor === id ? "" : id;
+    zm.labelPickerOpenFor = willOpen ? id : "";
     rerender();
   }
 
   function toggleMoveMenu(msgId) {
     const id = String(msgId || "");
+    const willOpen = zm.moveMenuOpenFor !== id;
+    if (willOpen) window.SCONT_OVERLAYS?.closeAllExcept("zm_popover");
     zm.labelPickerOpenFor = "";
-    zm.moveMenuOpenFor = zm.moveMenuOpenFor === id ? "" : id;
+    zm.moveMenuOpenFor = willOpen ? id : "";
     rerender();
   }
+
+  function closePopovers() {
+    if (!zm.labelPickerOpenFor && !zm.moveMenuOpenFor) return;
+    zm.labelPickerOpenFor = "";
+    zm.moveMenuOpenFor = "";
+    rerender();
+  }
+
+  document.addEventListener("click", (ev) => {
+    if (!zm.labelPickerOpenFor && !zm.moveMenuOpenFor) return;
+    if (ev.target && ev.target.closest && ev.target.closest(".zm-popover-anchor")) return;
+    closePopovers();
+  });
 
   function toggleMessageLabel(msgId, labelKey) {
     const id = String(msgId || "");
@@ -2805,6 +2822,7 @@
     if (!ev) return;
     ev.preventDefault();
     ev.stopPropagation();
+    window.SCONT_OVERLAYS?.closeAllExcept("zm_ctx");
     const id = String(msgId || "");
     const clicked = zm.messages.find((m) => String(m.id) === id);
     if (!clicked) return;
@@ -3697,12 +3715,14 @@
             <span>Excluir</span>
           </button>
           <a class="zm-tool-btn zm-tool-link" href="${ZIMBRA_WEBMAIL_URL}" target="_blank" rel="noopener noreferrer" title="Abrir Webmail Zimbra FAB em nova aba">
-            <span>Abrir no Zimbra ↗</span>
+            <span>Abrir no Zimbra</span>
+            ${ic("external-link", 12)}
           </a>
 
           <div class="zm-popover-anchor">
-            <button type="button" class="zm-tool-btn" title="Aplicar etiquetas locais" onclick="window.SCONT_ZIMBRA_HUB.toggleLabelPicker('${esc(id)}')">
-              <span>Etiquetas ▾</span>
+            <button type="button" class="zm-tool-btn" aria-haspopup="menu" aria-expanded="${zm.labelPickerOpenFor === id ? "true" : "false"}" title="Aplicar etiquetas locais" onclick="window.SCONT_ZIMBRA_HUB.toggleLabelPicker('${esc(id)}')">
+              <span>Etiquetas</span>
+              ${ic("chevron-down", 12, "mo-chev")}
             </button>
             ${zm.labelPickerOpenFor === id ? `
               <div class="zm-popover-menu" role="menu">
@@ -4276,6 +4296,14 @@
     closeContextMenu,
     toggleLabelPicker,
     toggleMoveMenu,
+    closePopovers,
+    hasOpenPopover: () => Boolean(zm.labelPickerOpenFor || zm.moveMenuOpenFor),
+    onTabLeave() {
+      closeContextMenu(false);
+      zm.labelPickerOpenFor = "";
+      zm.moveMenuOpenFor = "";
+      syncBatchBarPortal();
+    },
     toggleMessageLabel,
     setMailboxFilter,
     setStatusFilter,

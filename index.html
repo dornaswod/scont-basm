@@ -20,8 +20,8 @@
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3/dist/Flip.min.js"></script>
-  <script defer src="motion.js?v=76"></script>
-  <script defer id="hub-racs-js" src="hub-racs.js?v=77"></script>
+  <script defer src="motion.js?v=78"></script>
+  <script defer id="hub-racs-js" src="hub-racs.js?v=78"></script>
   <style>
     :root {
       --bg-base: #EDF1F7;
@@ -247,7 +247,7 @@
     .auth-screen {
       position: fixed;
       inset: 0;
-      z-index: 90;
+      z-index: 900;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1327,7 +1327,7 @@
       position: absolute;
       top: calc(100% + 6px);
       left: 0;
-      z-index: 60;
+      z-index: 70;
       min-width: 210px;
       max-width: min(260px, calc(100vw - 36px));
       padding: 8px;
@@ -1686,7 +1686,7 @@
     .fanout-stack { display: inline-flex; align-items: center; margin-left: 2px; }
     .fanout-stack .avatar-circle { margin-left: -6px; border: 1.5px solid #fff; box-shadow: none; }
     .fanout-stack .avatar-circle:first-child { margin-left: 0; }
-    .fanout-tray { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 60; display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: var(--radius-pill); background: #ffffff; border: 1px solid rgba(var(--accent-rgb), 0.22); box-shadow: 0 14px 32px rgba(11, 31, 58, 0.20); opacity: 0; pointer-events: none; transform: translate3d(0, 6px, 0) scale(0.92); transform-origin: bottom left; transition: opacity 0.22s ease, transform 0.38s var(--motion-settle); will-change: transform, opacity; }
+    .fanout-tray { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 70; display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: var(--radius-pill); background: #ffffff; border: 1px solid rgba(var(--accent-rgb), 0.22); box-shadow: 0 14px 32px rgba(11, 31, 58, 0.20); opacity: 0; pointer-events: none; transform: translate3d(0, 6px, 0) scale(0.92); transform-origin: bottom left; transition: opacity 0.22s ease, transform 0.38s var(--motion-settle); will-change: transform, opacity; }
     .fanout-wrap.open .fanout-tray { opacity: 1; pointer-events: auto; transform: translate3d(0, 0, 0) scale(1); }
 
     /* Disposição horizontal em 3 colunas no desktop dentro do Detail Sheet (Esquerda: Info/Anexos · Centro: Encaminhar/Movimentações · Direita: Fluxo) */
@@ -2125,7 +2125,7 @@
       width: 100vw;
       height: 100dvh;
       margin: 0;
-      z-index: 100;
+      z-index: 420;
       background: rgba(11, 31, 58, 0.34);
       will-change: opacity;
       opacity: 0;
@@ -2652,7 +2652,7 @@
       left: 12px;
       right: 12px;
       bottom: calc(82px + env(safe-area-inset-bottom, 0px));
-      z-index: 980;
+      z-index: 1150;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -2799,7 +2799,7 @@
       }
       html[data-sidebar-hover="true"] #scont-tabbar.tab-bar {
         width: var(--sidebar-w-expanded) !important;
-        z-index: 60 !important;
+        z-index: 55 !important;
         box-shadow: 12px 0 32px rgba(10, 35, 70, 0.14);
       }
       html[data-display-width="focused"] {
@@ -3459,7 +3459,7 @@
     .pdf-shortcut-sub { font-size: 11.5px; color: var(--text-meta); }
 
     /* Modal de enquadramento da foto de perfil */
-    #crop-backdrop { z-index: 130; }
+    #crop-backdrop { z-index: 440; }
     .crop-stage-wrap {
       display: flex;
       flex-direction: column;
@@ -5166,6 +5166,7 @@
     }
 
     function openProfileMenu() {
+      window.SCONT_OVERLAYS?.closeAllExcept('profile');
       renderProfileMenu();
       document.getElementById('profile-backdrop').classList.add('open');
     }
@@ -5725,8 +5726,15 @@
     }
 
     function toggleMemberQueue(memberId) {
-      ui.expandedTeamQueueId = ui.expandedTeamQueueId === memberId ? null : memberId;
-      renderAll();
+      const mutate = () => {
+        ui.expandedTeamQueueId = ui.expandedTeamQueueId === memberId ? null : memberId;
+        renderAll();
+      };
+      if (window.ScontMotion && document.getElementById('card-distribuicao')) {
+        window.ScontMotion.resize('#card-distribuicao', mutate, { duration: 320 });
+      } else {
+        mutate();
+      }
     }
 
     /* ==========================================================================
@@ -6558,7 +6566,10 @@
       if (!nav) return;
       const inner = nav.querySelector('.tab-bar-inner');
       if (!inner) return;
-      const tabs = Array.from(inner.querySelectorAll('.tab-btn'));
+      const tabs = Array.from(inner.querySelectorAll('.tab-btn')).filter((b) => {
+        if (window.innerWidth < 1024 && b.classList.contains('racs-tab-btn')) return false;
+        return window.getComputedStyle(b).display !== 'none';
+      });
       if (!tabs.length) return;
       nav.style.setProperty('--count', String(tabs.length));
       const idx = tabs.findIndex(b => b.dataset.tab === ui.tab);
@@ -6590,12 +6601,16 @@
       const inner = document.querySelector('#scont-tabbar .tab-bar-inner');
       if (!inner || typeof MutationObserver === 'undefined') return;
       new MutationObserver(() => updateTabbarIndicator()).observe(inner, { childList: true });
+      let _tbResizeTimer = null;
+      window.addEventListener('resize', () => {
+        if (_tbResizeTimer) clearTimeout(_tbResizeTimer);
+        _tbResizeTimer = setTimeout(updateTabbarIndicator, 80);
+      }, { passive: true });
       updateTabbarIndicator();
     })();
 
     function resetTabToHome(tab) {
-      if (window.SCONT_NEW_MENU && typeof window.SCONT_NEW_MENU.close === 'function') window.SCONT_NEW_MENU.close();
-      if (window.SCONT_NOTIF && typeof window.SCONT_NOTIF.close === 'function') window.SCONT_NOTIF.close();
+      window.SCONT_OVERLAYS?.closeAllExcept(null);
       _scrollByTab[tab] = 0;
       if (tab === 'overview') {
         ui.overviewKpiFilter = 'all';
@@ -6624,6 +6639,7 @@
     }
 
     function switchTab(tab, opts = {}) {
+      window.SCONT_OVERLAYS?.closeAllExcept(null);
       if (tab === 'movements') {
         ui.overviewMovementsExpanded = true;
         tab = 'overview';
@@ -6743,8 +6759,9 @@
 
       saveCurrentTabScroll();
       if (window.SCONT_MOTION) window.SCONT_MOTION.revertAll();
-      if (ui.tab !== 'zimbra_hub' && window.SCONT_ZIMBRA_HUB && typeof window.SCONT_ZIMBRA_HUB.syncBatchBarPortal === 'function') {
-        window.SCONT_ZIMBRA_HUB.syncBatchBarPortal();
+      if (ui.tab !== 'zimbra_hub' && window.SCONT_ZIMBRA_HUB) {
+        if (typeof window.SCONT_ZIMBRA_HUB.onTabLeave === 'function') window.SCONT_ZIMBRA_HUB.onTabLeave();
+        else if (typeof window.SCONT_ZIMBRA_HUB.syncBatchBarPortal === 'function') window.SCONT_ZIMBRA_HUB.syncBatchBarPortal();
       }
       if (ui.tab !== 'sigadaer_hub' && window.SCONT_SIGADAER_HUB && typeof window.SCONT_SIGADAER_HUB.onTabLeave === 'function') {
         window.SCONT_SIGADAER_HUB.onTabLeave();
@@ -7789,11 +7806,6 @@
           <div id="mov-list-slot">
             ${buildOverviewMovementsBodyHTML(scopedMovs)}
           </div>
-          ${!ui.overviewMovementsExpanded && scopedMovs.length > 4 ? `
-            <div class="mov-expand-bar">
-              <button type="button" class="mov-expand-btn" onclick="toggleOverviewMovements(true)">Ver todas as movimentações (${scopedMovs.length})</button>
-            </div>
-          ` : ''}
         </section>`;
 
       const analyticsHtml = `
@@ -7889,8 +7901,9 @@
                     <span class="member-sla-pill ${stats.staleCount ? 'warn' : 'ok'}">${stats.staleCount ? `${stats.staleCount} fora da janela` : 'Andamento em dia'}</span>
                     <span class="member-sla-pill" title="Capacidade estimada de atualizações por dia útil">Giro ~${stats.dailyTurnover}/dia${stats.estDaysToClearStale ? ` (~${stats.estDaysToClearStale}d p/ parados)` : ''}</span>
                     ${stats.prioritizedQueue.length ? `
-                      <button type="button" class="member-queue-toggle" onclick="event.stopPropagation(); toggleMemberQueue('${member.id}')">
-                        ${isQueueOpen ? 'Recolher fila ▴' : `Fila priorizada (${stats.prioritizedQueue.length}) ▾`}
+                      <button type="button" class="member-queue-toggle" aria-expanded="${isQueueOpen ? 'true' : 'false'}" onclick="event.stopPropagation(); toggleMemberQueue('${member.id}')">
+                        <span>${isQueueOpen ? 'Recolher fila' : `Fila priorizada (${stats.prioritizedQueue.length})`}</span>
+                        <svg class="mo-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                       </button>` : ''}
                   </div>
                   ${isQueueOpen ? `
@@ -8675,6 +8688,7 @@
       ui.detailCatPopoverOpen = false;
       ui.showPauseForm = false;
       ui.chargeClosing = p.coluna === 'externo' ? 'Respeitosamente' : 'Atenciosamente';
+      window.SCONT_OVERLAYS?.closeAllExcept('detail');
       renderDetailSheet();
       document.getElementById('detail-backdrop').classList.add('open');
       await ensureProcessHistory(p);
@@ -9859,6 +9873,237 @@
       return null;
     }
 
+    /* Coordenador único de overlays, popovers, drawers, busca e hierarquia Escape */
+    window.SCONT_OVERLAYS = (function () {
+      const TRANSIENT_KEYS = [
+        'search', 'notif', 'new_menu', 'sg_overflow', 'zm_popover',
+        'ctt_tipo_dd', 'verify_menu', 'fanout', 'detail_popover', 'zm_ctx'
+      ];
+      const SHEET_KEYS = [
+        'detail', 'profile', 'redist', 'team', 'suggestions',
+        'cockpit_sheet', 'empenho', 'crop'
+      ];
+      const PRIORITY_DESC = [
+        'sg_modal', 'zm_ctx', 'new_menu', 'notif',
+        'cockpit_sheet', 'crop', 'detail_popover',
+        'empenho', 'suggestions', 'team', 'redist', 'profile', 'detail',
+        'verify_menu', 'search', 'ctt_tipo_dd', 'sg_dest_ac', 'fanout',
+        'zm_popover', 'sg_overflow'
+      ];
+
+      function isOpen(key) {
+        switch (key) {
+          case 'sg_modal':
+            return Boolean(document.querySelector('#sg-modal-portal .sg-modal-backdrop'));
+          case 'zm_ctx':
+            return Boolean(document.querySelector('#zm-context-portal .zm-ctx-menu'));
+          case 'detail_popover':
+            return Boolean(ui.detailPrioPopoverOpen || ui.detailCatPopoverOpen || ui.detailMoreMenuOpen);
+          case 'fanout':
+            return Boolean(document.querySelector('.fanout-wrap.open'));
+          case 'crop':
+            return Boolean(document.getElementById('crop-backdrop')?.classList.contains('open'));
+          case 'empenho':
+            return Boolean(document.getElementById('empenho-backdrop')?.classList.contains('open'));
+          case 'cockpit_sheet':
+            return Boolean(document.getElementById('ck-sheet-bg')?.classList.contains('open'));
+          case 'suggestions':
+            return Boolean(document.getElementById('suggestions-backdrop')?.classList.contains('open'));
+          case 'team':
+            return Boolean(document.getElementById('team-backdrop')?.classList.contains('open'));
+          case 'redist':
+            return Boolean(document.getElementById('redist-backdrop')?.classList.contains('open'));
+          case 'profile':
+            return Boolean(document.getElementById('profile-backdrop')?.classList.contains('open'));
+          case 'detail':
+            return Boolean(document.getElementById('detail-backdrop')?.classList.contains('open'));
+          case 'verify_menu':
+            return Boolean(window.SCONT_COCKPIT?.isVerifyMenuOpen?.());
+          case 'ctt_tipo_dd':
+            return Boolean(document.getElementById('sh-ctt-tipo-menu')?.classList.contains('open'));
+          case 'sg_dest_ac':
+            return Boolean(window.SCONT_SIGADAER_HUB?.isDestAcOpen?.());
+          case 'zm_popover':
+            return Boolean(window.SCONT_ZIMBRA_HUB?.hasOpenPopover?.());
+          case 'sg_overflow':
+            return Boolean(window.SCONT_SIGADAER_HUB?.isOverflowOpen?.());
+          case 'new_menu':
+            return Boolean(document.getElementById('hub-new-menu')?.classList.contains('open'));
+          case 'notif':
+            return Boolean(document.getElementById('hub-notif-popover')?.classList.contains('open'));
+          case 'search':
+            return Boolean(
+              window.SCONT_COCKPIT?.isCmdOpen
+                ? window.SCONT_COCKPIT.isCmdOpen()
+                : (document.getElementById('ck-inline-search')?.classList.contains('is-open') || document.body.classList.contains('ck-search-open'))
+            );
+          default:
+            return false;
+        }
+      }
+
+      function closeOne(key, restoreFocus = false) {
+        switch (key) {
+          case 'sg_modal':
+            if (window.SCONT_SIGADAER_HUB) {
+              if (document.querySelector('#sg-modal-portal .sg-modal-backdrop.is-action-sheet')) {
+                window.SCONT_SIGADAER_HUB.closeOverflowMenu?.();
+              } else if (document.querySelector('#sg-modal-portal .sg-patterns-modal')) {
+                window.SCONT_SIGADAER_HUB.closePatternsModal?.();
+              } else {
+                window.SCONT_SIGADAER_HUB.closeExpandedCard?.();
+              }
+            }
+            break;
+          case 'zm_ctx':
+            window.SCONT_ZIMBRA_HUB?.closeContextMenu?.(Boolean(restoreFocus));
+            break;
+          case 'detail_popover':
+            if (ui.detailPrioPopoverOpen || ui.detailCatPopoverOpen || ui.detailMoreMenuOpen) {
+              ui.detailPrioPopoverOpen = false;
+              ui.detailCatPopoverOpen = false;
+              ui.detailMoreMenuOpen = false;
+              if (ui.detailDoc) renderDetailSheet();
+            }
+            break;
+          case 'fanout':
+            if (typeof closeAllFanouts === 'function') closeAllFanouts();
+            break;
+          case 'crop':
+            if (document.getElementById('crop-backdrop')?.classList.contains('open')) closeSheet('crop');
+            break;
+          case 'empenho':
+            if (document.getElementById('empenho-backdrop')?.classList.contains('open')) {
+              if (window.SCONT_NEW_EMPENHO?.close) window.SCONT_NEW_EMPENHO.close();
+              else closeSheet('empenho');
+            }
+            break;
+          case 'cockpit_sheet':
+            if (document.getElementById('ck-sheet-bg')?.classList.contains('open')) {
+              window.SCONT_COCKPIT?.closeSheet?.();
+            }
+            break;
+          case 'suggestions':
+          case 'team':
+          case 'redist':
+          case 'profile':
+          case 'detail':
+            if (document.getElementById(`${key}-backdrop`)?.classList.contains('open')) closeSheet(key);
+            break;
+          case 'verify_menu':
+            window.SCONT_COCKPIT?.closeVerifyMenu?.();
+            break;
+          case 'ctt_tipo_dd':
+            window.SCONT_SILOMS_HUB?.closeCttTipoMenu?.();
+            break;
+          case 'sg_dest_ac':
+            window.SCONT_SIGADAER_HUB?.closeDestAc?.();
+            break;
+          case 'zm_popover':
+            window.SCONT_ZIMBRA_HUB?.closePopovers?.();
+            break;
+          case 'sg_overflow':
+            window.SCONT_SIGADAER_HUB?.closeOverflowMenu?.();
+            break;
+          case 'new_menu':
+            window.SCONT_NEW_MENU?.close?.();
+            break;
+          case 'notif':
+            window.SCONT_NOTIF?.close?.();
+            break;
+          case 'search':
+            window.SCONT_COCKPIT?.closeCmd?.();
+            break;
+        }
+      }
+
+      function syncLocks() {
+        const searchEl = document.getElementById('ck-inline-search');
+        if (!searchEl || !searchEl.classList.contains('is-open')) {
+          document.body.classList.remove('ck-search-open');
+        }
+        const notifPop = document.getElementById('hub-notif-popover');
+        const notifBd = document.getElementById('hub-notif-backdrop');
+        if (notifBd && (!notifPop || !notifPop.classList.contains('open'))) {
+          notifBd.classList.remove('open');
+        }
+        const sgPortal = document.getElementById('sg-modal-portal');
+        const hasSgModal = Boolean(sgPortal && sgPortal.querySelector('.sg-modal-backdrop'));
+        if (!hasSgModal) {
+          document.documentElement.classList.remove('sg-modal-lock');
+          document.body.classList.remove('sg-modal-lock');
+        }
+        const hasAnySheet = hasSgModal || SHEET_KEYS.some((k) => {
+          const el = k === 'cockpit_sheet'
+            ? document.getElementById('ck-sheet-bg')
+            : document.getElementById(`${k}-backdrop`);
+          return Boolean(el && el.classList.contains('open'));
+        });
+        if (!hasAnySheet && document.body.style.overflow === 'hidden') {
+          document.body.style.overflow = '';
+        }
+      }
+
+      function closeAllExcept(activeKey) {
+        const keepSet = new Set();
+        if (activeKey) keepSet.add(activeKey);
+        if (activeKey === 'detail_popover') keepSet.add('detail');
+        if (activeKey === 'crop') keepSet.add('profile');
+
+        const closeSheetsToo = !activeKey || activeKey === 'search' || SHEET_KEYS.includes(activeKey);
+        const list = closeSheetsToo
+          ? TRANSIENT_KEYS.concat(['sg_dest_ac']).concat(SHEET_KEYS)
+          : TRANSIENT_KEYS.concat(['sg_dest_ac']);
+
+        for (const k of list) {
+          if (keepSet.has(k)) continue;
+          if (isOpen(k)) closeOne(k);
+        }
+        if (activeKey) {
+          const tip = document.getElementById('scont-sidebar-tooltip');
+          if (tip) { tip.classList.remove('is-visible'); tip.setAttribute('aria-hidden', 'true'); }
+        }
+        syncLocks();
+      }
+
+      function closeTopmost() {
+        for (const k of PRIORITY_DESC) {
+          if (isOpen(k)) {
+            closeOne(k, true);
+            syncLocks();
+            return true;
+          }
+        }
+        syncLocks();
+        return false;
+      }
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        if (closeTopmost()) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }, true);
+
+      document.addEventListener('click', (e) => {
+        if (!isOpen('search')) return;
+        const target = e.target;
+        if (!target || !target.closest) return;
+        if (
+          target.closest('#ck-inline-search') ||
+          target.closest('#header-search-btn') ||
+          target.closest('.decision-search')
+        ) {
+          return;
+        }
+        closeOne('search');
+        syncLocks();
+      });
+
+      return { closeAllExcept, closeTopmost, isOpen, syncLocks };
+    })();
+
     /* Dropdown "+ Novo" (Subprocesso / Empenho) e fechamento global de popovers */
     window.SCONT_NEW_MENU = (function () {
       let isOpen = false;
@@ -9889,8 +10134,9 @@
       }
       function toggle(e) {
         if (e) e.stopPropagation();
-        if (window.SCONT_NOTIF && typeof window.SCONT_NOTIF.close === 'function') window.SCONT_NOTIF.close();
-        isOpen = !isOpen;
+        const willOpen = !isOpen;
+        if (willOpen) window.SCONT_OVERLAYS?.closeAllExcept('new_menu');
+        isOpen = willOpen;
         const menu = document.getElementById('hub-new-menu');
         const btn = document.getElementById('hub-new-subproc-btn');
         if (!menu) return;
@@ -9915,6 +10161,7 @@
           window.SCONT_NEW_EMPENHO.open(opts || {});
           return;
         }
+        window.SCONT_OVERLAYS?.closeAllExcept('empenho');
         const el = document.getElementById('empenho-backdrop');
         if (el) el.classList.add('open');
       }
@@ -9934,18 +10181,6 @@
           }
         }
       });
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
-          if (isOpen) close();
-          if (ui.detailPrioPopoverOpen || ui.detailCatPopoverOpen) {
-            ui.detailPrioPopoverOpen = false;
-            ui.detailCatPopoverOpen = false;
-            if (ui.detailDoc) renderDetailSheet();
-          }
-          const emp = document.getElementById('empenho-backdrop');
-          if (emp && emp.classList.contains('open')) closeSheet('empenho');
-        }
-      });
       window.addEventListener('resize', () => { if (isOpen) positionMenu(); }, { passive: true });
       return { toggle, close, openSubprocess, openEmpenho };
     })();
@@ -9958,6 +10193,7 @@
       const COCKPIT_OWNER_UID = '6558cd89-1da1-4869-bd12-976fbd5f5db7';
       let loading = null;
       window.__teardownCockpit = function () {
+        window.SCONT_OVERLAYS?.closeAllExcept(null);
         window.SCONT_EVENTOS?.teardown?.();
         window.SCONT_RACS_HUB?.teardown?.();
         window.SCONT_SILOMS_HUB?.teardown?.();
@@ -10007,13 +10243,13 @@
         window.SCONT_COCKPIT_HOST = { sb, state, ui, esc, isGestor, getActiveProfile, switchTab, showToast, fmtDateTimeBR, renderAll, updateKanbanColumnsDOM, renderDetailSheet, refreshAllData, onRealtimeMovement, onRealtimeProcess, onRealtimeSetting };
         if (!document.getElementById('cockpit-css')) {
           const link = document.createElement('link');
-          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=77';
+          link.id = 'cockpit-css'; link.rel = 'stylesheet'; link.href = 'cockpit.css?v=78';
           document.head.appendChild(link);
         }
         if (!window.SCONT_COCKPIT) {
           await new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=77';
+            s.id = 'cockpit-js'; s.src = 'cockpit.js?v=78';
             s.onload = resolve; s.onerror = reject;
             document.body.appendChild(s);
           });
@@ -10021,7 +10257,7 @@
         if (!window.SCONT_SILOMS_HUB) {
           await new Promise((resolve, reject) => {
             const s2 = document.createElement('script');
-            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=77';
+            s2.id = 'hub-siloms-js'; s2.src = 'hub-siloms.js?v=78';
             s2.onload = resolve; s2.onerror = reject;
             document.body.appendChild(s2);
           });
@@ -10036,7 +10272,7 @@
               return;
             }
             const sr = document.createElement('script');
-            sr.id = 'hub-racs-js'; sr.src = 'hub-racs.js?v=77';
+            sr.id = 'hub-racs-js'; sr.src = 'hub-racs.js?v=78';
             sr.onload = resolve; sr.onerror = reject;
             document.body.appendChild(sr);
           });
@@ -10044,7 +10280,7 @@
         if (!window.SCONT_ZIMBRA_HUB) {
           await new Promise((resolve, reject) => {
             const s4 = document.createElement('script');
-            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=76';
+            s4.id = 'hub-zimbra-js'; s4.src = 'hub-zimbra.js?v=78';
             s4.onload = resolve; s4.onerror = reject;
             document.body.appendChild(s4);
           });
@@ -10052,7 +10288,7 @@
         if (!window.SCONT_SIGADAER_HUB) {
           await new Promise((resolve, reject) => {
             const s3 = document.createElement('script');
-            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=76';
+            s3.id = 'hub-sigadaer-js'; s3.src = 'hub-sigadaer.js?v=78';
             s3.onload = resolve; s3.onerror = reject;
             document.body.appendChild(s3);
           });

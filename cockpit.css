@@ -1,3 +1,21 @@
+/* ============================================================================
+ * ESCALA ESTRITA DE Z-INDEX (Hub SCONT · BASM)
+ * 0      : conteúdo base (.app-content, .pdf-app-shell)
+ * 6–25   : cabeçalhos/barras sticky internos (.desktop-col-title, .md-mobile-bar, .ck-split-wrap)
+ * 30     : .top-header
+ * 40–50  : navegação mobile/desktop (.tab-bar 40/45, .zm-batch-bar 45, .zm-popover-menu 50)
+ * 55     : sidebar desktop expandida em hover (html[data-sidebar-hover="true"])
+ * 70–90  : popovers/dropdowns inline (.micro-popover 70, .fanout-tray 70, .sg-ac-dropdown 70, .mo-dd-menu 90)
+ * 120–160: tooltips flutuantes (.ck-tab-tooltip 120, .sidebar-float-tooltip 160)
+ * 200    : .dev-sim-bar
+ * 320–350: busca global flutuante & split menu Cabine (.ck-chat-search 320, .ck-split-menu 330..350)
+ * 420–460: sheets/drawers (.sheet-backdrop 420, #crop-backdrop 440, .ck-sheet-bg 460)
+ * 900    : .auth-screen
+ * 930–960: central de notificações (.hub-notif-backdrop 930, popover 940), boot (950), menu + Novo (960)
+ * 970    : menu de contexto flutuante (.zm-ctx-menu)
+ * 1000   : modais críticos via portal (#sg-modal-portal, .sg-modal-backdrop)
+ * 1120–1200: toasts e stacking banners (.ck-toast-stack 1120, .scont-toast-stack 1150, .mo-banner-stack 1200)
+ * ========================================================================== */
 .tab-bar-inner.has-siloms-hub { max-width: 640px; grid-template-columns: repeat(var(--count, 4), minmax(0, 1fr)); }
 .tab-bar-inner.has-cockpit { max-width: 640px; grid-template-columns: repeat(var(--count, 4), minmax(0, 1fr)); }
 .tab-bar-inner.has-cockpit.has-siloms-hub { max-width: 720px; grid-template-columns: repeat(var(--count, 5), minmax(0, 1fr)); }
@@ -374,7 +392,7 @@
 .ck-skel-line.w-40 { width: 40%; }
 
 /* Toast Stack agrupado da Cabine */
-.ck-toast-stack { position: fixed; right: 16px; bottom: 82px; z-index: 155; display: flex; flex-direction: column; gap: 8px; width: min(360px, calc(100vw - 24px)); pointer-events: none; }
+.ck-toast-stack { position: fixed; right: 16px; bottom: 82px; z-index: 1120; display: flex; flex-direction: column; gap: 8px; width: min(360px, calc(100vw - 24px)); pointer-events: none; }
 @media (min-width: 820px) { .ck-toast-stack { bottom: 24px; right: 24px; } }
 .ck-toast-item { pointer-events: auto; background: rgba(14, 28, 52, 0.95); color: #fff; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px; padding: 10px 12px; box-shadow: 0 12px 28px rgba(8, 22, 44, 0.24); display: flex; align-items: flex-start; gap: 10px; will-change: transform, opacity; animation: ckToastIn 0.34s var(--motion-settle); }
 .ck-toast-item.warn { border-left: 3px solid #f59e0b; }
@@ -462,14 +480,29 @@
 [data-entity="credito"]     { --ent-accent: #0369a1; --ent-bg: #f0f9ff; --ent-border: #bae6fd; }
 [data-entity="acao"]        { --ent-accent: #334155; --ent-bg: #f1f5f9; --ent-border: #cbd5e1; }
 
-/* Busca Unificada Inline (estética limpa estilo GitHub Command Palette) */
+/* Busca Unificada Flutuante (overlay sem salto de layout, estética GitHub Command Palette) */
 .ck-chat-search {
   display: none;
-  flex-shrink: 0;
-  width: 100%;
-  background: rgba(246, 248, 250, 0.94);
+  position: fixed;
+  top: var(--ck-header-h, 62px);
+  left: 0;
+  right: 0;
+  max-height: calc(100dvh - var(--ck-header-h, 62px) - 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  width: auto;
+  background: rgba(246, 248, 250, 0.97);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
   border-bottom: 1px solid #d8dee4;
-  z-index: 25;
+  box-shadow: 0 18px 44px rgba(10, 35, 70, 0.16);
+  z-index: 320;
+}
+@media (min-width: 1024px) {
+  .ck-chat-search {
+    left: var(--sidebar-w, 236px);
+    transition: left var(--sidebar-speed, 280ms) var(--motion-glide);
+  }
 }
 .ck-chat-search.is-open { display: block; }
 .ck-chat-search-inner {
@@ -845,7 +878,8 @@
   font-weight: 500;
 }
 body.ck-search-open .decision .decision-search {
-  display: none;
+  opacity: 0.45;
+  pointer-events: none;
 }
 @media (max-width: 760px) {
   .ck-chat-search-inner { margin: 8px auto 10px; padding: 0 12px; }
@@ -1003,7 +1037,7 @@ body.ck-search-open .decision .decision-search {
   width: 100vw;
   height: 100dvh;
   margin: 0;
-  z-index: 260;
+  z-index: 460;
   background: rgba(11, 24, 44, 0.44);
   opacity: 0;
   visibility: hidden;
@@ -2235,7 +2269,7 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
 .hub-notif-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 940;
+  z-index: 930;
   background: transparent;
   display: none;
 }
@@ -2250,7 +2284,7 @@ html[data-device="mobile"] .hub-doc-icon-btn.mob-only { display: inline-flex; }
   max-height: min(72vh, calc(100dvh - 100px));
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  z-index: 950;
+  z-index: 940;
   isolation: isolate;
   padding: 14px;
   border-radius: 18px;
@@ -4340,17 +4374,17 @@ body.sg-modal-lock .scroll-view {
 .sg-empty-title { font-size: 14px; font-weight: 600; color: var(--sg-ink); margin-bottom: 4px; }
 .sg-empty-sub { font-size: 12.5px; line-height: 1.45; }
 
-/* ---- 8. Modais via Portal direto em document.body (z-index: 9999) ---- */
+/* ---- 8. Modais via Portal direto em document.body (z-index: 1000, abaixo de toasts/banners) ---- */
 #sg-modal-portal {
   position: relative;
-  z-index: 9999;
+  z-index: 1000;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
 }
 
 .sg-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  z-index: 1000;
   background: rgba(15, 23, 42, 0.36);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -6306,7 +6340,7 @@ body.sg-modal-lock .scroll-view {
   background: rgba(255, 255, 255, 0.98);
   border: 1px solid var(--sg-hairline-strong);
   box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
-  z-index: 40;
+  z-index: 50;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -9138,7 +9172,7 @@ body.sg-modal-lock .scroll-view {
   right: 0;
   max-height: 310px;
   overflow-y: auto;
-  z-index: 60;
+  z-index: 70;
   padding: 6px;
   border-radius: 14px;
   border: 1px solid rgba(15, 35, 65, 0.14);
@@ -10382,7 +10416,7 @@ textarea,
   position: fixed;
   top: 0;
   left: 0;
-  z-index: 4000;
+  z-index: 970;
   min-width: 236px;
   max-width: min(300px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);

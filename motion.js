@@ -1559,7 +1559,7 @@
   const SIDEBAR_DESKTOP_MIN = 1024;
   const SIDEBAR_HOVER_CLOSE_MS = 240;
   const SIDEBAR_GROUPS = [
-    { key: "operacao", label: "Operação", tabs: ["overview", "kanban", "siloms_hub"] },
+    { key: "operacao", label: "Operação", tabs: ["overview", "kanban", "siloms_hub", "racs_hub"] },
     { key: "comunicacao", label: "Comunicação", tabs: ["sigadaer_hub", "zimbra_hub"] },
     { key: "ferramentas", label: "Ferramentas", tabs: ["pdf", "cockpit"] },
   ];
@@ -1567,6 +1567,7 @@
     overview: "Visão Geral",
     kanban: "SILOMS",
     siloms_hub: "Contratos",
+    racs_hub: "RACS",
     sigadaer_hub: "SIGADAER",
     zimbra_hub: "E-mail",
     pdf: "PAG · PDF",

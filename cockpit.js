@@ -2756,9 +2756,14 @@
 
   function openCmd(initialQuery = "") {
     if (!cs.authorized) return;
+    window.SCONT_OVERLAYS?.closeAllExcept("search");
     ensureOverlays();
     const el = ensureInlineSearch();
     if (!el) return;
+    const hdr = document.querySelector(".top-header");
+    if (hdr) {
+      document.documentElement.style.setProperty("--ck-header-h", `${Math.round(hdr.getBoundingClientRect().height)}px`);
+    }
     cs.cmdOpen = true;
     cs.cmdQuery = typeof initialQuery === "string" ? initialQuery : "";
     cs.cmdFilter = "all";
@@ -2787,12 +2792,19 @@
     clearRemoteSearch();
     document.body.classList.remove("ck-search-open");
     const el = document.getElementById("ck-inline-search");
-    if (!el) return;
+    if (!el) {
+      window.SCONT_OVERLAYS?.syncLocks?.();
+      return;
+    }
     if (window.SCONT_MOTION?.collapseInlinePanel) {
-      window.SCONT_MOTION.collapseInlinePanel(el, { duration: 220 });
+      window.SCONT_MOTION.collapseInlinePanel(el, {
+        duration: 220,
+        onComplete: () => window.SCONT_OVERLAYS?.syncLocks?.(),
+      });
     } else {
       el.classList.remove("is-open");
       el.setAttribute("aria-hidden", "true");
+      window.SCONT_OVERLAYS?.syncLocks?.();
     }
   }
   function toggleCmd() {
@@ -2886,6 +2898,7 @@
 
   function openSheet(spec) {
     if (!cs.authorized) return;
+    window.SCONT_OVERLAYS?.closeAllExcept("cockpit_sheet");
     ensureOverlays();
     if (spec.type === "alert") {
       const actions = buildCleanFallbackActions(spec.data.alert || {});
@@ -3677,7 +3690,7 @@
     document.addEventListener("keydown", (e) => {
       if (!cs.authorized) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); cs.cmdOpen ? closeCmd() : openCmd(); }
-      else if (e.key === "Escape") {
+      else if (e.key === "Escape" && !window.SCONT_OVERLAYS) {
         if (cs.verifyMenuOpen) { cs.verifyMenuOpen = false; rerender(); }
         else if (cs.cmdOpen) closeCmd();
         else if (cs.sheet) closeSheet();
@@ -5716,7 +5729,9 @@
         }
         if (k === "toggle_verify_menu") {
           e.stopPropagation();
-          cs.verifyMenuOpen = !cs.verifyMenuOpen;
+          const willOpen = !cs.verifyMenuOpen;
+          if (willOpen) window.SCONT_OVERLAYS?.closeAllExcept("verify_menu");
+          cs.verifyMenuOpen = willOpen;
           return rerender();
         }
         if (k === "close_verify_menu") {
@@ -9429,7 +9444,7 @@
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && notifState.open) {
+    if (e.key === "Escape" && notifState.open && !window.SCONT_OVERLAYS) {
       notifState.open = false;
       renderNotifCenter();
     }
@@ -9437,12 +9452,23 @@
 
   window.addEventListener("resize", () => {
     if (notifState.open) positionNotifPopover();
+    if (cs.cmdOpen) {
+      const hdr = document.querySelector(".top-header");
+      if (hdr) document.documentElement.style.setProperty("--ck-header-h", `${Math.round(hdr.getBoundingClientRect().height)}px`);
+    }
   }, { passive: true });
 
   window.SCONT_NOTIF = {
     toggle() {
-      if (window.SCONT_NEW_MENU && typeof window.SCONT_NEW_MENU.close === "function") window.SCONT_NEW_MENU.close();
-      notifState.open = !notifState.open;
+      const willOpen = !notifState.open;
+      if (willOpen) {
+        if (window.SCONT_OVERLAYS && typeof window.SCONT_OVERLAYS.closeAllExcept === "function") {
+          window.SCONT_OVERLAYS.closeAllExcept("notif");
+        } else if (window.SCONT_NEW_MENU && typeof window.SCONT_NEW_MENU.close === "function") {
+          window.SCONT_NEW_MENU.close();
+        }
+      }
+      notifState.open = willOpen;
       renderNotifCenter();
     },
     close() {
@@ -9541,8 +9567,16 @@
   };
 
   window.SCONT_COCKPIT = {
-    init, teardown, refresh, ensureTabMounted, render, afterRender, openCmd, closeCmd, toggleCmd,
+    init, teardown, refresh, ensureTabMounted, render, afterRender, openCmd, closeCmd, toggleCmd, closeSheet,
     openDrawer: () => openSheet({ type: "station" }),
+    isVerifyMenuOpen: () => Boolean(cs.verifyMenuOpen),
+    isCmdOpen: () => Boolean(cs.cmdOpen),
+    closeVerifyMenu() {
+      if (!cs.verifyMenuOpen) return;
+      cs.verifyMenuOpen = false;
+      syncVerifyMobilePortal();
+      if (host().ui?.tab === "cockpit") rerender();
+    },
     resetToHome() {
       closeSheet();
       closeCmd();
@@ -11695,6 +11729,7 @@
     async open(opts = {}) {
       const backdrop = document.getElementById("empenho-backdrop");
       if (!backdrop) return;
+      window.SCONT_OVERLAYS?.closeAllExcept("empenho");
       empModalState.open = true;
       empModalState.error = "";
       empModalState.contractOpen = false;

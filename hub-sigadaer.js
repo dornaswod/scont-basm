@@ -1101,7 +1101,7 @@
     if (sg.globalEventsBound) return;
     sg.globalEventsBound = true;
     document.addEventListener("keydown", (ev) => {
-      if (ev.key !== "Escape") return;
+      if (ev.key !== "Escape" || window.SCONT_OVERLAYS) return;
       if (!isCurrentTab()) return;
       if (sg.overflowOpen) {
         sg.overflowOpen = false;
@@ -2455,7 +2455,7 @@
           <div class="sg-oficio-text-viewer">${esc(cache.conteudo_texto)}</div>
         ` : (!cache.pdfLoading ? `
           <div class="sg-oficio-empty">
-            <span>Clique em <strong>Carregar Ofício</strong> para visualizar o PDF ou texto integral diretamente aqui no Hub.</span>
+            <span>Clique em <strong>Carregar Ofício</strong> para abrir o PDF ou texto aqui.</span>
           </div>` : ""))}
       </section>
     `;
@@ -3179,7 +3179,7 @@
           </div>
 
           <div class="sg-readonly-foot">
-            Para redigir, editar, aprovar, assinar com token ou expedir este documento, utilize a aba oficial do SIGADAER.
+            Edição, assinatura com token e expedição permanecem no SIGADAER oficial.
           </div>
         </div>
       </details>
@@ -3333,6 +3333,12 @@
 
   function syncModalPortal() {
     if (typeof document === "undefined" || !document.body) return;
+    if (!isCurrentTab()) {
+      const existing = document.getElementById("sg-modal-portal");
+      if (existing) existing.innerHTML = "";
+      setBackgroundScrollLock(false);
+      return;
+    }
     const html = [
       renderMobileDetailSheetHTML(),
       renderPatternsModalHTML(),
@@ -4040,7 +4046,21 @@
     onTabLeave() {
       sg.overflowOpen = false;
       sg.patternsModal.open = false;
+      sg.destAcOpenFor = "";
       syncModalPortal();
+    },
+    isOverflowOpen() {
+      return Boolean(sg.overflowOpen);
+    },
+    isDestAcOpen() {
+      return Boolean(sg.destAcOpenFor);
+    },
+    closeDestAc() {
+      if (!sg.destAcOpenFor) return;
+      const prevDid = sg.destAcOpenFor;
+      sg.destAcOpenFor = "";
+      const dd = document.getElementById(`sg-dest-dropdown-${prevDid}`);
+      if (dd) dd.style.display = "none";
     },
     onJobUpdate(job) {
       if (!job || job.plugin !== "sigadaer") return;
@@ -4050,7 +4070,9 @@
       }
     },
     toggleOverflowMenu() {
-      sg.overflowOpen = !sg.overflowOpen;
+      const willOpen = !sg.overflowOpen;
+      if (willOpen) window.SCONT_OVERLAYS?.closeAllExcept(isMobileViewport() ? "sg_modal" : "sg_overflow");
+      sg.overflowOpen = willOpen;
       rerender();
     },
     closeOverflowMenu() {
@@ -4537,6 +4559,7 @@
       rerender();
     },
     openPatternsModal() {
+      window.SCONT_OVERLAYS?.closeAllExcept("sg_modal");
       sg.overflowOpen = false;
       sg.patternsModal.open = true;
       rerender();

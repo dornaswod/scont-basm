@@ -1290,7 +1290,7 @@
               <button type="button" class="rc-acc-head" aria-expanded="${rc.historyExpanded ? "true" : "false"}" onclick="window.SCONT_RACS_HUB.toggleHistory()">
                 <div class="rc-acc-copy">
                   <h2 class="rc-sec-title">Histórico de Snapshots</h2>
-                  <span class="rc-sec-sub">${rc.snapshots.length} apresentação(ões) registrada(s) no armazenamento privado</span>
+                  <span class="rc-sec-sub">${rc.snapshots.length} apresentação(ões) publicada(s)</span>
                 </div>
                 <span class="rc-acc-chev" aria-hidden="true">${ic("chevron-down", 16, "mo-chev")}</span>
               </button>
@@ -1410,7 +1410,7 @@
   function renderWizardCardHTML() {
     const frozen = Boolean(rc.runningPrepJob || rc.activeGenJob || rc.startingPrep);
     const isSiloms = rc.wizard.origem === "siloms";
-    const open = rc.wizardExpanded || Boolean(rc.runningPrepJob) || !rc.activePrepJob;
+    const open = Boolean(rc.wizardExpanded || rc.runningPrepJob);
     const hasOpenPrep = Boolean(rc.activePrepJob && getRemainingMs(rc.activePrepJob) > 0);
 
     return `
@@ -1418,7 +1418,7 @@
         <button type="button" class="rc-acc-head" aria-expanded="${open ? "true" : "false"}" onclick="window.SCONT_RACS_HUB.toggleWizard()">
           <div class="rc-acc-copy">
             <h2 class="rc-sec-title">Assistente de Preparação · Nova RACS</h2>
-            <span class="rc-sec-sub">Escolha a origem da carteira, enfileire a prévia e acompanhe ao vivo</span>
+            <span class="rc-sec-sub">Origem da carteira, prévia e geração</span>
           </div>
           <span class="rc-acc-chev" aria-hidden="true">${ic("chevron-down", 16, "mo-chev")}</span>
         </button>

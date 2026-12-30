@@ -1916,7 +1916,7 @@
                 >
                   ${sfIcon("sliders", 14, 1.7)}
                   <span>Filtros${activeFilterCount ? ` (${activeFilterCount})` : ""}</span>
-                  ${sfIcon(hs.mobileFiltersExpanded ? "chevron-up" : "chevron-down", 13, 1.8)}
+                  ${sfIcon("chevron-down", 13, 1.8, "mo-chev")}
                 </button>` : ""}
             </div>
             <div id="hs-ctt-mobile-collapsible" class="hs-mobile-collapsible ${mobilePanelOpen ? "is-open" : "is-collapsed"}" data-collapsed="${mobilePanelOpen ? "false" : "true"}">
@@ -4242,6 +4242,7 @@
         return;
       }
       const next = !menu.classList.contains("open");
+      if (next) window.SCONT_OVERLAYS?.closeAllExcept("ctt_tipo_dd");
       hs.cttTipoOpen = next;
       btn.setAttribute("aria-expanded", next ? "true" : "false");
       if (next) {
@@ -4399,8 +4400,15 @@
       rerender();
     },
     toggleMobileCompactFilters() {
-      hs.mobileFiltersExpanded = !hs.mobileFiltersExpanded;
-      rerender();
+      const mutate = () => {
+        hs.mobileFiltersExpanded = !hs.mobileFiltersExpanded;
+        rerender();
+      };
+      if (window.ScontMotion?.resize && document.querySelector(".sh-master-head")) {
+        window.ScontMotion.resize(".sh-master-head", mutate, { duration: 280, fade: "#hs-ctt-mobile-collapsible" });
+      } else {
+        mutate();
+      }
     },
     openLinkedEntity(sys, refId) {
       if (!refId) return;
@@ -4823,7 +4831,7 @@
     }
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && hs.cttTipoOpen) {
+    if (e.key === "Escape" && hs.cttTipoOpen && !window.SCONT_OVERLAYS) {
       window.SCONT_SILOMS_HUB.closeCttTipoMenu();
     }
   });
