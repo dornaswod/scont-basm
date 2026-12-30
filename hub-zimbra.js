@@ -1005,7 +1005,7 @@
     return null;
   }
 
-  // ---- MONTAGEM DA ABA DE PRIMEIRO NIVEL ("E-mail") ----
+  // ---- MONTAGEM DA ABA DE PRIMEIRO NIVEL ("Zimbra") ----
 
   function updateTabBadge() {
     const btn = document.querySelector('.tab-btn[data-tab="zimbra_hub"]');
@@ -1038,7 +1038,7 @@
       btn.setAttribute("onclick", "switchTab('zimbra_hub')");
       btn.innerHTML = `
         ${window.SCONT_ICONS ? window.SCONT_ICONS.icon("tab-mail", { size: 21 }) : '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>'}
-        <span class="dock-label">E-mail</span>`;
+        <span class="dock-label">Zimbra</span>`;
       const sigBtn = inner.querySelector('.tab-btn[data-tab="sigadaer_hub"]');
       const cockpitBtn = inner.querySelector('.tab-btn[data-tab="cockpit"]');
       if (sigBtn && sigBtn.nextSibling) inner.insertBefore(btn, sigBtn.nextSibling);

@@ -1557,19 +1557,19 @@
    * ========================================================================= */
   const SIDEBAR_PREF_KEY = "scont_sidebar_state_v2";
   const SIDEBAR_DESKTOP_MIN = 1024;
-  const SIDEBAR_HOVER_CLOSE_MS = 240;
+  const SIDEBAR_HOVER_CLOSE_MS = 200;
   const SIDEBAR_GROUPS = [
-    { key: "operacao", label: "Operação", tabs: ["overview", "kanban", "siloms_hub", "racs_hub"] },
-    { key: "comunicacao", label: "Comunicação", tabs: ["sigadaer_hub", "zimbra_hub"] },
+    { key: "operacao", label: "Operação", tabs: ["overview", "siloms_hub", "racs_hub"] },
+    { key: "sistemas", label: "Sistemas", tabs: ["kanban", "sigadaer_hub", "zimbra_hub"] },
     { key: "ferramentas", label: "Ferramentas", tabs: ["pdf", "cockpit"] },
   ];
   const SIDEBAR_TOOLTIPS = {
     overview: "Visão Geral",
-    kanban: "SILOMS",
     siloms_hub: "Contratos",
     racs_hub: "RACS",
+    kanban: "SILOMS",
     sigadaer_hub: "SIGADAER",
-    zimbra_hub: "E-mail",
+    zimbra_hub: "Zimbra",
     pdf: "PAG · PDF",
     cockpit: "Cabine",
   };
@@ -1663,6 +1663,9 @@
           heading.dataset.sidebarGroup = group.key;
           heading.setAttribute("aria-hidden", "true");
           heading.innerHTML = `<span class="sidebar-section-text">${group.label}</span>`;
+        } else {
+          const textEl = heading.querySelector(".sidebar-section-text");
+          if (textEl && textEl.textContent !== group.label) textEl.textContent = group.label;
         }
         heading.classList.toggle("is-first", gIdx === 0);
         desiredNodes.push(heading);
@@ -1736,7 +1739,7 @@
       try {
         window.dispatchEvent(new CustomEvent("scont:sidebar-change", { detail: { collapsed: effective, hover, pinned } }));
       } catch (_) {}
-      if (!hover) setTimeout(refresh, 300);
+      if (!hover) setTimeout(refresh, 220);
     }
   }
 

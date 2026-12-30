@@ -999,6 +999,13 @@
       if (j.action === "triage_inbox" || j.action === "analyze_message") return "Triagem IA de e-mails Zimbra";
       return "Operação no Zimbra";
     }
+    if (j.plugin === "racs") {
+      if (j.action === "racs_prepare") {
+        return j.mode === "read_only" ? "Consulta de dados da RACS" : "Preparação da prévia RACS";
+      }
+      if (j.action === "racs_generate") return "Geração da apresentação PPTX da RACS";
+      return "Operação da RACS";
+    }
     if (j.plugin === "collector") return "Atualização do Painel SCONT";
     if (j.plugin === "system" && j.action === "ping") return "Verificação de conexão da estação";
     if (j.plugin === "system" && j.action === "self_update") return "Atualização do agente";
@@ -1077,6 +1084,66 @@
         level: "error",
         title: "Não foi possível concluir a ação no Zimbra",
         text: cleanMsg || "O servidor Zimbra não respondeu como esperado.",
+        primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+        secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : { id: "copy_error", label: "Copiar detalhes" },
+      };
+    }
+
+    // Separação rigorosa por origem: RACS nunca exibe mensagens do SILOMS
+    if (plugin === "racs") {
+      const cleanMsg = t.replace(/\(código\s*\d+\)\.?/gi, "").trim();
+      const friendlyMsg = cleanMsg
+        .replace(/scont-agent/gi, "agente local")
+        .replace(/siloms_cli\.py\s+auth/gi, "renovação de login do SILOMS")
+        .replace(/siloms_cli\.py/gi, "coleta do SILOMS")
+        .replace(/no coleta do SILOMS/gi, "na coleta do SILOMS")
+        .replace(/awaiting_approval/gi, "aguardando aprovação")
+        .replace(/\bINTRAER\b/gi, "rede interna")
+        .replace(/\bPPTX\b/gi, "apresentação PPTX")
+        .replace(/\bRPC\b/gi, "confirmação")
+        .replace(/apresentação apresentação/gi, "apresentação")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+      if (low.includes("vpn") || low.includes("intraer") || low.includes("err_connection") || low.includes("timed out") || low.includes("timeout") || low.includes("rede interna") || low.includes("name_not_resolved")) {
+        return {
+          level: "warn",
+          title: "Falha de conexão ao atualizar a RACS",
+          text: "A rede interna não respondeu durante a coleta da RACS. Verifique a conexão da estação e tente novamente.",
+          primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+          secondary: { id: "station", label: "Ver estação" },
+        };
+      }
+      if (low.includes("sess") && (low.includes("expir") || low.includes("ausente") || low.includes("login") || low.includes("inval"))) {
+        return {
+          level: "warn",
+          title: "Sessão expirada durante a atualização da RACS",
+          text: "Renove o acesso da estação e tente preparar a RACS novamente.",
+          primary: { id: "station", label: "Ver estação" },
+          secondary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+        };
+      }
+      if (low.includes("expir") || low.includes("awaiting_approval") || low.includes("prév") || low.includes("previa") || low.includes("aprova")) {
+        return {
+          level: "warn",
+          title: "Prévia da RACS expirada ou indisponível",
+          text: friendlyMsg || "Prepare uma nova prévia na aba RACS antes de gerar a apresentação.",
+          primary: null,
+          secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : { id: "copy_error", label: "Copiar detalhes" },
+        };
+      }
+      if (low.includes("pptx") || low.includes("storage") || low.includes("bucket") || low.includes("signed") || low.includes("assin") || low.includes("upload")) {
+        return {
+          level: "error",
+          title: "Não foi possível publicar a apresentação RACS",
+          text: "O arquivo PPTX não pôde ser salvo ou liberado para download. Tente gerar novamente.",
+          primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
+          secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : { id: "copy_error", label: "Copiar detalhes" },
+        };
+      }
+      return {
+        level: "error",
+        title: "Não foi possível concluir a atualização da RACS",
+        text: friendlyMsg || "A preparação ou geração da RACS não respondeu como esperado. Tente novamente em instantes.",
         primary: job ? { id: "retry_job", label: "Tentar novamente", jobId: job.id } : null,
         secondary: job ? { id: "open_job", label: "Ver detalhes", jobId: job.id } : { id: "copy_error", label: "Copiar detalhes" },
       };
@@ -10853,11 +10920,11 @@
     const prefillHtml = !c ? "" : (empModalState.prefillSource
       ? `<div class="emp-prefill-notice">
           <span class="emp-prefill-dot"></span>
-          <span>Campos preenchidos com base ${empModalState.prefillSource.tipo.startsWith("última") ? "na" : "no"} ${esc(empModalState.prefillSource.tipo)}${empModalState.prefillSource.data ? ` de <strong>${esc(empModalState.prefillSource.data)}</strong>` : ""} (<strong>${esc(empModalState.prefillSource.numero)}</strong> ${renderEmpenhoBadgeHtml(empModalState.prefillSource.numero)}). Informe apenas o novo valor.</span>
+          <span>Baseado ${empModalState.prefillSource.tipo.startsWith("última") ? "na" : "no"} ${esc(empModalState.prefillSource.tipo)}${empModalState.prefillSource.data ? ` de ${esc(empModalState.prefillSource.data)}` : ""} (<strong>${esc(empModalState.prefillSource.numero)}</strong>). Informe apenas o novo valor.</span>
         </div>`
       : `<div class="emp-prefill-notice empty">
           <span class="emp-prefill-dot"></span>
-          <span>Nenhuma solicitação anterior encontrada para este contrato no histórico. Confira os campos abaixo e informe o valor desejado.</span>
+          <span>Sem solicitação anterior para este contrato. Confira os campos e informe o valor.</span>
         </div>`);
 
     const prepTipo = empModalState.tipo === "anulacao" ? "da" : "do";
@@ -10917,35 +10984,23 @@
         <div class="emp-col-full">
           <div class="emp-field-lbl">
             <span>Crédito Disponível <span class="emp-req-dot">*</span></span>
-            <span class="emp-field-hint">${selectedCred
-              ? (Number(selectedCred.saldo || 0) > 0
-                ? `Saldo livre: ${esc(empFmtBRL(selectedCred.saldo))}`
-                : `Sem crédito disponível (IL zerado · ${esc(empFmtBRL(0))})`)
-              : (empModalState.linkedZeroCredito
-                ? `IL ${esc(empModalState.linkedZeroCredito.indicador)} vinculado está zerado (R$ 0,00)`
-                : "Selecione um crédito com saldo livre")}</span>
+            <span class="emp-field-hint">${selectedCred && Number(selectedCred.saldo || 0) > 0
+              ? `Saldo livre: ${esc(empFmtBRL(selectedCred.saldo))}`
+              : "Selecione um crédito com saldo livre"}</span>
           </div>
           <button type="button" id="emp-cred-trigger" class="emp-combo-trigger" aria-expanded="${empModalState.creditoOpen ? "true" : "false"}">
             <span class="emp-combo-main">
               <span class="emp-combo-title">${empModalState.creditoDisponivel ? esc(empModalState.creditoDisponivel) : "Selecionar Crédito Disponível"}</span>
               <span class="emp-combo-sub">${selectedCred
-                ? (Number(selectedCred.saldo || 0) > 0
-                  ? `Natureza ${esc(selectedCred.natureza || "não informada")} · PTRES ${esc(selectedCred.ptres || "não informado")} · Saldo livre ${esc(empFmtBRL(selectedCred.saldo))}`
-                  : `Indicador zerado (R$ 0,00) · Sem crédito disponível para empenhar`)
-                : (empModalState.linkedZeroCredito
-                  ? `IL vinculado ao contrato (${esc(empModalState.linkedZeroCredito.indicador)}) está zerado — escolha um indicador com saldo livre`
-                  : "Escolha um indicador com saldo livre ou digite o código")}</span>
+                ? [selectedCred.natureza ? `ND ${selectedCred.natureza}` : "", selectedCred.ptres ? `PTRES ${selectedCred.ptres}` : ""].filter(Boolean).join(" · ") || "Indicador selecionado"
+                : "Escolha um indicador com saldo livre ou digite o código"}</span>
             </span>
             <svg class="mo-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
           ${(!empModalState.creditoDisponivel && empModalState.linkedZeroCredito) ? `
-            <div class="emp-credit-zero-warn" role="status">
-              <strong>Sem crédito disponível no indicador vinculado (${esc(empModalState.linkedZeroCredito.indicador)}):</strong> saldo atual R$ 0,00. O indicador continua vinculado ao histórico do contrato, mas é necessário selecionar um crédito com saldo livre para empenhar.
-            </div>` : ""}
+            <p class="emp-inline-note is-warn" role="status">IL vinculado (${esc(empModalState.linkedZeroCredito.indicador)}) está zerado (R$ 0,00) · escolha outro indicador com saldo livre.</p>` : ""}
           ${(selectedCred && Number(selectedCred.saldo || 0) <= 0) ? `
-            <div class="emp-credit-zero-warn is-error" role="alert">
-              <strong>Indicador ${esc(selectedCred.indicador)} sem saldo (R$ 0,00):</strong> não há crédito disponível para empenhar neste indicador.
-            </div>` : ""}
+            <p class="emp-inline-note is-error" role="alert">Indicador ${esc(selectedCred.indicador)} sem saldo disponível (R$ 0,00).</p>` : ""}
           ${empModalState.creditoOpen ? `
             <div class="emp-combo-panel" id="emp-cred-panel">
               <input id="emp-cred-search" type="text" class="emp-combo-search" placeholder="Filtrar por código, natureza, plano interno ou PTRES..." value="${esc(empModalState.creditoQuery)}" />
@@ -10993,28 +11048,29 @@
                   ? `${esc(selectedNe.ne || selectedNe.identificador)}${selectedNe.identificador && selectedNe.ne ? ` · ${esc(selectedNe.identificador)}` : ""}`
                   : "Selecionar Nota de Empenho"}</span>
                 <span class="emp-combo-sub">${selectedNe
-                  ? `${selectedNe.credito ? `${(empModalState.tipo === "reforco" && selectedNe.saldoReforco > 0) ? "Crédito Disponível" : "IL vinculado"} ${esc(selectedNe.credito)} · ` : ""}${empModalState.tipo === "reforco"
-                    ? (selectedNe.saldoReforco > 0 ? `Saldo livre p/ reforço: ${esc(empFmtBRL(selectedNe.saldoReforco))}` : "Sem crédito disponível p/ reforço (R$ 0,00)")
-                    : `A liquidar: ${esc(empFmtBRL(selectedNe.saldoLiquidar))}`} · Atual ${esc(empFmtBRL(selectedNe.valorAtual))}`
+                  ? [
+                      `Atual ${empFmtBRL(selectedNe.valorAtual)}`,
+                      selectedNe.data || "",
+                    ].filter(Boolean).join(" · ")
                   : "Escolha o empenho do contrato que receberá o ajuste"}</span>
               </span>
               <svg class="mo-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
             ${selectedNe ? `
-              <div class="emp-ne-cross-strip">
-                <span class="emp-ctt-chip"><strong>NE:</strong> ${esc(selectedNe.ne || "—")} ${renderEmpenhoBadgeHtml(selectedNe.ne || selectedNe.identificador, "empenho")}</span>
-                ${selectedNe.identificador ? `<span class="emp-ctt-chip"><strong>ID:</strong> ${esc(selectedNe.identificador)} ${renderEmpenhoBadgeHtml(selectedNe.identificador)}</span>` : ""}
-                ${selectedNe.credito ? `<span class="emp-ctt-chip"><strong>${(empModalState.tipo === "reforco" && selectedNe.saldoReforco > 0) ? "Crédito Disponível:" : "IL vinculado:"}</strong> ${esc(selectedNe.credito)}</span>` : ""}
-                ${selectedNe.pi ? `<span class="emp-ctt-chip"><strong>PI:</strong> ${esc(selectedNe.pi)}</span>` : ""}
-                ${selectedNe.ptres ? `<span class="emp-ctt-chip"><strong>PTRES:</strong> ${esc(selectedNe.ptres)}</span>` : ""}
-                <span class="emp-ctt-chip ${empModalState.tipo === "reforco" ? (selectedNe.saldoReforco > 0 ? "saldo-ok" : "saldo-zero-warn") : (selectedNe.saldoLiquidar > 0 ? "saldo-ok" : "saldo-zero-warn")}">
-                  <strong>${empModalState.tipo === "reforco" ? (selectedNe.saldoReforco > 0 ? "Saldo p/ reforço:" : "Crédito p/ reforço:") : "A liquidar:"}</strong> ${esc(empModalState.tipo === "reforco" ? (selectedNe.saldoReforco > 0 ? empFmtBRL(selectedNe.saldoReforco) : "Zerado (R$ 0,00)") : empFmtBRL(selectedNe.saldoLiquidar))}
-                </span>
+              <div class="emp-ne-cross-strip" aria-label="Metadados da linha de crédito">
+                ${[
+                  selectedNe.ne ? `<span class="emp-ne-meta-item"><strong>NE</strong> ${esc(selectedNe.ne)}</span>` : "",
+                  selectedNe.identificador ? `<span class="emp-ne-meta-item"><strong>ID</strong> ${esc(selectedNe.identificador)}</span>` : "",
+                  selectedNe.credito ? `<span class="emp-ne-meta-item"><strong>IL</strong> ${esc(selectedNe.credito)}</span>` : "",
+                  selectedNe.pi ? `<span class="emp-ne-meta-item"><strong>PI</strong> ${esc(selectedNe.pi)}</span>` : "",
+                  selectedNe.ptres ? `<span class="emp-ne-meta-item"><strong>PTRES</strong> ${esc(selectedNe.ptres)}</span>` : "",
+                ].filter(Boolean).join('<span class="emp-ne-meta-sep" aria-hidden="true">·</span>')}
               </div>
-              ${(empModalState.tipo === "reforco" && selectedNe.saldoReforco <= 0) ? `
-                <div class="emp-credit-zero-warn" role="status">
-                  <strong>Sem crédito disponível para reforço:</strong> o indicador de lotação ${esc(selectedNe.credito || "deste empenho")} está zerado (R$ 0,00). Ele segue vinculado ao contrato apenas como referência histórica.
-                </div>` : ""}` : ""}
+              ${empModalState.tipo === "reforco"
+                ? (selectedNe.saldoReforco > 0
+                  ? `<p class="emp-inline-note is-ok" role="status">Saldo livre para reforço: ${esc(empFmtBRL(selectedNe.saldoReforco))}</p>`
+                  : `<p class="emp-inline-note is-warn" role="status">Crédito zerado no IL ${esc(selectedNe.credito || "vinculado")} (R$ 0,00) · referência histórica.</p>`)
+                : `<p class="emp-inline-note ${selectedNe.saldoLiquidar > 0 ? "is-ok" : "is-warn"}" role="status">Saldo a liquidar: ${esc(empFmtBRL(selectedNe.saldoLiquidar))}</p>`}` : ""}
             ${empModalState.neOpen ? `
               <div class="emp-combo-panel" id="emp-ne-panel">
                 <div class="emp-combo-list">
@@ -11025,8 +11081,8 @@
                         <span class="mo-dd-opt-body">
                           <span>${esc(item.ne || item.identificador)}${item.identificador && item.ne ? ` · ${esc(item.identificador)}` : ""} ${renderEmpenhoBadgeHtml(item.identificador || item.ne, "empenho")}</span>
                           <span class="mo-dd-opt-sub">${[
-                            item.credito ? `${(empModalState.tipo === "reforco" && item.saldoReforco > 0) ? "Crédito" : "IL"} ${item.credito}` : "Sem IL vinculado",
-                            empModalState.tipo === "reforco" ? (item.saldoReforco > 0 ? `Saldo livre: ${empFmtBRL(item.saldoReforco)}` : "Sem saldo p/ reforço (R$ 0,00)") : `A liquidar: ${empFmtBRL(item.saldoLiquidar)}`,
+                            item.credito ? `IL ${item.credito}` : "Sem IL vinculado",
+                            empModalState.tipo === "anulacao" ? `A liquidar: ${empFmtBRL(item.saldoLiquidar)}` : "",
                             item.data,
                           ].filter(Boolean).join(" · ")}</span>
                         </span>
@@ -11326,14 +11382,14 @@
 
           ${c ? `
             <div class="emp-ctt-summary">
-              ${c.pag ? `<span class="emp-ctt-chip"><strong>PAG:</strong> ${esc(c.pag)}</span>` : ""}
               <span class="emp-ctt-chip saldo-ok">Saldo a empenhar: ${esc(empFmtBRL(c.valor_a_empenhar || 0))}</span>
+              ${c.pag ? `<span class="emp-ctt-chip"><strong>PAG</strong> ${esc(c.pag)}</span>` : ""}
               ${c.data_final ? `<span class="emp-ctt-chip">Vigência até ${esc(c.data_final)}</span>` : ""}
             </div>
           ` : ""}
         </div>
 
-        <div id="emp-fields-wrap" class="emp-section-card">
+        <div id="emp-fields-wrap" class="emp-section-card is-last">
           ${empRenderFieldsBlockHtml()}
         </div>
 

@@ -49,7 +49,10 @@
     activePrepJob: null,      // cockpit_jobs awaiting_approval (não expirado)
     runningPrepJob: null,     // cockpit_jobs racs_prepare pending/claimed/running
     activeGenJob: null,       // cockpit_jobs racs_generate em andamento ou recém-concluído
-    lastCompletedGen: null,   // resultado final do racs_generate concluído nesta sessão
+    lastCompletedGen: null,   // resultado final do racs_generate concluído nesta sessão ou recente
+    lastFailedJob: null,      // último job RACS com falha se mais recente que a última geração
+    lastRefreshAt: "",        // ISO timestamp da última tentativa de atualização
+    lastRefreshOk: null,      // true | false | null
     genLogs: [],
     prepLogs: [],
     historyExpanded: false,
@@ -283,27 +286,46 @@
 
   // ---- Downloads Privados (re-assinatura sob demanda) ----
 
-  async function downloadSnapshotPptx(snapshotId, ev) {
+  async function downloadSnapshotPptx(snapshotId, ev, opts = {}) {
     if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
-    const snap = rc.snapshots.find((s) => s.id === snapshotId) || rc.snapshots[0];
-    if (!snap || !snap.pptx_path) {
+    let snap = rc.snapshots.find((s) => s.id === snapshotId) || null;
+    if (!snap && snapshotId) {
+      await loadSnapshots();
+      snap = rc.snapshots.find((s) => s.id === snapshotId) || null;
+    }
+    if (!snap && !opts.fallbackPath && !opts.directUrl) {
+      snap = rc.snapshots[0] || null;
+    }
+    const targetPath = snap?.pptx_path || opts.fallbackPath || "";
+    if (!targetPath && !opts.directUrl) {
       toast("Arquivo PPTX indisponível para este snapshot.", "error");
       return;
     }
-    if (rc.downloadingKey === `snap:${snap.id}`) return;
-    rc.downloadingKey = `snap:${snap.id}`;
+    const dlKey = `snap:${snap?.id || snapshotId || "latest"}`;
+    if (rc.downloadingKey === dlKey) return;
+    rc.downloadingKey = dlKey;
     rerenderIfActive();
     try {
-      const { data, error } = await sb().storage.from(BUCKET).createSignedUrl(snap.pptx_path, SIGNED_SECONDS, { download: true });
-      if (error) throw error;
-      const url = data?.signedUrl || data?.signedURL;
-      if (!url) throw new Error("URL assinada vazia.");
-      const fname = String(snap.pptx_path).split("/").pop() || `RACS_BASM_${snap.semana_ref}.pptx`;
-      triggerDownload(url, fname);
-      toast("Download da apresentação RACS iniciado.", "success");
+      const fname = String(opts.filename || targetPath.split("/").pop() || `RACS_BASM_${snap?.semana_ref || "atual"}.pptx`);
+      if (targetPath) {
+        const { data, error } = await sb().storage.from(BUCKET).createSignedUrl(targetPath, SIGNED_SECONDS, { download: fname });
+        if (!error) {
+          const url = data?.signedUrl || data?.signedURL;
+          if (url && triggerDownload(url, fname)) {
+            toast(`Download iniciado: ${fname}`, "success");
+            return;
+          }
+        }
+        if (error && !opts.directUrl) throw error;
+      }
+      if (opts.directUrl && triggerDownload(opts.directUrl, fname)) {
+        toast(`Download iniciado: ${fname}`, "success");
+        return;
+      }
+      throw new Error("URL assinada vazia.");
     } catch (err) {
       console.error("[racs] pptx download", err);
-      toast("Não foi possível assinar o arquivo PPTX. Verifique sua sessão.", "error");
+      toast("Não foi possível assinar o arquivo PPTX. Verifique sua sessão e tente novamente.", "error");
     } finally {
       rc.downloadingKey = "";
       rerenderIfActive();
@@ -312,21 +334,19 @@
 
   async function downloadLatestGenPptx() {
     const res = rc.lastCompletedGen?.result_summary || rc.activeGenJob?.result_summary || null;
-    if (!res) return;
-    if (res.snapshot_id) {
-      if (!rc.snapshots.some((s) => s.id === res.snapshot_id)) {
-        await loadSnapshots();
-      }
-      if (rc.snapshots.some((s) => s.id === res.snapshot_id)) {
-        return downloadSnapshotPptx(res.snapshot_id);
-      }
+    if (!res) {
+      await loadSnapshots();
+      if (rc.snapshots[0]) return downloadSnapshotPptx(rc.snapshots[0].id);
+      toast("Nenhuma apresentação RACS publicada ainda.", "info");
+      return;
     }
-    if (res.download_url) {
-      triggerDownload(res.download_url, res.filename || "RACS_BASM.pptx");
-      toast("Download da apresentação RACS iniciado.", "success");
-    } else {
-      toast("Snapshot ainda sincronizando. Aguarde um instante e tente novamente.", "info");
-    }
+    await loadSnapshots();
+    const targetId = res.snapshot_id || rc.snapshots[0]?.id || "";
+    return downloadSnapshotPptx(targetId, null, {
+      directUrl: res.download_url || "",
+      fallbackPath: res.pptx_path || "",
+      filename: res.filename || "",
+    });
   }
 
   async function downloadPreviewExcel(jobId) {
@@ -361,7 +381,7 @@
   // ---- Carga de Dados & Realtime ----
 
   async function loadSnapshots() {
-    if (!sb()) return;
+    if (!sb()) return { ok: false, error: "Conexão indisponível." };
     const { data, error } = await sb()
       .from("racs_snapshots")
       .select("id,semana_ref,payload_json,pptx_path,created_at")
@@ -370,15 +390,14 @@
       .limit(20);
     if (error) {
       console.warn("[racs] loadSnapshots", error);
-      rc.error = error.message || "Falha ao carregar snapshots da RACS.";
-      return;
+      return { ok: false, error: error.message || "Falha ao carregar snapshots da RACS." };
     }
     rc.snapshots = Array.isArray(data) ? data : [];
-    rc.error = "";
+    return { ok: true, error: "" };
   }
 
   async function loadExcecoes() {
-    if (!sb()) return;
+    if (!sb()) return { ok: false, error: "Conexão indisponível." };
     const { data, error } = await sb()
       .from("racs_excecoes")
       .select("id,contrato,fornecedor,tipo,texto_padrao,ativa,resolvida_em,updated_at")
@@ -386,13 +405,14 @@
       .order("updated_at", { ascending: false });
     if (error) {
       console.warn("[racs] loadExcecoes", error);
-      return;
+      return { ok: false, error: error.message || "Falha ao carregar exceções da RACS." };
     }
     rc.excecoes = Array.isArray(data) ? data : [];
+    return { ok: true, error: "" };
   }
 
   async function loadJobs() {
-    if (!sb()) return;
+    if (!sb()) return { ok: false, error: "Conexão indisponível." };
     const { data, error } = await sb()
       .from("cockpit_jobs")
       .select("id,created_by,plugin,action,mode,params,status,parent_job_id,preview_summary,result_summary,error_message,created_at,expires_at,approved_at,completed_at")
@@ -401,7 +421,7 @@
       .limit(16);
     if (error) {
       console.warn("[racs] loadJobs", error);
-      return;
+      return { ok: false, error: error.message || "Falha ao consultar o status da fila RACS." };
     }
     const jobs = Array.isArray(data) ? data : [];
     const now = Date.now();
@@ -427,14 +447,28 @@
     }
     rc.activeGenJob = activeGen;
 
-    // Preserva card de conclusão se o último generate acabou recentemente nesta sessão
+    const latestCompletedGen = jobs.find((j) => j.action === "racs_generate" && j.status === "completed") || null;
     if (!activeGen && rc.lastCompletedGen) {
       const refreshed = jobs.find((j) => j.id === rc.lastCompletedGen.id);
       if (refreshed) rc.lastCompletedGen = refreshed;
+    } else if (!activeGen && !rc.lastCompletedGen && latestCompletedGen) {
+      const doneAt = new Date(latestCompletedGen.completed_at || latestCompletedGen.created_at).getTime();
+      if (!Number.isNaN(doneAt) && (now - doneAt) < 30 * 60 * 1000) {
+        rc.lastCompletedGen = latestCompletedGen;
+      }
     }
+
+    const latestFailed = jobs.find((j) => j.status === "failed" || j.status === "expired") || null;
+    const latestOkTime = Math.max(
+      latestCompletedGen ? new Date(latestCompletedGen.completed_at || latestCompletedGen.created_at).getTime() : 0,
+      rc.snapshots[0]?.created_at ? new Date(rc.snapshots[0].created_at).getTime() : 0
+    );
+    const failTime = latestFailed ? new Date(latestFailed.completed_at || latestFailed.created_at).getTime() : 0;
+    rc.lastFailedJob = (latestFailed && !runningPrep && !activeGen && failTime > latestOkTime) ? latestFailed : null;
 
     if (runningPrep) await loadLogsForJob(runningPrep.id, "prep");
     if (activeGen) await loadLogsForJob(activeGen.id, "gen");
+    return { ok: true, error: "" };
   }
 
   async function loadLogsForJob(jobId, target) {
@@ -478,10 +512,19 @@
     rc.loading = true;
     if (!silent) rerenderIfActive();
     try {
-      await Promise.all([loadSnapshots(), loadExcecoes(), loadJobs()]);
+      const [snapRes, excRes] = await Promise.all([loadSnapshots(), loadExcecoes()]);
+      const jobsRes = await loadJobs();
+      const errs = [snapRes, excRes, jobsRes].filter((r) => r && !r.ok).map((r) => r.error);
+      rc.lastRefreshAt = new Date().toISOString();
+      rc.lastRefreshOk = errs.length === 0;
+      rc.error = errs.length ? errs[0] : "";
       rc.loaded = true;
       updateTabBadge();
       startCountdownTimerIfNeeded();
+      if (!silent) {
+        if (errs.length) toast(errs[0], "error");
+        else toast("Dados da RACS atualizados.", "success");
+      }
       if (host().ui?.tab === "overview" && typeof host().renderAll === "function") {
         host().renderAll();
       }
@@ -548,8 +591,10 @@
           });
         }
       } else if (job.status === "failed") {
+        rc.lastFailedJob = job;
         toast(job.error_message || "Falha ao preparar a RACS.", "error");
       } else if (job.status === "completed" && job.mode === "read_only") {
+        rc.lastFailedJob = null;
         toast("Consulta RACS concluída.", "success");
       }
       updateTabBadge();
@@ -569,6 +614,7 @@
       rc.activeGenJob = null;
       if (job.status === "completed") {
         rc.lastCompletedGen = job;
+        rc.lastFailedJob = null;
         rc.activePrepJob = null;
         rc.provDrafts = {};
         rc.encerrarIds = new Set();
@@ -584,8 +630,14 @@
           });
         }
         toast("Apresentação RACS gerada e publicada!", "success");
-        scheduleReload(200);
+        loadSnapshots().then(() => {
+          rc.lastRefreshAt = new Date().toISOString();
+          rc.lastRefreshOk = true;
+          rerenderIfActive();
+        });
+        scheduleReload(350);
       } else if (job.status === "failed" || job.status === "cancelled" || job.status === "expired") {
+        rc.lastFailedJob = job;
         if (rc.genReasoningCtrl) rc.genReasoningCtrl.fail(job.error_message || "Falha ao gerar o PPTX.");
         toast(job.error_message || "A geração do PPTX falhou.", "error");
         scheduleReload(250);
@@ -1222,6 +1274,20 @@
     ];
 
     const hasActiveSection = Boolean(rc.activePrepJob);
+    const newerGenId = rc.lastCompletedGen?.status === "completed" ? rc.lastCompletedGen.result_summary?.snapshot_id : "";
+    const topDlUsesLatestGen = Boolean(newerGenId && (!latest || latest.id !== newerGenId));
+    const topDlBusy = Boolean(
+      (latest && rc.downloadingKey === `snap:${latest.id}`) ||
+      (newerGenId && rc.downloadingKey === `snap:${newerGenId}`)
+    );
+    const syncCls = rc.loading ? "is-busy" : (rc.lastRefreshOk === false ? "is-error" : (rc.lastRefreshOk === true ? "is-ok" : ""));
+    const syncLabel = rc.loading
+      ? "Atualizando dados da RACS..."
+      : rc.lastRefreshOk === false
+        ? `Falha na última consulta${rc.lastRefreshAt ? ` (${fmtDateTimeShort(rc.lastRefreshAt)})` : ""}`
+        : rc.lastRefreshAt
+          ? `Consulta atualizada em ${fmtDateTimeShort(rc.lastRefreshAt)}`
+          : "Aguardando consulta";
 
     return `
       <div id="racs-hub-root" class="rc-root">
@@ -1231,17 +1297,21 @@
               <div class="rc-header-copy">
                 <div class="rc-eyebrow">Subseção de Contratos · BASM</div>
                 <h1 class="rc-title">RACS · Acompanhamento de Contratos</h1>
-                <p class="rc-subtitle">${latest ? `Última apresentação publicada: semana ${esc(semRef)} · ${esc(fmtDateTimeShort(latest.created_at))}` : "Prepare, confira e gere a apresentação executiva semanal."}</p>
+                <p class="rc-subtitle">${latest ? `Última geração publicada: semana ${esc(semRef)} · ${esc(fmtDateTimeShort(latest.created_at))}` : "Prepare, confira e gere a apresentação executiva semanal."}</p>
+                <div class="rc-sync-status ${syncCls}" aria-live="polite">
+                  <span class="rc-sync-dot" aria-hidden="true"></span>
+                  <span>${esc(syncLabel)}</span>
+                </div>
               </div>
               <div class="rc-header-actions">
-                <button type="button" class="ck-btn quiet" onclick="window.SCONT_RACS_HUB.refresh()" ${rc.loading ? "disabled" : ""}>
+                <button type="button" class="ck-btn quiet" onclick="window.SCONT_RACS_HUB.refresh()" ${rc.loading ? "disabled" : ""} title="Recarrega snapshots, status da fila e exceções da RACS">
                   ${ic("refresh", 14)}
-                  <span>${rc.loading ? "Atualizando..." : "Atualizar"}</span>
+                  <span>${rc.loading ? "Atualizando..." : "Atualizar dados"}</span>
                 </button>
-                ${latest ? `
-                  <button type="button" class="ck-btn" ${rc.downloadingKey === `snap:${latest.id}` ? "disabled" : ""} onclick="window.SCONT_RACS_HUB.downloadSnapshotPptx('${esc(latest.id)}', event)">
+                ${(latest || topDlUsesLatestGen) ? `
+                  <button type="button" class="ck-btn" ${topDlBusy ? "disabled" : ""} onclick="${topDlUsesLatestGen ? "window.SCONT_RACS_HUB.downloadLatestGenPptx()" : `window.SCONT_RACS_HUB.downloadSnapshotPptx('${esc(latest.id)}', event)`}">
                     ${ic("download", 14)}
-                    <span>${rc.downloadingKey === `snap:${latest.id}` ? "Assinando..." : "Baixar PPTX"}</span>
+                    <span>${topDlBusy ? "Assinando..." : "Baixar PPTX"}</span>
                   </button>` : ""}
                 <button type="button" class="ck-btn primary" onclick="window.SCONT_RACS_HUB.toggleWizard(true);document.getElementById('rc-wizard-card')?.scrollIntoView({behavior:'smooth',block:'start'});">
                   ${ic("plus", 14)}
@@ -1251,6 +1321,7 @@
             </header>
 
             ${rc.error ? `<div class="rc-alert is-danger" role="alert">${ic("alert-circle", 15)}<span>${esc(rc.error)}</span></div>` : ""}
+            ${(!rc.error && rc.lastFailedJob) ? `<div class="rc-alert is-warn" role="alert">${ic("alert-circle", 15)}<span>Última tentativa (${esc(rc.lastFailedJob.action === "racs_generate" ? "geração do PPTX" : "preparação da RACS")}${rc.lastFailedJob.completed_at ? ` em ${esc(fmtDateTimeShort(rc.lastFailedJob.completed_at))}` : ""}) não foi concluída: ${esc(String(rc.lastFailedJob.error_message || "verifique a estação e tente novamente.").replace(/scont-agent/gi, "agente local").replace(/\bINTRAER\b/gi, "rede interna"))}</span></div>` : ""}
 
             ${renderCompletionBannerHTML()}
             ${renderGenProgressHTML()}
@@ -1376,16 +1447,19 @@
     const done = rc.lastCompletedGen;
     if (!done || done.status !== "completed" || rc.activeGenJob) return "";
     const res = done.result_summary || {};
+    const doneSnapId = res.snapshot_id || "";
+    const isDl = Boolean(doneSnapId && rc.downloadingKey === `snap:${doneSnapId}`);
+    const whenTxt = done.completed_at ? ` · gerado em ${fmtDateTimeShort(done.completed_at)}` : "";
     return `
       <section class="rc-alert is-success rc-done-card" role="status">
         <div class="rc-done-copy">
           <div class="rc-done-title">${ic("check-circle", 17)} Apresentação RACS gerada com sucesso</div>
-          <div class="rc-done-sub">Semana ${esc(fmtSemanaBR(res.semana_ref))} · ${esc(res.filename || "RACS_BASM.pptx")} pronta no bucket privado.</div>
+          <div class="rc-done-sub">Semana ${esc(fmtSemanaBR(res.semana_ref))}${esc(whenTxt)} · ${esc(res.filename || "RACS_BASM.pptx")} pronta para download.</div>
         </div>
         <div class="rc-done-actions">
-          <button type="button" class="ck-btn primary" onclick="window.SCONT_RACS_HUB.downloadLatestGenPptx()">
+          <button type="button" class="ck-btn primary" ${isDl ? "disabled" : ""} onclick="window.SCONT_RACS_HUB.downloadLatestGenPptx()">
             ${ic("download", 14)}
-            <span>Baixar PPTX</span>
+            <span>${isDl ? "Assinando..." : "Baixar novo PPTX"}</span>
           </button>
           <button type="button" class="ck-btn quiet" onclick="window.SCONT_RACS_HUB.dismissDone()">Fechar</button>
         </div>
